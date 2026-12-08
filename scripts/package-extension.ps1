@@ -1,11 +1,11 @@
 <#
-  Packages the ByteRush browser extension for the stores.
+  Packages the Downtrail browser extension for the stores.
 
     powershell -ExecutionPolicy Bypass -File scripts\package-extension.ps1
 
   Output (in dist\):
-    byterush-extension-chrome-<version>.zip    Chrome Web Store / Edge Add-ons
-    byterush-extension-firefox-<version>.zip   addons.mozilla.org
+    downtrail-extension-chrome-<version>.zip    Chrome Web Store / Edge Add-ons
+    downtrail-extension-firefox-<version>.zip   addons.mozilla.org
 
   The source manifest is the Chromium one (service worker), so the unpacked folder loads in
   Chrome, Edge and Helium without warnings. The Firefox package gets background scripts
@@ -32,7 +32,7 @@ $manifestText = [System.IO.File]::ReadAllText((Join-Path $src "manifest.json"))
 $version = ($manifestText | ConvertFrom-Json).version
 
 function New-Package([string]$target, [string]$manifestJson) {
-  $zipPath = Join-Path $dist "byterush-extension-$target-$version.zip"
+  $zipPath = Join-Path $dist "downtrail-extension-$target-$version.zip"
   if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
   $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
   try {

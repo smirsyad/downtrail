@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ByteRush</title>
+    <title>Downtrail</title>
     <link rel="stylesheet" href="style.css" />
     <style>
       body {
@@ -93,21 +93,21 @@
     <header class="hero anim" style="--i: 0">
       <div class="logo-wrap"><img src="icons/icon-48.png" alt="" /></div>
       <div>
-        <div class="wordmark">Byte<span>Rush</span></div>
+        <div class="wordmark">Down<span>trail</span></div>
         <div class="tag">Download Manager</div>
       </div>
       <div id="status" class="status pending"><span class="dot"></span><span class="label">Checking…</span></div>
     </header>
 
     <div class="offline-note anim card" style="--i: 1">
-      The ByteRush app isn't running. Start it on this computer to send downloads. Until then, the browser keeps handling downloads itself.
+      The Downtrail app isn't running. Start it on this computer to send downloads. Until then, the browser keeps handling downloads itself.
     </div>
 
     <section class="card anim" style="--i: 1">
       <div class="row">
         <div>
           <div class="title">Capture downloads</div>
-          <div class="sub">Hand matching browser downloads to ByteRush</div>
+          <div class="sub">Hand matching browser downloads to Downtrail</div>
         </div>
         <button id="capture" class="switch" role="switch" aria-checked="true" aria-label="Capture downloads">
           <span class="knob"></span>
@@ -119,7 +119,7 @@
       <div class="title">Send a link</div>
       <form id="sendForm" class="send">
         <input id="link" class="field" type="url" placeholder="https://example.com/file.zip" autocomplete="off" />
-        <button id="sendBtn" class="btn primary icon-btn" type="submit" aria-label="Send to ByteRush">
+        <button id="sendBtn" class="btn primary icon-btn" type="submit" aria-label="Send to Downtrail">
           <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         </button>
@@ -129,7 +129,7 @@
     <section id="videos" class="card videos anim" style="--i: 3" aria-live="polite">
       <div class="title">Videos on this page</div>
       <div id="videoList"></div>
-      <div id="streamed" class="streamed" hidden>This page also streams video in pieces, which ByteRush can't download yet.</div>
+      <div id="streamed" class="streamed" hidden>This page also streams video in pieces, which Downtrail can't download yet.</div>
     </section>
 
     <button id="grab" class="btn wide anim" style="--i: 3">
@@ -139,7 +139,7 @@
     </button>
 
     <footer class="anim" style="--i: 4">
-      <span id="version">ByteRush</span>
+      <span id="version">Downtrail</span>
       <a id="openOptions">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
         Settings

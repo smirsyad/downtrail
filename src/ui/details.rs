@@ -120,7 +120,12 @@ impl App {
         let status = row.status_label(&self.queues);
         let badge = widgets::paint_badge(&painter, pos2(ic.x + 34.0, area.top() + 37.0), &status, scol, 1.0, pulse);
         widgets::a11y_label(ui, name_r.union(badge), Id::new(("a11y_det_name", row.id)), format!("{}, {status}", row.rec.file_name));
-        let summary = header_summary(row);
+        let mut summary = header_summary(row);
+        if !row.rec.tags.is_empty() {
+            let tags: Vec<String> = row.rec.tags.iter().map(|t| format!("#{t}")).collect();
+            // Tags first: the size and time are also in Info, the tags only here.
+            summary = if summary.is_empty() { tags.join(" ") } else { format!("{} · {summary}", tags.join(" ")) };
+        }
         let sx_text = badge.right() + 10.0;
         paint_text(&painter, pos2(sx_text, badge.center().y), Align2::LEFT_CENTER, &summary, 12.0, pal.text_faint, (area.left() + left_w - sx_text).max(0.0));
         // Info · Connections · Log head the area they switch, on the right.

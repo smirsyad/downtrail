@@ -7,6 +7,7 @@ mod engine;
 mod ftp;
 mod i18n;
 mod integration;
+mod logins;
 mod model;
 mod notify;
 mod perf;
@@ -19,19 +20,19 @@ fn main() -> eframe::Result<()> {
     // A relaunch after a renderer failed to start (see below) runs while the failed copy exits.
     let stage: u8 = std::env::var("BYTERUSH_RENDER_STAGE").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     // Links from the command line (`--add <url>`, bare links, or files holding links, as Explorer's
-    // Send to passes them): a running ByteRush gets them through its local endpoint.
+    // Send to passes them): a running Downtrail gets them through its local endpoint.
     let links = if stage == 0 { cli_links() } else { Vec::new() };
     if !links.is_empty() && forward_links(&links) {
         return Ok(());
     }
-    // A jump-list task (right-click ByteRush on the taskbar): --new, --paste, --open-folder.
+    // A jump-list task (right-click Downtrail on the taskbar): --new, --paste, --open-folder.
     let command = if stage == 0 { cli_command() } else { None };
     if !engine::isolated() && !win32::claim_single_instance() && stage == 0 {
         match command {
             Some(c) => {
                 win32::send_command(c);
             }
-            // A sign-in launch finding ByteRush already open must not pop its window up.
+            // A sign-in launch finding Downtrail already open must not pop its window up.
             None if !at_sign_in => win32::signal_running_instance(),
             None => {}
         }
@@ -39,7 +40,7 @@ fn main() -> eframe::Result<()> {
     }
     let rt =tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
-        .thread_name("byterush-worker")
+        .thread_name("downtrail-worker")
         .enable_all()
         .build()
         .expect("failed to start async runtime");
@@ -60,12 +61,12 @@ fn main() -> eframe::Result<()> {
     engine.start_background();
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("ByteRush")
-        .with_app_id("byterush")
+        .with_title("Downtrail")
+        .with_app_id("downtrail")
         .with_inner_size([1220.0, 760.0])
         .with_min_inner_size([900.0, 560.0])
         .with_decorations(!engine.settings().compact_titlebar)
-        // ByteRush registers its own drop target (dropzone.rs): winit's only accepts files,
+        // Downtrail registers its own drop target (dropzone.rs): winit's only accepts files,
         // not links dragged from a browser.
         .with_drag_and_drop(false);
     if let Some(icon) = window_icon() {
@@ -106,7 +107,7 @@ fn main() -> eframe::Result<()> {
     let result = if fail_test {
         Err(eframe::Error::AppCreation("test: renderer failure".into()))
     } else {
-        eframe::run_native("ByteRush", options, Box::new(move |cc| Ok(Box::new(ui::App::new(cc, engine, start_in_tray, links)))))
+        eframe::run_native("Downtrail", options, Box::new(move |cc| Ok(Box::new(ui::App::new(cc, engine, start_in_tray, links)))))
     };
     rt.shutdown_timeout(std::time::Duration::from_secs(1));
     // The renderer couldn't start (no usable GPU driver, a broken one, a VM): try the next one
@@ -134,7 +135,7 @@ fn main() -> eframe::Result<()> {
 /// OpenGL drivers on Windows often busy-wait (measured at 120 fps: ~22% of a core versus ~100%),
 /// so OpenGL is the last resort.
 ///
-/// Stage 0: Vulkan when a real GPU has Vulkan drivers (what ByteRush is tuned on), otherwise
+/// Stage 0: Vulkan when a real GPU has Vulkan drivers (what Downtrail is tuned on), otherwise
 /// Direct3D 12: GPUs without Vulkan drivers, and Windows' software renderer (WARP) on VMs,
 /// remote sessions and PCs without a GPU driver. Stage 1: Direct3D 12. Stage 2: OpenGL.
 /// `BYTERUSH_RENDERER=glow|vulkan|dx12` overrides the first try.
@@ -199,7 +200,7 @@ fn cli_links() -> Vec<String> {
     links
 }
 
-/// Hands links to a ByteRush that's already running, through its local browser-integration
+/// Hands links to a Downtrail that's already running, through its local browser-integration
 /// endpoint (127.0.0.1, the port from its settings). True when it took them.
 fn forward_links(links: &[String]) -> bool {
     use std::io::{Read, Write};

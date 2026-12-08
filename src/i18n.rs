@@ -140,7 +140,7 @@ pub fn trf(key: &str, args: &[(&str, &dyn Display)]) -> String {
 /// Chinese/Japanese UI text and file names render. The current language's font comes first.
 ///
 /// Font files are memory-mapped, not read: the CJK fonts are 15-20 MB each, and mapped pages
-/// are file-backed (shared, reloadable) instead of ByteRush's private memory. Each file is
+/// are file-backed (shared, reloadable) instead of Downtrail's private memory. Each file is
 /// mapped once per run and kept, since egui holds on to the bytes.
 fn map_font(path: &std::path::Path) -> Option<&'static [u8]> {
     use std::collections::HashMap;

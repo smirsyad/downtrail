@@ -85,7 +85,7 @@ impl App {
             }
             let logo = logo.translate(vec2(0.0, logo_dy));
             if wide > 0.01 {
-                self.brand_sparkline(&ctx, p, brand, pal, cache, now);
+                self.brand_starfield(&ctx, p, brand, logo.center(), pal, cache);
             }
             let tint = self.rush_tint(now);
             widgets::paint_logo_tinted(p, logo, now, act, tint);
@@ -93,7 +93,7 @@ impl App {
             let text_x = logo.right() + 10.0 + text_dx;
             let mut text_p = p.clone();
             text_p.multiply_opacity(wide * text_a);
-            let wm = widgets::paint_wordmark_tinted(&text_p, pos2(text_x, brand.center().y - 19.0), 16.5, pal.text, tint);
+            let wm = widgets::paint_wordmark_tinted(&text_p, pos2(text_x, brand.center().y - 19.0), 16.5, pal.text, pal.accent, tint);
             if wide > 0.01 {
                 self.brand_status(&ctx, &text_p, pos2(text_x, brand.center().y + 9.0), brand.right() - 12.0 - text_x, pal, cache, now);
             }
@@ -103,14 +103,21 @@ impl App {
             if ui.interact(hit, Id::new("brand_rush"), Sense::CLICK).clicked() {
                 self.start_rush(now);
             }
-            // The status line opens the usage page (registered last, so it wins over the logo's).
-            let usage_hit = Rect::from_min_size(pos2(text_x - 2.0, brand.center().y + 1.0), vec2((brand.right() - 10.0 - text_x).max(0.0), 17.0));
-            let r = ui
-                .interact(usage_hit, Id::new("brand_usage"), Sense::CLICK)
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(tr("usage.hint"));
-            if r.clicked() {
-                self.usage_dialog = Some(super::dialogs::UsageDialog::new());
+            // The line under the wordmark is about one file: clicking opens it (the last one
+            // finished) or shows it in the list (registered last, so it wins over the logo's).
+            if let Some((id, open)) = self.brand_target {
+                let line_hit = Rect::from_min_size(pos2(text_x - 2.0, brand.center().y + 1.0), vec2((brand.right() - 10.0 - text_x).max(0.0), 17.0));
+                let r = ui
+                    .interact(line_hit, Id::new("brand_line"), Sense::CLICK)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(tr(if open { "brand.tip_open" } else { "brand.tip_show" }));
+                if r.clicked() {
+                    if open && !ui.input(|i| i.modifiers.ctrl) {
+                        self.actions.push(Action::OpenFile(id));
+                    } else {
+                        self.show_row(id, cache);
+                    }
+                }
             }
             if tint.is_some() {
                 ctx.request_repaint();
@@ -145,6 +152,12 @@ impl App {
                 ui.add_space(8.0);
                 if icon_button(ui, pal, Id::new("tb_details"), Icon::Panel, tr("tb.details_tip"), true, self.details_open).clicked() {
                     self.actions.push(Action::ToggleDetails);
+                }
+                ui.add_space(6.0);
+                // Filters (size, date added, site) and saved views, next to the search they refine.
+                let on = self.filter_bar || self.smart.is_active();
+                if icon_button(ui, pal, Id::new("tb_filter"), Icon::Filter, tr("tb.filter_tip"), true, on).clicked() {
+                    self.filter_bar = !self.filter_bar;
                 }
                 ui.add_space(6.0);
                 self.search_box(ui, pal, cache);
@@ -267,6 +280,8 @@ impl App {
             Filter::Unfinished => cache.counts.unfinished,
             Filter::Category(c) => cache.counts.categories.get(&c).copied().unwrap_or(0),
             Filter::Queue(q) => cache.counts.queues.get(&q).copied().unwrap_or(0),
+            Filter::Tag(t) => cache.counts.tags.iter().find(|(n, _)| crate::model::tag_id(n) == t).map_or(0, |x| x.1),
+            Filter::View(_) => cache.counts.all,
         };
         let count = (!self.search.trim().is_empty())
             .then(|| painter.layout_no_wrap(trf("search.count", &[("n", &cache.visible.len()), ("total", &total)]), FontId::proportional(11.5), pal.text_faint));
@@ -322,133 +337,161 @@ impl App {
 
     /// Behind the brand: a faint line of the total speed over the last 30 s. It scrolls while
     /// downloading and fades out once everything has been idle for a while.
-    fn brand_sparkline(&mut self, ctx: &egui::Context, p: &egui::Painter, brand: Rect, _pal: &Palette, cache: &RowCache, now: f64) {
-        const SAMPLES: usize = 60;
-        const STEP: f64 = 0.5;
-        if now - self.speed_hist_at >= STEP {
-            self.speed_hist.push_back(cache.total_speed as f32);
-            while self.speed_hist.len() > SAMPLES {
-                self.speed_hist.pop_front();
-            }
-            self.speed_hist_at = now;
-        }
-        let peak = self.speed_hist.iter().copied().fold(0.0f32, f32::max);
-        let vis = anim::smooth_live(ctx, Id::new("brand_spark_vis"), if peak > 1024.0 { 1.0 } else { 0.0 }, 2.0);
-        if vis < 0.01 || self.speed_hist.len() < 2 {
+    /// The warp starfield behind the logo and wordmark: stars fly out of the logo's arrow as if
+    /// flying forward, stretching into streaks further out. Speed sets how fast they fly and
+    /// how long the streaks are; every active part (connection) of every running download adds
+    /// stars, so a download that splits into more parts brings more streaks. When downloads
+    /// stop, no new stars come and the last ones fly off. Nothing is drawn (or animated) idle.
+    #[allow(clippy::too_many_arguments)]
+    fn brand_starfield(&mut self, ctx: &egui::Context, p: &egui::Painter, brand: Rect, vp: egui::Pos2, pal: &Palette, cache: &RowCache) {
+        let parts: usize = cache
+            .running_rows()
+            .map(|r| r.rec.segments.iter().filter(|s| !s.is_done()).count().max(1))
+            .sum();
+        let target = if cache.any_running { (4 + parts * 3).min(60) } else { 0 };
+        if target == 0 && self.stars.is_empty() {
             return;
         }
-        // Across the whole brand, behind the logo and text. Headroom keeps the peak in the lower
-        // half, under the wordmark; the text is drawn over it.
-        let scale = anim::smooth_live(ctx, Id::new("brand_spark_max"), peak.max(1.0) * 1.9, 3.0);
-        // The right end stops short of the edge so the live dot isn't cut off.
-        let area = Rect::from_min_max(pos2(brand.left(), brand.top() + 6.0), pos2(brand.right() - 7.0, brand.bottom() - 1.0));
-        // Scroll smoothly between samples instead of stepping every half second.
-        let frac = if anim::enabled() { ((now - self.speed_hist_at) / STEP).clamp(0.0, 1.0) as f32 } else { 0.0 };
-        let n = self.speed_hist.len();
-        let dx = area.width() / (SAMPLES - 1) as f32;
-        let x0 = area.right() - (n - 1) as f32 * dx - frac * dx;
-        let raw: Vec<egui::Pos2> = self
-            .speed_hist
-            .iter()
-            .enumerate()
-            .map(|(i, v)| pos2(x0 + i as f32 * dx, area.bottom() - (v / scale).clamp(0.0, 1.0) * area.height()))
-            .collect();
-        // A smooth curve through the samples (Catmull-Rom), not a zigzag of straight segments.
-        let mut pts = Vec::with_capacity(raw.len() * 4);
-        for i in 0..raw.len() - 1 {
-            let p0 = raw[i.saturating_sub(1)];
-            let (p1, p2) = (raw[i], raw[i + 1]);
-            let p3 = raw[(i + 2).min(raw.len() - 1)];
-            for k in 0..4 {
-                let t = k as f32 / 4.0;
-                let (t2, t3) = (t * t, t * t * t);
-                let f = |a: f32, b: f32, c: f32, d: f32| 0.5 * (2.0 * b + (-a + c) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2 + (-a + 3.0 * b - 3.0 * c + d) * t3);
-                let y = f(p0.y, p1.y, p2.y, p3.y).clamp(area.top(), area.bottom());
-                pts.push(pos2(f(p0.x, p1.x, p2.x, p3.x), y));
-            }
-        }
-        pts.push(*raw.last().unwrap());
-        // Fades in from the left, so it seems to trail out of the logo; brand colours along it.
-        let weight = |x: f32| {
-            let t = ((x - area.left()) / (area.width() * 0.7)).clamp(0.0, 1.0);
-            t * t * (3.0 - 2.0 * t) * vis
+        let moving = anim::enabled();
+        // Warp factor from the total speed (smoothed): 0 slow drift .. 1 full warp.
+        let speed = anim::smooth_live(ctx, Id::new("warp_speed"), cache.total_speed as f32, 2.5);
+        let warp = 1.0 - (-speed / (6.0 * 1024.0 * 1024.0)).exp();
+        let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.05);
+        let mut rnd = || {
+            // xorshift64*
+            self.star_seed ^= self.star_seed >> 12;
+            self.star_seed ^= self.star_seed << 25;
+            self.star_seed ^= self.star_seed >> 27;
+            (self.star_seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
         };
-        let colour = |x: f32| {
-            let t = ((x - area.left()) / area.width()).clamp(0.0, 1.0);
-            lerp_color(super::theme::BRAND_A, super::theme::BRAND_B, t)
+        // Mostly rightward (the strip is wide and short), a few up and down.
+        let mut new_star = |near: bool| {
+            let a = (rnd() - 0.5) * 1.3;
+            let d = if near { 0.02 + rnd() * 0.08 } else { 0.05 + rnd() * 0.7 };
+            (a, d, 0.6 + rnd() * 0.8)
         };
-        let clip = p.with_clip_rect(area.with_max_x(brand.right() - 1.0).intersect(p.clip_rect()));
-        // A soft fill under the line, fading to nothing at the bottom.
-        let mut mesh = egui::Mesh::default();
-        for (i, pt) in pts.iter().enumerate() {
-            mesh.colored_vertex(*pt, fade(colour(pt.x), 0.12 * weight(pt.x)));
-            mesh.colored_vertex(pos2(pt.x, area.bottom()), fade(colour(pt.x), 0.0));
-            if i > 0 {
-                let k = (i * 2) as u32;
-                mesh.add_triangle(k - 2, k - 1, k);
-                mesh.add_triangle(k - 1, k + 1, k);
+        if self.stars.len() < target {
+            // The first ones spread along the way, so the field doesn't start empty.
+            let fill = self.stars.is_empty();
+            while self.stars.len() < target {
+                let s = new_star(!fill);
+                self.stars.push(s);
             }
         }
-        clip.add(egui::Shape::mesh(mesh));
-        for w in pts.windows(2) {
-            let mid = (w[0].x + w[1].x) * 0.5;
-            let a = weight(mid);
-            if a > 0.01 {
-                clip.line_segment([w[0], w[1]], Stroke::new(1.4f32, fade(colour(mid), 0.45 * a)));
+        let reach = (brand.right() - vp.x).max(40.0);
+        let clip = p.with_clip_rect(brand.intersect(p.clip_rect()));
+        let mut keep = Vec::with_capacity(self.stars.len());
+        let count = self.stars.len();
+        for idx in 0..count {
+            let (a, mut d, size) = self.stars[idx];
+            if moving {
+                // Faster further out, like perspective; at least a slow drift.
+                d += (0.12 + 1.6 * warp) * dt * (0.25 + d) * size;
             }
+            let dir = vec2(a.cos(), a.sin());
+            let head = vp + dir * (d * reach);
+            if d > 1.0 || !brand.expand(4.0).contains(head) {
+                // Off the edge: back near the logo while it's still wanted, otherwise gone.
+                if keep.len() < target {
+                    keep.push(new_star(true));
+                }
+                continue;
+            }
+            let len = if moving { (2.0 + 26.0 * warp) * d * size } else { 0.0 };
+            let tail = head - dir * len;
+            let x = ((head.x - brand.left()) / brand.width()).clamp(0.0, 1.0);
+            let col = super::widgets::brand_palette(0.15 + 0.75 * x);
+            // Faint near the logo, fuller further out; never loud behind the text.
+            let a_ = (d * 2.5).min(1.0) * 0.42;
+            if len < 1.0 {
+                clip.circle_filled(head, 0.9 * size, fade(col, a_));
+            } else {
+                clip.line_segment([tail, head], Stroke::new(1.1 * size, fade(col, a_)));
+            }
+            keep.push((a, d, size));
         }
-        // The live end: a small glowing dot while downloading.
-        if cache.any_running {
-            let end = *pts.last().unwrap();
-            let c = colour(end.x);
-            clip.circle_filled(end, 4.5, fade(c, 0.18 * vis));
-            clip.circle_filled(end, 2.0, fade(c, 0.8 * vis));
+        let _ = pal;
+        self.stars = keep;
+        if moving && !self.stars.is_empty() {
             anim::request_live_frame(ctx);
         }
     }
 
-    /// Under the wordmark: live status while downloading; when idle, today's and this month's
-    /// downloaded amount, one at a time, cross-fading every few seconds.
-    #[allow(clippy::too_many_arguments)]
+    /// The line under the wordmark, about one file: a download that just failed (for a few
+    /// seconds), else the running download that will finish next, else the last one finished.
     /// Returns where its text ends (x).
+    #[allow(clippy::too_many_arguments)]
     fn brand_status(&mut self, ctx: &egui::Context, p: &egui::Painter, at: egui::Pos2, max_w: f32, pal: &Palette, cache: &RowCache, now: f64) -> f32 {
-        let mut right = at.x;
-        let active = cache.counts.active;
-        let live = anim::bool_anim(ctx, Id::new("brand_live"), active > 0, 6.0);
-        let col = pal.text_dim;
-        if live > 0.01 {
-            let speed = anim::smooth_live(ctx, Id::new("total_speed"), cache.total_speed as f32, 4.0);
-            let text = trf("tray.tip_active", &[("n", &active), ("speed", &util::format_speed(speed as f64))]);
-            right = right.max(widgets::paint_text(p, at, Align2::LEFT_CENTER, &text, 12.0, fade(col, live), max_w).right());
+        // (kind, text, colour, target): kind 0 failed, 1 downloading, 2 last finished, 3 ready.
+        let fail = self.brand_fail.clone().filter(|f| now < f.2);
+        if fail.is_none() {
+            self.brand_fail = None;
         }
-        if live < 0.99 {
-            let (today, month) = self.engine.usage();
-            let idle = 1.0 - live;
-            if month == 0 {
-                return right.max(widgets::paint_text(p, at, Align2::LEFT_CENTER, tr("brand.ready"), 12.0, fade(col, idle), max_w).right());
-            }
-            // Alternates only while ByteRush is in front: nobody reads it otherwise, and each
-            // cross-fade costs frames. The fade runs at 30 fps, plenty for text opacity.
-            const PERIOD: f64 = 8.0;
-            const FADE: f64 = 0.35;
-            let front = anim::awake() && crate::win32::is_foreground();
-            let (slot, t) = ((now / PERIOD).floor() as i64, now % PERIOD);
-            let a = if !front || !anim::enabled() { 1.0 } else { ((t / FADE).min((PERIOD - t) / FADE)).clamp(0.0, 1.0) as f32 };
-            let text = if slot % 2 == 0 {
-                trf("brand.today", &[("size", &util::format_size(today))])
-            } else {
-                trf("brand.month", &[("size", &util::format_size(month))])
-            };
-            right = right.max(widgets::paint_text(p, at, Align2::LEFT_CENTER, &text, 12.0, fade(col, idle * a), max_w).right());
-            if front {
-                if a < 1.0 {
-                    anim::request_after(ctx, 1.0 / 30.0);
-                } else {
-                    anim::request_after(ctx, (PERIOD - t - FADE).max(0.02) as f32);
+        let (kind, text, col, target) = if let Some((id, name, until)) = fail {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.05)));
+            (0u8, trf("brand.failed", &[("name", &name)]), pal.danger, Some((id, false)))
+        } else if cache.any_running {
+            // The one that will finish first (by time left), and how many others run.
+            let running: Vec<&RowData> = cache.running_rows().collect();
+            let first = running
+                .iter()
+                .min_by(|a, b| a.eta().unwrap_or(f64::MAX).partial_cmp(&b.eta().unwrap_or(f64::MAX)).unwrap_or(std::cmp::Ordering::Equal))
+                .copied();
+            match first {
+                Some(r) => {
+                    // The name gets whatever room the rest of the line leaves.
+                    let rest = if running.len() > 1 { trf("brand.more", &[("name", &""), ("n", &(running.len() - 1))]) } else { " · 100%".to_string() };
+                    let rest_w = p.layout_no_wrap(rest, egui::FontId::proportional(12.0), pal.text).size().x;
+                    let name = widgets::elide_middle(p, &r.rec.file_name, 12.0, (max_w - rest_w - 2.0).max(40.0));
+                    let text = if running.len() > 1 {
+                        trf("brand.more", &[("name", &name), ("n", &(running.len() - 1))])
+                    } else {
+                        match r.progress() {
+                            Some(f) => format!("{name} · {:.0}%", anim::smooth_live(ctx, Id::new(("brand_pct", r.id)), f * 100.0, 5.0).floor()),
+                            None => name,
+                        }
+                    };
+                    (1, text, pal.text_dim, Some((r.id, false)))
                 }
+                None => (3, tr("brand.ready").to_string(), pal.text_dim, None),
             }
+        } else {
+            // The last finished one, looked up only when the list changes.
+            let rev = cache.rev();
+            if self.brand_last.is_none_or(|(r, _)| r != rev) {
+                let last = cache
+                    .rows
+                    .iter()
+                    .filter(|r| r.rec.status == Status::Completed)
+                    .max_by_key(|r| r.rec.completed_at.unwrap_or(0))
+                    .map(|r| r.id);
+                self.brand_last = Some((rev, last));
+            }
+            match self.brand_last.and_then(|(_, id)| id).and_then(|id| cache.row(id)) {
+                Some(r) => {
+                    let ago = relative_time(r.rec.completed_at.unwrap_or(0));
+                    let rest = trf("brand.last", &[("name", &""), ("ago", &ago)]);
+                    let rest_w = p.layout_no_wrap(rest, egui::FontId::proportional(12.0), pal.text).size().x;
+                    let name = widgets::elide_middle(p, &r.rec.file_name, 12.0, (max_w - rest_w - 2.0).max(40.0));
+                    // The "ago" moves on once a minute.
+                    ctx.request_repaint_after(std::time::Duration::from_secs(30));
+                    (2, trf("brand.last", &[("name", &name), ("ago", &ago)]), pal.text_dim, Some((r.id, true)))
+                }
+                None => (3, tr("brand.ready").to_string(), pal.text_dim, None),
+            }
+        };
+        self.brand_target = target;
+        // A short cross-fade when what it's about changes.
+        let key = Id::new("brand_line_kind");
+        let (last_kind, changed) = ctx.data(|d| d.get_temp::<(u8, f64)>(key)).unwrap_or((kind, f64::NEG_INFINITY));
+        if last_kind != kind {
+            ctx.data_mut(|d| d.insert_temp(key, (kind, now)));
         }
-        right
+        let a = if last_kind != kind { 0.0 } else { anim::progress(now, changed, 0.25) };
+        if a < 1.0 {
+            anim::request_frame(ctx);
+        }
+        widgets::paint_text(p, at, Align2::LEFT_CENTER, &text, 12.0, fade(col, a.max(0.05)), max_w).right()
     }
 
     /// Starts a Cycle Rush, or extends a running one (up to 8 s from now).
@@ -1060,5 +1103,19 @@ impl App {
             return None;
         }
         self.sb_texts.get(key).map(|t| (t.clone(), a))
+    }
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 d ago" or the date, for a unix time.
+fn relative_time(t: i64) -> String {
+    let secs = (util::now_unix() - t).max(0);
+    match secs {
+        0..=59 => tr("brand.ago_now").to_string(),
+        60..=3599 => trf("brand.ago_min", &[("n", &(secs / 60))]),
+        3600..=86_399 => trf("brand.ago_h", &[("n", &(secs / 3600))]),
+        86_400..=604_799 => trf("brand.ago_d", &[("n", &(secs / 86_400))]),
+        _ => chrono::DateTime::from_timestamp(t, 0)
+            .map(|d| d.with_timezone(&chrono::Local).format("%b %-d").to_string())
+            .unwrap_or_default(),
     }
 }

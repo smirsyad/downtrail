@@ -1,10 +1,10 @@
 //! Windows desktop notifications (toasts) for finished, failed and queue events while
-//! ByteRush isn't in front.
+//! Downtrail isn't in front.
 //!
-//! Toasts need an AppUserModelID. ByteRush ships as a plain .exe without an installer, so
+//! Toasts need an AppUserModelID. Downtrail ships as a plain .exe without an installer, so
 //! `init` registers its ID for the current user (HKCU\Software\Classes\AppUserModelId), with a
 //! display name and icon. That is how Microsoft's toolkit handles unpackaged apps, and it makes
-//! toasts show "ByteRush" and its logo instead of a generic source.
+//! toasts show "Downtrail" and its logo instead of a generic source.
 
 pub const APP_ID: &str = "ByteRush.DownloadManager";
 
@@ -19,7 +19,7 @@ mod imp {
     }
 
     fn icon_path() -> Option<PathBuf> {
-        let dir = directories::ProjectDirs::from("app", "ByteRush", "ByteRush")?.data_dir().to_path_buf();
+        let dir = directories::ProjectDirs::from("app", "Downtrail", "Downtrail")?.data_dir().to_path_buf();
         std::fs::create_dir_all(&dir).ok()?;
         Some(dir.join("notification-icon.png"))
     }
@@ -36,7 +36,7 @@ mod imp {
         }
         let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
         if let Ok((key, _)) = hkcu.create_subkey(format!(r"Software\Classes\AppUserModelId\{APP_ID}")) {
-            let _ = key.set_value("DisplayName", &"ByteRush");
+            let _ = key.set_value("DisplayName", &"Downtrail");
             if let Some(path) = &icon {
                 let _ = key.set_value("IconUri", &path.display().to_string());
             }
@@ -45,7 +45,7 @@ mod imp {
         unsafe { SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()) };
     }
 
-    /// Shows a toast. Clicking it brings the ByteRush window back. Runs on its own thread so
+    /// Shows a toast. Clicking it brings the Downtrail window back. Runs on its own thread so
     /// the UI never waits on the notification system.
     pub fn show(title: String, body: String) {
         show_with(title, body, None);
@@ -81,7 +81,7 @@ mod imp {
     }
 }
 
-/// Links a "Download with ByteRush?" notification was clicked for, waiting for the app.
+/// Links a "Download with Downtrail?" notification was clicked for, waiting for the app.
 static OFFER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 static OFFER_WAKE: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
 
@@ -96,7 +96,7 @@ pub fn take_offer() -> Option<String> {
 }
 
 #[cfg(windows)]
-/// Offers to download copied links: clicking the notification or its button brings ByteRush
+/// Offers to download copied links: clicking the notification or its button brings Downtrail
 /// forward with the links in the New download dialog.
 pub fn show_offer(title: String, body: String, button: String, links: String) {
     std::thread::spawn(move || {

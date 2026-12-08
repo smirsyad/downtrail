@@ -1,4 +1,4 @@
-//! Embeds the ByteRush icon and version info into the Windows executable.
+//! Embeds the Downtrail icon and version info into the Windows executable.
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
@@ -12,9 +12,9 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico")
-        .set("ProductName", "ByteRush")
-        .set("FileDescription", "ByteRush Download Manager")
-        .set("CompanyName", "ByteRush");
+        .set("ProductName", "Downtrail")
+        .set("FileDescription", "Downtrail Download Manager")
+        .set("CompanyName", "Downtrail");
     if let Ok(path) = std::env::var("WINDRES") {
         res.set_windres_path(&path);
     }

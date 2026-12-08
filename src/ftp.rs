@@ -48,8 +48,16 @@ pub fn parse(url: &str) -> Result<FtpUrl> {
     if path.is_empty() || path.ends_with('/') {
         bail!("the FTP link points to a folder, not a file");
     }
-    let user = if u.username().is_empty() { "anonymous".to_string() } else { dec(u.username()) };
-    let pass = u.password().map(dec).unwrap_or_else(|| if user == "anonymous" { "byterush@".into() } else { String::new() });
+    // No login in the link: a saved one for the server (Settings → Rules), else anonymous.
+    let saved = if u.username().is_empty() { crate::logins::for_host(&host) } else { None };
+    let (user, pass) = match saved {
+        Some(login) => login,
+        None => {
+            let user = if u.username().is_empty() { "anonymous".to_string() } else { dec(u.username()) };
+            let pass = u.password().map(dec).unwrap_or_else(|| if user == "anonymous" { "downtrail@".into() } else { String::new() });
+            (user, pass)
+        }
+    };
     Ok(FtpUrl { host, port: u.port().unwrap_or(21), user, pass, path })
 }
 

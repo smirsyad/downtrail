@@ -1,7 +1,7 @@
-﻿; ByteRush installer (Inno Setup 6.7+). Build with scripts\build-installer.ps1, which passes
+﻿; Downtrail installer (Inno Setup 6.7+). Build with scripts\build-installer.ps1, which passes
 ; the version and the path of the release exe.
 ;
-; Installs per user by default (no admin prompt) into %LOCALAPPDATA%\Programs\ByteRush;
+; Installs per user by default (no admin prompt) into %LOCALAPPDATA%\Programs\Downtrail;
 ; "Install for all users" is offered and then uses Program Files.
 
 #ifndef AppVersion
@@ -12,14 +12,16 @@
   #define FileVersion AppVersion
 #endif
 #ifndef ExePath
-  #error Pass /DExePath=<path to the release byterush.exe>
+  #error Pass /DExePath=<path to the release downtrail.exe>
 #endif
 
-#define AppName "ByteRush"
-#define AppExe "ByteRush.exe"
-#define RepoUrl "https://github.com/smirsyad/byterush"
+#define AppName "Downtrail"
+#define AppExe "Downtrail.exe"
+#define RepoUrl "https://github.com/smirsyad/downtrail"
 ; Must match APP_ID in src/notify.rs so notifications and taskbar grouping use the shortcut.
+; Shared with earlier versions (named ByteRush), so taskbar pins and notifications keep working.
 #define AppUserModelId "ByteRush.DownloadManager"
+#define PinDir "{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
 
 [Setup]
 ; Never change AppId: upgrades and uninstall find earlier installs through it.
@@ -47,7 +49,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 
 OutputDir=..\dist
-OutputBaseFilename=ByteRush-{#AppVersion}-setup-x64
+OutputBaseFilename=Downtrail-{#AppVersion}-setup-x64
 Compression=lzma2/ultra64
 SolidCompression=yes
 
@@ -61,7 +63,7 @@ WizardSmallImageFile=art\small-100.png,art\small-200.png
 WizardSmallImageFileDynamicDark=art\small-100.png,art\small-200.png
 ShowLanguageDialog=auto
 
-; A running ByteRush is asked to save and quit in [Code] first; the Restart Manager is the
+; A running Downtrail is asked to save and quit in [Code] first; the Restart Manager is the
 ; fallback (the app also saves and exits on its session-end message).
 CloseApplications=yes
 RestartApplications=no
@@ -76,13 +78,13 @@ Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"
 Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
-english.RemoveData=Also delete your ByteRush download list and settings?%n%nFiles you downloaded are kept.
-indonesian.RemoveData=Hapus juga daftar unduhan dan pengaturan ByteRush?%n%nBerkas yang sudah diunduh tetap disimpan.
-spanish.RemoveData=¿Eliminar también la lista de descargas y la configuración de ByteRush?%n%nLos archivos descargados se conservan.
-german.RemoveData=Auch die Downloadliste und die Einstellungen von ByteRush löschen?%n%nHeruntergeladene Dateien bleiben erhalten.
-french.RemoveData=Supprimer aussi la liste des téléchargements et les réglages de ByteRush ?%n%nLes fichiers téléchargés sont conservés.
-chinesesimplified.RemoveData=同时删除 ByteRush 的下载列表和设置吗？%n%n已下载的文件会保留。
-japanese.RemoveData=ByteRush のダウンロード一覧と設定も削除しますか？%n%nダウンロードしたファイルは削除されません。
+english.RemoveData=Also delete your Downtrail download list and settings?%n%nFiles you downloaded are kept.
+indonesian.RemoveData=Hapus juga daftar unduhan dan pengaturan Downtrail?%n%nBerkas yang sudah diunduh tetap disimpan.
+spanish.RemoveData=¿Eliminar también la lista de descargas y la configuración de Downtrail?%n%nLos archivos descargados se conservan.
+german.RemoveData=Auch die Downloadliste und die Einstellungen von Downtrail löschen?%n%nHeruntergeladene Dateien bleiben erhalten.
+french.RemoveData=Supprimer aussi la liste des téléchargements et les réglages de Downtrail ?%n%nLes fichiers téléchargés sont conservés.
+chinesesimplified.RemoveData=同时删除 Downtrail 的下载列表和设置吗？%n%n已下载的文件会保留。
+japanese.RemoveData=Downtrail のダウンロード一覧と設定も削除しますか？%n%nダウンロードしたファイルは削除されません。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -93,11 +95,20 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 ; Opened from Settings > About (scripts\gen-third-party-licenses.py writes it).
 Source: "..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; Upgrading from ByteRush (the name before 0.3.0): its program file and shortcuts go.
+Type: files; Name: "{app}\ByteRush.exe"
+Type: files; Name: "{autoprograms}\ByteRush.lnk"
+Type: files; Name: "{autodesktop}\ByteRush.lnk"
+Type: files; Name: "{usersendto}\ByteRush.lnk"
+
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
-; Explorer's Send to menu: link lists and .url shortcuts open in ByteRush's New download dialog.
+; Explorer's Send to menu: link lists and .url shortcuts open in Downtrail's New download dialog.
 Name: "{usersendto}\{#AppName}"; Filename: "{app}\{#AppExe}"
+; A ByteRush taskbar pin is pointed at the new program (the pin stays where it is).
+Name: "{#PinDir}\ByteRush"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; Check: OldPinExists
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
@@ -106,9 +117,10 @@ Filename: "{app}\{#AppExe}"; Flags: nowait; Check: LaunchAfterUpdate
 
 [Code]
 const
+  { Same as before the rename, so an upgrade from ByteRush still finds and closes it. }
   AppMutex = 'ByteRush.DownloadManager';
 
-{ Asks a running ByteRush to save its state and quit (it listens for this broadcast),
+{ Asks a running Downtrail to save its state and quit (it listens for this broadcast),
   then waits up to 10 seconds for it to exit. }
 procedure QuitRunningApp();
 var
@@ -144,13 +156,24 @@ begin
     { Registered by the app at startup for notifications (src/notify.rs). }
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AppUserModelId\{#AppUserModelId}');
     { "Start with Windows" entry and Task Manager's on/off record for it (src/autostart.rs). }
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Downtrail');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ByteRush');
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'Downtrail');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'ByteRush');
-    { Download list, settings and saved cookies live in %APPDATA%\ByteRush. }
-    if DirExists(ExpandConstant('{userappdata}\ByteRush')) and not UninstallSilent() then
+    { Download list, settings and saved cookies live in %APPDATA%\Downtrail (in %APPDATA%\ByteRush
+      before the rename, if moving them to the new folder couldn't happen). }
+    if (DirExists(ExpandConstant('{userappdata}\Downtrail')) or DirExists(ExpandConstant('{userappdata}\ByteRush'))) and not UninstallSilent() then
       if MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      begin
+        DelTree(ExpandConstant('{userappdata}\Downtrail'), True, True, True);
         DelTree(ExpandConstant('{userappdata}\ByteRush'), True, True, True);
+      end;
   end;
+end;
+
+function OldPinExists: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{#PinDir}\ByteRush.lnk'));
 end;
 
 function LaunchAfterUpdate: Boolean;

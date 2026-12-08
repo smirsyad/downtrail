@@ -1,10 +1,10 @@
 [package]
-name = "byterush"
-version = "0.2.9"
+name = "downtrail"
+version = "0.3.0"
 edition = "2021"
-description = "ByteRush - a fast multi-connection download manager with a fully animated UI"
+description = "Downtrail - a fast multi-connection download manager with a fully animated UI"
 license = "MIT"
-repository = "https://github.com/smirsyad/byterush"
+repository = "https://github.com/smirsyad/downtrail"
 build = "build.rs"
 
 [dependencies]

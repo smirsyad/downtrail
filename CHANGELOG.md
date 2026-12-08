@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 (2026-12-08)
+
+**ByteRush is now Downtrail.** Two other download managers already used the name ByteRush, so it has a name of its own. Updating keeps everything: your download list, settings, queues and Start with Windows move over by themselves, a taskbar pin keeps working, and the browser extension you have keeps connecting.
+
+- New name everywhere: the window, tray, notifications, installer (`Downtrail-<version>-setup-x64.exe`), program (`Downtrail.exe`), Send to entry, the browser extension and its store listing.
+- Calmer colours: the sidebar's icons are one quiet grey (your accent colour marks the selected one), and the wordmark is "Down" with "trail" in your accent colour, so it follows the accent you choose in Settings. Colour is kept where it means something: progress, the live dot, status badges and the logo.
+- **Delete to the Recycle Bin**: "Delete with file" now moves files to the Recycle Bin, so a mistake can be undone from Windows. Settings → General → *Delete files permanently* brings back the old behaviour.
+- **Links from a range**: a link like `https://example.com/photo[001-120].jpg` (or `[a-z]`) becomes all 120 links in the New download dialog, which says how many (up to 1,000 at once).
+- **File name templates**: Settings → General → *File name template* names new downloads you don't name yourself, from `{name}`, `{ext}`, `{date}`, `{site}` and `{n}` (a counter), e.g. "2026-12-08 example.com 001.jpg". The New download dialog previews it.
+- **More in the usage page**: for the period shown, the top sites (with their average speed), the file types, and the hours of the day you download most.
+- **Tags**: tag downloads ("work", "course") from the right-click menu (Tags → tick one, or type a new one). Tags get their own sidebar section with counts, show in the details panel, and search finds them (`#work` looks for the tag only).
+- **Filters and saved views**: the funnel button next to the search box opens a filter bar: size, when it was added, and site. They combine with the sidebar and search, and **Save view** keeps the whole combination in the sidebar under a name ("Big videos this month").
+- **The line under the logo is about a file now**: when idle, the last download that finished ("Last: report.pdf · 5 min ago"; click opens it, Ctrl+click shows it in the list); while downloading, the one that will finish next with its percentage, or "+2 more"; when one fails, "Failed: name" for a few seconds. It used to repeat what the status bar and the usage card already show.
+- **Warp starfield**: behind the logo and wordmark, stars fly out of the arrow while you download, stretching into streaks as the speed goes up, and every connection a download opens adds more of them. It replaces the speed graph there (the details panel keeps its graph); nothing moves when idle, and Reduce motion keeps it still.
+- **Command palette (Ctrl+K)**: one box for everything. Type part of a command ("pause all", "settings"), a place ("night" for the Night downloads queue, a category, a tag or a saved view), a theme ("theme midnight") or a file name, then press Enter. Commands show their shortcut, and the usage page is in there too.
+- **Site rules**: Settings → Rules gives a website its own folder, number of connections, speed limit and queue. The New download dialog uses them and says so ("Rule for github.com in use", with a way to not use it), for links you paste and links from the browser.
+- **Saved logins**: a rule can hold a username and password for a site that needs one (HTTP or FTP). The password is kept in Windows Credential Manager, never in Downtrail's files, and only goes to that site; a download refused for lack of a login now says where to add one.
+- **When it finishes**: the New download dialog can open the file, show it in its folder, or run your own command once it's done. The command is set in Settings → General (with `{file}`, `{folder}` and `{name}`) and only runs if you allow commands there.
+- Browser extension: needs Firefox 140 or newer (Firefox for Android 142). The data-collection declaration that Firefox Add-ons requires is only understood from those versions, and Firefox 128 ESR is no longer supported. Chrome, Edge and other Chromium browsers are unaffected.
+
 ## 0.2.9 (2026-12-04)
 
 - Opening the details panel no longer hides the selected download: the list now scrolls with the panel as it slides up (or as you drag its edge higher), so the row stays in view.

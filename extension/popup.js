@@ -26,9 +26,9 @@ function setStatus(info, port) {
   const el = $("status");
   el.className = `status ${online ? "online" : "offline"}`;
   el.querySelector(".label").textContent = online ? "Connected" : "Not running";
-  el.title = online ? `ByteRush ${info.version || ""} on port ${port}` : `Nothing answered on 127.0.0.1:${port}`;
+  el.title = online ? `Downtrail ${info.version || ""} on port ${port}` : `Nothing answered on 127.0.0.1:${port}`;
   document.body.classList.toggle("is-offline", !online);
-  $("version").textContent = online && info.version ? `ByteRush v${info.version}` : "ByteRush";
+  $("version").textContent = online && info.version ? `Downtrail v${info.version}` : "Downtrail";
   $("sendBtn").disabled = !online;
   $("grab").disabled = !online;
 }
@@ -76,7 +76,7 @@ async function showVideos() {
       btn.disabled = true;
       const res = await chrome.runtime.sendMessage({ type: "send", urls: [v.url], name, referrer: activeTab.url, tabId: activeTab.id });
       btn.disabled = !online;
-      toast(res && res.ok ? "Sent. Confirm it in ByteRush" : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
+      toast(res && res.ok ? "Sent. Confirm it in Downtrail" : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
     });
     row.append(label, btn);
     list.append(row);
@@ -89,7 +89,7 @@ $("capture").addEventListener("click", async () => {
   const on = $("capture").getAttribute("aria-checked") !== "true";
   setCapture(on);
   await chrome.storage.local.set({ capture: on });
-  toast(on ? "Downloads will go to ByteRush" : "Browser keeps its downloads");
+  toast(on ? "Downloads will go to Downtrail" : "Browser keeps its downloads");
 });
 
 $("sendForm").addEventListener("submit", async (e) => {
@@ -108,7 +108,7 @@ $("sendForm").addEventListener("submit", async (e) => {
   if (res.ok) {
     btn.classList.add("done");
     input.value = "";
-    toast("Sent. Confirm it in ByteRush");
+    toast("Sent. Confirm it in Downtrail");
     setTimeout(() => btn.classList.remove("done"), 1600);
   } else {
     shake(input);
@@ -131,7 +131,7 @@ $("grab").addEventListener("click", async () => {
   }
   const res = await chrome.runtime.sendMessage({ type: "send", urls: links, referrer: activeTab.url, tabId: activeTab.id });
   btn.disabled = !online;
-  toast(res && res.ok ? `Sent ${links.length} link${links.length > 1 ? "s" : ""} to ByteRush` : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
+  toast(res && res.ok ? `Sent ${links.length} link${links.length > 1 ? "s" : ""} to Downtrail` : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
 });
 
 $("openOptions").addEventListener("click", () => chrome.runtime.openOptionsPage());

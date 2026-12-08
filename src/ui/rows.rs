@@ -75,8 +75,9 @@ impl RowData {
     }
 
     /// Everything that affects filtering, counts or a non-live sort order.
-    fn structural_key(&self) -> (u8, bool, bool, Option<u64>, Option<u64>) {
-        (self.status_rank(), self.is_active(), self.running, self.rec.queue_id, self.rec.total_size)
+    fn structural_key(&self) -> (u8, bool, bool, Option<u64>, Option<u64>, u64) {
+        let tags = self.rec.tags.iter().fold(0u64, |h, t| h.rotate_left(7) ^ crate::model::tag_id(t));
+        (self.status_rank(), self.is_active(), self.running, self.rec.queue_id, self.rec.total_size, tags)
     }
 
     pub fn progress(&self) -> Option<f32> {
@@ -167,6 +168,8 @@ pub(crate) struct Counts {
     /// Failed downloads waiting for their automatic retry.
     pub retrying: usize,
     pub categories: HashMap<Category, usize>,
+    /// Tag name (first spelling) and how many downloads have it, by name.
+    pub tags: Vec<(String, usize)>,
     pub queues: HashMap<u64, usize>,
 }
 
@@ -194,7 +197,7 @@ pub(crate) struct RowCache {
     pub counts: Counts,
     pub total_speed: f64,
     pub any_running: bool,
-    view_key: Option<(u64, Filter, String, SortKey, bool, u8, i32)>,
+    view_key: Option<(u64, Filter, String, SortKey, bool, u8, i32, crate::model::SmartFilter)>,
     view_live_rev: u64,
     view_live_at: f64,
     pub visible: Vec<usize>,
@@ -232,6 +235,16 @@ impl RowCache {
 
     pub fn item(&self, id: u64) -> Option<&Arc<Item>> {
         self.index.get(&id).map(|&i| &self.items[i])
+    }
+
+    /// Bumped whenever rows change structurally (status, membership, tags...).
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
+    /// The rows of running downloads.
+    pub fn running_rows(&self) -> impl Iterator<Item = &RowData> {
+        self.running_idx.iter().map(|&i| &self.rows[i])
     }
 
     pub fn refresh(&mut self, engine: &Engine, queues: &[Queue]) {
@@ -319,6 +332,7 @@ impl RowCache {
 
         if self.counts_rev != Some(self.rev) {
             let mut c = Counts { all: self.rows.len(), ..Default::default() };
+            let mut tags: HashMap<u64, (String, usize)> = HashMap::new();
             for r in &self.rows {
                 if r.is_active() {
                     c.active += 1;
@@ -338,7 +352,19 @@ impl RowCache {
                 if let Some(q) = r.rec.queue_id {
                     *c.queues.entry(q).or_default() += 1;
                 }
+                for t in &r.rec.tags {
+                    let id = crate::model::tag_id(t);
+                    match tags.get_mut(&id) {
+                        Some((_, n)) => *n += 1,
+                        None => {
+                            tags.insert(id, (t.clone(), 1));
+                        }
+                    }
+                }
             }
+            let mut tags: Vec<(String, usize)> = tags.into_values().collect();
+            tags.sort_by_key(|(n, _)| n.to_lowercase());
+            c.tags = tags;
             self.counts = c;
             self.counts_rev = Some(self.rev);
         }
@@ -371,10 +397,12 @@ impl RowCache {
 
     /// Recomputes the filtered, sorted view only when its inputs changed. Live sort keys
     /// (progress, speed) re-sort at most four times a second so rows don't jitter.
-    pub fn update_view(&mut self, filter: Filter, search: &str, sort: (SortKey, bool), collapsed: u8, now: f64) {
+    pub fn update_view(&mut self, filter: Filter, search: &str, smart: &crate::model::SmartFilter, sort: (SortKey, bool), collapsed: u8, now: f64) {
         use chrono::Datelike;
         let today = chrono::Local::now().date_naive();
-        let key = (self.rev, filter, search.trim().to_lowercase(), sort.0, sort.1, collapsed, today.num_days_from_ce());
+        let key = (self.rev, filter, search.trim().to_lowercase(), sort.0, sort.1, collapsed, today.num_days_from_ce(), smart.clone());
+        let now_unix = crate::util::now_unix();
+        let today_start = today.and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).single()).map_or(now_unix - 86_400, |d| d.timestamp());
         let live_sort = matches!(sort.0, SortKey::Progress | SortKey::Speed);
         let live_stale = live_sort && self.view_live_rev != self.live_rev && now - self.view_live_at > 0.25;
         if self.view_key.as_ref() == Some(&key) && !live_stale {
@@ -385,7 +413,19 @@ impl RowCache {
         let mut visible: Vec<usize> = (0..rows.len())
             .filter(|&i| {
                 let r = &rows[i];
-                matches_filter(filter, r) && (q.is_empty() || r.lower_name.contains(q.as_str()) || r.lower_url.contains(q.as_str()))
+                matches_filter(filter, r)
+                    && (!smart.is_active() || smart.matches(r.rec.total_size, r.rec.added_at, &r.host.to_lowercase(), now_unix, today_start))
+                    && (q.is_empty()
+                        || r.lower_name.contains(q.as_str())
+                        || r.lower_url.contains(q.as_str())
+                        // Tags too; "#work" looks for the tag only.
+                        || r.rec.tags.iter().any(|t| {
+                            let t = t.to_lowercase();
+                            match q.strip_prefix('#') {
+                                Some(tq) => t.starts_with(tq),
+                                None => t.contains(q.as_str()),
+                            }
+                        }))
             })
             .collect();
         let (sort_key, asc) = sort;
@@ -439,5 +479,8 @@ fn matches_filter(filter: Filter, r: &RowData) -> bool {
         Filter::Unfinished => r.rec.status != Status::Completed,
         Filter::Category(c) => r.category == c,
         Filter::Queue(q) => r.rec.queue_id == Some(q),
+        Filter::Tag(t) => r.rec.tags.iter().any(|x| crate::model::tag_id(x) == t),
+        // Resolved to the view's own choice before it gets here.
+        Filter::View(_) => true,
     }
 }

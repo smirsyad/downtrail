@@ -1,4 +1,4 @@
-"""Writes THIRD-PARTY-LICENSES.txt: every crate compiled into ByteRush, with its license.
+"""Writes THIRD-PARTY-LICENSES.txt: every crate compiled into Downtrail, with its license.
 
 Only normal (shipped) dependencies for the Windows target are included; build tools and
 dev-dependencies are not. License texts come from the files inside each crate package,
@@ -95,9 +95,9 @@ def main():
 
     rule = "=" * 78
     lines = [
-        "ByteRush third-party licenses",
+        "Downtrail third-party licenses",
         "",
-        "ByteRush is distributed under the MIT License (see LICENSE.txt). It includes the",
+        "Downtrail is distributed under the MIT License (see LICENSE.txt). It includes the",
         f"following open-source software ({len(crates)} Rust crates, built for {triple}).",
         "",
         rule, "Crates", rule, "",

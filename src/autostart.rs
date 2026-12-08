@@ -1,4 +1,4 @@
-//! "Start with Windows": a per-user Run entry that launches ByteRush with `--autostart` at
+//! "Start with Windows": a per-user Run entry that launches Downtrail with `--autostart` at
 //! sign-in. No admin rights needed, and it shows up (and can be switched off) in Task
 //! Manager's Startup apps and in Settings > Apps > Startup.
 //!
@@ -15,8 +15,8 @@ mod imp {
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-    /// Also removed by the uninstaller (installer/byterush.iss).
-    const VALUE: &str = "ByteRush";
+    /// Also removed by the uninstaller (installer/downtrail.iss).
+    const VALUE: &str = "Downtrail";
 
     fn command() -> Option<String> {
         let exe = std::env::current_exe().ok()?;
@@ -57,9 +57,36 @@ mod imp {
         }
     }
 
+    /// The entry's name before the app was renamed (ByteRush, up to 0.2.9).
+    const OLD_VALUE: &str = "ByteRush";
+
+    /// After the rename: a "ByteRush" entry is replaced by a "Downtrail" one, kept on only if it
+    /// was on (a switch-off made in Task Manager is respected).
+    fn migrate_old_entry() {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let had = hkcu.open_subkey(RUN).and_then(|k| k.get_raw_value(OLD_VALUE)).is_ok();
+        if !had {
+            return;
+        }
+        let was_off = hkcu
+            .open_subkey(APPROVED)
+            .and_then(|k| k.get_raw_value(OLD_VALUE))
+            .is_ok_and(|v| v.bytes.first().is_some_and(|b| b & 1 == 1));
+        if let Ok(k) = hkcu.open_subkey_with_flags(RUN, winreg::enums::KEY_SET_VALUE) {
+            let _ = k.delete_value(OLD_VALUE);
+        }
+        if let Ok(k) = hkcu.open_subkey_with_flags(APPROVED, winreg::enums::KEY_SET_VALUE) {
+            let _ = k.delete_value(OLD_VALUE);
+        }
+        if !was_off {
+            let _ = set(true);
+        }
+    }
+
     /// At startup: points an existing entry at this executable (the portable build may have
     /// been moved) and returns whether starting with Windows is actually on.
     pub fn refresh() -> bool {
+        migrate_old_entry();
         let on = is_enabled();
         if on {
             let current = RegKey::predef(HKEY_CURRENT_USER)

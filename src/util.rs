@@ -64,6 +64,75 @@ pub fn sanitize_filename(name: &str) -> String {
     }
 }
 
+/// The most links one pattern (or one paste) expands to.
+pub const MAX_LINKS: usize = 1000;
+
+/// Expands one range in a link: `photo[001-120].jpg` gives photo001.jpg to photo120.jpg (the
+/// zero padding is kept), `[a-z]` gives a to z. A link without a range (or with brackets that
+/// aren't one, like an IPv6 address) comes back as it is. Stops at `max` links.
+pub fn expand_link_pattern(link: &str, max: usize) -> Vec<String> {
+    let same = || vec![link.to_string()];
+    let (Some(open), Some(close)) = (link.find('['), link.find(']')) else { return same() };
+    if close < open || max == 0 {
+        return same();
+    }
+    let Some((a, b)) = link[open + 1..close].split_once('-') else { return same() };
+    let (pre, post) = (&link[..open], &link[close + 1..]);
+    let mut out = Vec::new();
+    if let (Ok(x), Ok(y)) = (a.parse::<u64>(), b.parse::<u64>()) {
+        if x > y {
+            return same();
+        }
+        let width = if a.len() > 1 && a.starts_with('0') { a.len() } else { 0 };
+        for v in x..=y {
+            if out.len() >= max {
+                break;
+            }
+            out.push(format!("{pre}{v:0width$}{post}"));
+        }
+    } else if a.len() == 1 && b.len() == 1 && a.chars().chain(b.chars()).all(|c| c.is_ascii_alphabetic()) {
+        let (x, y) = (a.as_bytes()[0], b.as_bytes()[0]);
+        if x > y {
+            return same();
+        }
+        for c in x..=y {
+            if out.len() >= max {
+                break;
+            }
+            out.push(format!("{pre}{}{post}", c as char));
+        }
+    } else {
+        return same();
+    }
+    out
+}
+
+/// A file name from the user's template: `{name}` (without extension), `{ext}`, `{date}`
+/// (YYYY-MM-DD), `{site}` (host without www.) and `{n}` (the link's number in the batch,
+/// at least 3 digits). The extension is added when the template leaves `{ext}` out.
+pub fn apply_name_template(template: &str, original: &str, n: usize, total: usize, url: &str) -> String {
+    let (stem, ext) = match original.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && !e.is_empty() && e.len() <= 8 && !e.contains(' ') => (s, e),
+        _ => (original, ""),
+    };
+    let site = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+        .unwrap_or_default();
+    let width = total.max(1).to_string().len().max(3);
+    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let filled = template
+        .replace("{name}", stem)
+        .replace("{site}", &site)
+        .replace("{date}", &date)
+        .replace("{n}", &format!("{n:0width$}"))
+        .replace("{ext}", ext);
+    let filled = filled.trim();
+    let base = if filled.is_empty() { stem } else { filled };
+    let full = if !template.contains("{ext}") && !ext.is_empty() { format!("{base}.{ext}") } else { base.to_string() };
+    sanitize_filename(&full)
+}
+
 pub fn filename_from_url(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
     let last = parsed.path_segments()?.filter(|s| !s.is_empty()).last()?;
@@ -246,7 +315,7 @@ mod checksum_tests {
                    Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
         assert_eq!(parse_checksum("abc"), None);
         assert_eq!(parse_checksum(&"z".repeat(64)), None);
-        let p = std::env::temp_dir().join(format!("byterush-checksum-{}.txt", std::process::id()));
+        let p = std::env::temp_dir().join(format!("downtrail-checksum-{}.txt", std::process::id()));
         std::fs::write(&p, b"abc").unwrap();
         assert!(file_checksum_matches(&p, "900150983cd24fb0d6963f7d28e17f72").unwrap());
         assert!(file_checksum_matches(&p, "a9993e364706816aba3e25717850c26c9cd0d89d").unwrap());
@@ -260,6 +329,59 @@ mod checksum_tests {
 /// several offsets at once (one per connection) would otherwise make Windows zero-fill
 /// everything before each far write first: gigabytes of extra writes, and a stalled write
 /// call. Ignored where unsupported (FAT32, exFAT, some network shares).
+/// Deletes a file, into the Recycle Bin unless `permanently` (so it can be restored from
+/// Windows). Falls back to deleting it for good where there is no Recycle Bin.
+pub fn delete_file(path: &Path, permanently: bool) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if !permanently {
+        #[repr(C)]
+        struct ShFileOp {
+            hwnd: isize,
+            func: u32,
+            from: *const u16,
+            to: *const u16,
+            flags: u16,
+            aborted: i32,
+            mappings: *mut std::ffi::c_void,
+            title: *const u16,
+        }
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHFileOperationW(op: *mut ShFileOp) -> i32;
+        }
+        const FO_DELETE: u32 = 3;
+        const FOF_SILENT: u16 = 0x4;
+        const FOF_NOCONFIRMATION: u16 = 0x10;
+        const FOF_ALLOWUNDO: u16 = 0x40;
+        const FOF_NOERRORUI: u16 = 0x400;
+        use std::os::windows::ffi::OsStrExt;
+        if !path.exists() {
+            return Ok(());
+        }
+        // The path list ends with two NULs.
+        let mut from: Vec<u16> = path.as_os_str().encode_wide().collect();
+        from.extend([0, 0]);
+        let mut op = ShFileOp {
+            hwnd: 0,
+            func: FO_DELETE,
+            from: from.as_ptr(),
+            to: std::ptr::null(),
+            flags: FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+            aborted: 0,
+            mappings: std::ptr::null_mut(),
+            title: std::ptr::null(),
+        };
+        let rc = unsafe { SHFileOperationW(&mut op) };
+        if rc == 0 && !path.exists() {
+            return Ok(());
+        }
+    }
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    }
+}
+
 pub fn set_sparse(file: &File, sparse: bool) {
     #[cfg(windows)]
     {
@@ -291,7 +413,7 @@ mod far_write_bench {
     fn far_write_stall() {
         let size: u64 = 4 << 30;
         for sparse in [false, true, false, true] {
-            let p = std::env::temp_dir().join(format!("byterush-farwrite-{}-{sparse}.bin", std::process::id()));
+            let p = std::env::temp_dir().join(format!("downtrail-farwrite-{}-{sparse}.bin", std::process::id()));
             let f = std::fs::OpenOptions::new().create(true).truncate(true).read(true).write(true).open(&p).unwrap();
             if sparse {
                 super::set_sparse(&f, true);
@@ -306,5 +428,33 @@ mod far_write_bench {
             drop(f);
             let _ = std::fs::remove_file(&p);
         }
+    }
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+
+    #[test]
+    fn expands_number_and_letter_ranges() {
+        let v = expand_link_pattern("https://x.org/p[008-011].jpg", 100);
+        assert_eq!(v, ["https://x.org/p008.jpg", "https://x.org/p009.jpg", "https://x.org/p010.jpg", "https://x.org/p011.jpg"]);
+        assert_eq!(expand_link_pattern("https://x.org/[1-3]/a", 100), ["https://x.org/1/a", "https://x.org/2/a", "https://x.org/3/a"]);
+        assert_eq!(expand_link_pattern("https://x.org/[a-c].zip", 100).len(), 3);
+        assert_eq!(expand_link_pattern("https://x.org/p[1-5000].jpg", 1000).len(), 1000);
+        // Not ranges: left alone.
+        for l in ["http://[::1]:8080/f.zip", "https://x.org/[5-2].jpg", "https://x.org/[ab].jpg", "https://x.org/f.zip"] {
+            assert_eq!(expand_link_pattern(l, 100), [l]);
+        }
+    }
+
+    #[test]
+    fn fills_name_templates() {
+        let u = "https://www.example.com/files/photo.jpg";
+        let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+        assert_eq!(apply_name_template("{date} {site} {n}", "photo.jpg", 7, 120, u), format!("{date} example.com 007.jpg"));
+        assert_eq!(apply_name_template("{name}-{n}.{ext}", "photo.jpg", 2, 5, u), "photo-002.jpg");
+        assert_eq!(apply_name_template("   ", "photo.jpg", 1, 1, u), "photo.jpg");
+        assert_eq!(apply_name_template("{site}/{name}", "photo.jpg", 1, 1, u), sanitize_filename("example.com/photo.jpg"));
     }
 }

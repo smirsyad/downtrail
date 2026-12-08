@@ -610,7 +610,8 @@ pub fn error_kind(raw: &str) -> Option<&'static str> {
     let code = error_code(&l);
     Some(match code {
         Some(404 | 410 | 550) => "err.gone",
-        Some(401 | 403 | 530) => "err.denied",
+        Some(401 | 530) => "err.auth",
+        Some(403) => "err.denied",
         Some(408 | 429 | 500..=599) => "err.server",
         _ if l.contains("rate limited") => "err.server",
         _ if ["dns error", "connection failed", "connection lost", "connection closed", "timed out", "error sending request"]
@@ -898,7 +899,7 @@ fn brand_t(x: f32, y: f32) -> f32 {
 }
 
 /// The brand gradient (violet -> blue -> cyan) at position `t` (0..1).
-fn brand_palette(t: f32) -> Color32 {
+pub fn brand_palette(t: f32) -> Color32 {
     use super::theme::{BRAND_A, BRAND_B, BRAND_MID};
     if t < 0.55 {
         lerp_color(BRAND_A, BRAND_MID, t / 0.55)
@@ -954,7 +955,7 @@ impl RushTint {
     }
 }
 
-/// The ByteRush logo drawn as vectors (matches assets/icon.svg). With `activity` > 0
+/// The Downtrail logo drawn as vectors (matches assets/icon.svg). With `activity` > 0
 /// the speed streaks stream downward and the arrow bobs, so the logo shows a download is running.
 pub fn paint_logo(painter: &Painter, rect: Rect, time: f64, activity: f32) {
     paint_logo_tinted(painter, rect, time, activity, None);
@@ -1071,21 +1072,21 @@ fn paint_logo_shapes(painter: &Painter, rect: Rect, time: f64, activity: f32, ti
     painter.rect_filled(r(140.0, 420.0, 232.0, 28.0), 14.0 * s, white);
 }
 
-/// "ByteRush" wordmark: "Byte" in the text colour, "Rush" in the brand gradient (blue to
-/// cyan). With a Cycle Rush tint, the gradient flows through the letters.
-pub fn paint_wordmark_tinted(painter: &Painter, left_top: Pos2, size: f32, text_color: Color32, tint: Option<RushTint>) -> Rect {
+/// "Downtrail" wordmark: "Down" in the text colour, "trail" in the accent colour (so it follows
+/// the accent chosen in Settings; the logo carries the brand colours). With a Cycle Rush tint,
+/// the brand gradient flows through "trail".
+pub fn paint_wordmark_tinted(painter: &Painter, left_top: Pos2, size: f32, text_color: Color32, accent: Color32, tint: Option<RushTint>) -> Rect {
     let font = FontId::proportional(size);
-    let byte = painter.layout_no_wrap("Byte".into(), font.clone(), text_color);
-    let mut x = left_top.x + byte.size().x;
-    let h = byte.size().y;
-    painter.galley(left_top, byte, text_color);
-    let letters = ['R', 'u', 's', 'h'];
+    let first = painter.layout_no_wrap("Down".into(), font.clone(), text_color);
+    let mut x = left_top.x + first.size().x;
+    let h = first.size().y;
+    painter.galley(left_top, first, text_color);
+    let letters = ['t', 'r', 'a', 'i', 'l'];
     for (i, ch) in letters.iter().enumerate() {
-        // "Rush" spans the blue-to-cyan part of the brand gradient.
         let t = 0.55 + 0.45 * i as f32 / (letters.len() - 1) as f32;
         let col = match tint {
-            Some(tint) => tint.color_at(t),
-            None => brand_palette(t),
+            Some(tint) => lerp_color(accent, tint.color_at(t), tint.amount.clamp(0.0, 1.0)),
+            None => accent,
         };
         let g = painter.layout_no_wrap(ch.to_string(), font.clone(), col);
         let w = g.size().x;
@@ -1103,6 +1104,10 @@ pub fn paint_wordmark_tinted(painter: &Painter, left_top: Pos2, size: f32, text_
 pub enum Icon {
     /// An "i" in a circle (About).
     Info,
+    /// A luggage-style tag with a hole (Tags).
+    Tag,
+    /// A funnel (filters, saved views).
+    Filter,
     Play,
     Pause,
     Trash,
@@ -1331,6 +1336,20 @@ pub fn paint_icon_anim(p: &Painter, c: Pos2, size: f32, icon: Icon, col: Color32
             let na = std::f32::consts::PI * (1.3 + 0.35 * k);
             p.line_segment([pt(0.0, 0.25), pt(0.6 * na.cos(), 0.25 + 0.6 * na.sin())], line);
             p.circle_filled(pt(0.0, 0.25), h * 0.13, col);
+        }
+        Icon::Filter => {
+            // The spout narrows a little on hover, as if pouring.
+            let w = 0.22 - 0.06 * k;
+            let pts = vec![pt(-0.9, -0.75), pt(0.9, -0.75), pt(w, 0.1), pt(w, 0.8), pt(-w, 0.55), pt(-w, 0.1)];
+            p.add(Shape::closed_line(pts, line));
+        }
+        Icon::Tag => {
+            // Swings a little on hover, from its hole.
+            let a = -0.15 * k;
+            let r = |x: f32, y: f32| rot(x, y, a, -0.45, -0.45);
+            let pts = vec![r(-0.85, -0.2), r(-0.2, -0.85), r(0.85, 0.2), r(0.2, 0.85)];
+            p.add(Shape::closed_line(pts, line));
+            p.circle_filled(r(-0.45, -0.45), h * 0.12, col);
         }
         Icon::Info => {
             // The dot hops up a little on hover.

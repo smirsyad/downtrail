@@ -1,6 +1,6 @@
-ByteRush third-party licenses
+Downtrail third-party licenses
 
-ByteRush is distributed under the MIT License (see LICENSE.txt). It includes the
+Downtrail is distributed under the MIT License (see LICENSE.txt). It includes the
 following open-source software (287 Rust crates, built for x86_64-pc-windows-gnu).
 
 ==============================================================================

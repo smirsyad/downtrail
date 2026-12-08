@@ -40,7 +40,7 @@ foreach ($s in 1, 2) {
     $fmt.Alignment = 'Center'
     $title = New-Object System.Drawing.Font 'Segoe UI Semibold', (17 * $s), ([System.Drawing.GraphicsUnit]::Pixel)
     $sub = New-Object System.Drawing.Font 'Segoe UI', (10.5 * $s), ([System.Drawing.GraphicsUnit]::Pixel)
-    $g.DrawString('ByteRush', $title, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(231, 234, 241))), (New-Object System.Drawing.RectangleF 0, (186 * $s), $w, (30 * $s)), $fmt)
+    $g.DrawString('Downtrail', $title, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(231, 234, 241))), (New-Object System.Drawing.RectangleF 0, (186 * $s), $w, (30 * $s)), $fmt)
     $g.DrawString('Download manager', $sub, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(152, 158, 174))), (New-Object System.Drawing.RectangleF 0, (212 * $s), $w, (20 * $s)), $fmt)
     $bmp.Save((Join-Path $out "wizard-$($s * 100).png"), [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()

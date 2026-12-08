@@ -1,4 +1,4 @@
-/* Shared helpers for the ByteRush extension (background, popup and options pages). */
+/* Shared helpers for the Downtrail extension (background, popup and options pages). */
 "use strict";
 
 const BR = {
@@ -21,14 +21,15 @@ const BR = {
     return `http://127.0.0.1:${port}`;
   },
 
-  /** Resolves to {app, version} when the ByteRush app is reachable, otherwise null. */
+  /** Resolves to {app, version} when the Downtrail app is reachable, otherwise null. */
   async ping(port, timeoutMs = 1200) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     try {
       const res = await fetch(`${BR.base(port)}/ping`, { signal: ctl.signal, cache: "no-store" });
       const json = await res.json();
-      return json && json.app === "byterush" ? json : null;
+      // "byterush" is the app id from before the rename; newer apps may answer "downtrail".
+      return json && (json.app === "byterush" || json.app === "downtrail") ? json : null;
     } catch {
       return null;
     } finally {
@@ -79,7 +80,7 @@ const BR = {
       const json = await res.json().catch(() => ({}));
       return res.ok ? { ok: true, accepted: json.accepted ?? list.length } : { ok: false, error: json.error || `HTTP ${res.status}` };
     } catch {
-      return { ok: false, error: "ByteRush is not running" };
+      return { ok: false, error: "Downtrail is not running" };
     }
   },
 
@@ -114,7 +115,7 @@ const BR = {
     return BR.words(s.excludedHosts).some((h) => host === h || host.endsWith("." + h));
   },
 
-  /** Should a browser download be handed to ByteRush? */
+  /** Should a browser download be handed to Downtrail? */
   shouldCapture(item, s) {
     const url = item.finalUrl || item.url || "";
     if (!/^https?:\/\//i.test(url)) return false; // blob:, data:, file: stay in the browser

@@ -79,7 +79,7 @@ async function init() {
   });
   $("test").addEventListener("click", async () => {
     const info = await refreshStatus();
-    toast(info ? `ByteRush v${info.version} is reachable` : "No answer. Is the app running with integration enabled?", info ? "ok" : "err");
+    toast(info ? `Downtrail v${info.version} is reachable` : "No answer. Is the app running with integration enabled?", info ? "ok" : "err");
   });
 
   refreshStatus();

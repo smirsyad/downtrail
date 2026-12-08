@@ -27,6 +27,44 @@ pub(crate) enum Filter {
     Unfinished,
     Category(Category),
     Queue(u64),
+    /// Downloads with this tag (`model::tag_id`).
+    Tag(u64),
+    /// A saved view (its index in Settings' views); the list uses the view's own choice.
+    View(u16),
+}
+
+impl Filter {
+    /// How a view saves its sidebar choice.
+    pub(crate) fn key(self) -> String {
+        match self {
+            Filter::All | Filter::View(_) => "all".into(),
+            Filter::Active => "active".into(),
+            Filter::Completed => "completed".into(),
+            Filter::Unfinished => "unfinished".into(),
+            Filter::Category(c) => format!("cat:{c:?}"),
+            Filter::Queue(q) => format!("queue:{q}"),
+            Filter::Tag(t) => format!("tag:{t}"),
+        }
+    }
+
+    pub(crate) fn from_key(k: &str) -> Filter {
+        match k {
+            "active" => Filter::Active,
+            "completed" => Filter::Completed,
+            "unfinished" => Filter::Unfinished,
+            _ => {
+                if let Some(c) = k.strip_prefix("cat:") {
+                    Category::ALL.iter().copied().find(|x| format!("{x:?}") == c).map_or(Filter::All, Filter::Category)
+                } else if let Some(q) = k.strip_prefix("queue:").and_then(|q| q.parse().ok()) {
+                    Filter::Queue(q)
+                } else if let Some(t) = k.strip_prefix("tag:").and_then(|t| t.parse().ok()) {
+                    Filter::Tag(t)
+                } else {
+                    Filter::All
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -137,6 +175,24 @@ pub struct App {
     pending_launch: Option<egui::Rect>,
     /// A download just added, to scroll into view once it reaches the list (until the time).
     pub(crate) pending_reveal: Option<(u64, f64)>,
+    /// Text typed in the right-click menu's "New tag" box.
+    pub(crate) new_tag: String,
+    /// The tags in use, for the right-click menu.
+    pub(crate) cache_tags: Vec<(String, usize)>,
+    /// The list's extra filters (size, date added, site).
+    pub(crate) smart: crate::model::SmartFilter,
+    /// The filter bar is open.
+    pub(crate) filter_bar: bool,
+    /// The name typed for "Save view".
+    pub(crate) view_name: String,
+    /// A failure shown under the wordmark for a moment: (download, name, until).
+    pub(crate) brand_fail: Option<(u64, String, f64)>,
+    /// The last finished download, worked out when the list changes: (rows rev, id).
+    pub(crate) brand_last: Option<(u64, Option<u64>)>,
+    /// What clicking the line under the wordmark does: (download, open it).
+    pub(crate) brand_target: Option<(u64, bool)>,
+    /// The command palette (Ctrl+K), while open: (query, highlighted row, opened at).
+    pub(crate) palette: Option<(String, usize, f64)>,
     /// Rows being dragged inside the window (to drop on a queue): the ids, and the row grabbed.
     pub(crate) row_drag: Option<(Vec<u64>, u64)>,
     /// The sidebar queue under a dragged row, if any (set by the sidebar each frame).
@@ -168,8 +224,9 @@ pub struct App {
     pub(crate) rush: Option<(f64, f64)>,
     /// Total speed, sampled twice a second over the last 30 s (brand sparkline), and when the
     /// last sample was taken.
-    pub(crate) speed_hist: std::collections::VecDeque<f32>,
-    pub(crate) speed_hist_at: f64,
+    /// The warp starfield behind the brand: (direction in radians, distance 0..1, size).
+    pub(crate) stars: Vec<(f32, f32, f32)>,
+    pub(crate) star_seed: u64,
     /// The zoom last applied to egui (keyboard zoom changes it; Settings sets it).
     applied_zoom: f32,
     pub(crate) usage_dialog: Option<super::dialogs::UsageDialog>,
@@ -334,6 +391,15 @@ impl App {
             launch_targets: HashMap::new(),
             pending_launch: None,
             pending_reveal: None,
+            new_tag: String::new(),
+            cache_tags: Vec::new(),
+            smart: Default::default(),
+            filter_bar: false,
+            view_name: String::new(),
+            brand_fail: None,
+            brand_last: None,
+            brand_target: None,
+            palette: None,
             row_drag: None,
             drop_queue: None,
             nav_content_h: f32::INFINITY,
@@ -354,8 +420,8 @@ impl App {
             dwm_border: None,
             rush: None,
             placement_pending: None,
-            speed_hist: std::collections::VecDeque::new(),
-            speed_hist_at: 0.0,
+            stars: Vec::new(),
+            star_seed: 0x9E37_79B9_7F4A_7C15,
             applied_zoom: zoom,
             usage_dialog: None,
             shortcuts_dialog: None,
@@ -469,6 +535,38 @@ impl App {
         self.selected.retain(|id| live.contains(id));
     }
 
+    /// The sidebar choice the list shows: a saved view's own choice while one is open.
+    pub(crate) fn base_filter(&self) -> Filter {
+        match self.filter {
+            Filter::View(i) => self.settings.views.get(i as usize).map_or(Filter::All, |v| Filter::from_key(&v.base)),
+            f => f,
+        }
+    }
+
+    /// Selects a download and scrolls to it (showing everything if the view hides it).
+    pub(crate) fn show_row(&mut self, id: u64, cache: &RowCache) {
+        if !cache.visible_ids.contains(&id) {
+            self.filter = Filter::All;
+            self.smart = Default::default();
+            self.search.clear();
+        }
+        self.selected.clear();
+        self.selected.insert(id);
+        self.anchor = Some(id);
+        self.cursor = Some(id);
+        self.scroll_to = Some(id);
+    }
+
+    /// Opens a saved view: its sidebar choice, filters and search.
+    pub(crate) fn open_view(&mut self, i: usize) {
+        if let Some(v) = self.settings.views.get(i).cloned() {
+            self.filter = Filter::View(i as u16);
+            self.smart = v.smart;
+            self.search = v.search;
+            self.filter_bar = self.smart.is_active();
+        }
+    }
+
     pub(crate) fn removal_t(&self, id: u64, now: f64) -> f32 {
         self.removing
             .get(&id)
@@ -535,7 +633,7 @@ impl App {
     }
 
     fn process_events(&mut self, ctx: &Context, now: f64) {
-        // Windows notifications only when ByteRush isn't in front (unfocused, minimized or in
+        // Windows notifications only when Downtrail isn't in front (unfocused, minimized or in
         // the tray); otherwise the in-app toasts are enough.
         let in_front = ctx.input(|i| i.viewport().focused.unwrap_or(true))
             && !crate::win32::is_minimized()
@@ -544,6 +642,15 @@ impl App {
         for e in self.engine.drain_events() {
             match e {
                 Event::Completed { id, name, path } => {
+                    // What the user asked for when it finishes.
+                    match self.engine.items().iter().find(|i| i.id == id).map(|i| i.rec.lock().after) {
+                        Some(1) => self.actions.push(Action::OpenFile(id)),
+                        Some(2) => self.actions.push(Action::OpenFolder(id)),
+                        Some(3) if self.settings.allow_commands && !self.settings.after_command.trim().is_empty() => {
+                            run_after_command(&self.settings.after_command, &path);
+                        }
+                        _ => {}
+                    }
                     self.last_completed_at = now;
                     self.finished_at.insert(id, now);
                     if self.settings.celebrate && self.engine.total_size(id).unwrap_or(0) > (1 << 30) {
@@ -642,6 +749,7 @@ impl App {
                 Event::Failed { id, name, error, retry_minutes } => {
                     // In plain words; the server's own message stays in the Log.
                     let error = super::widgets::friendly_error(&error);
+                    self.brand_fail = Some((id, name.clone(), now + 4.0));
                     if self.settings.notify {
                         let msg = trf("toast.failed", &[("name", &name), ("error", &error)]);
                         let actions = vec![(tr("menu.log").to_string(), ToastAction::ShowLog(id))];
@@ -738,9 +846,19 @@ impl App {
             || self.close_dialog.as_ref().is_some_and(|d| d.open)
             || self.usage_dialog.as_ref().is_some_and(|d| d.open)
             || self.shortcuts_dialog.as_ref().is_some_and(|d| d.open)
+            || self.palette.is_some()
     }
 
     fn shortcuts(&mut self, ctx: &Context, cache: &RowCache) {
+        // Ctrl+K: the command palette (and closes it again).
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::K)) {
+            if self.palette.is_some() {
+                self.palette = None;
+            } else if !self.any_dialog_open() {
+                self.palette = Some((String::new(), 0, ctx.input(|i| i.time)));
+            }
+            return;
+        }
         if self.any_dialog_open() {
             return;
         }
@@ -997,6 +1115,7 @@ impl App {
                 Action::AskDelete(ids, delete_files) => {
                     if !ids.is_empty() {
                         let mut d = DeleteDialog::new(ids);
+                        d.permanently = self.settings.delete_permanently;
                         d.delete_files = delete_files;
                         self.delete_dialog = Some(d);
                     }
@@ -1045,9 +1164,9 @@ impl App {
                     let single = req.urls.len() == 1;
                     let count = req.urls.len();
                     let mut last_new = None;
-                    for url in req.urls {
+                    for (i, url) in req.urls.into_iter().enumerate() {
                         let page_ck = req.page_checksums.get(&url).cloned();
-                        let file_name = if single { req.name.clone() } else { None };
+                        let file_name = if single { req.name.clone() } else { req.names.get(i).cloned().flatten() };
                         // Sorting by type: each link goes into its own type's folder.
                         let save_dir = match &req.sort {
                             Some(s) if !single => {
@@ -1056,6 +1175,7 @@ impl App {
                             _ => req.dir.clone(),
                         };
                         let new_id = self.engine.add(AddOptions {
+                            after: req.after,
                             url,
                             file_name,
                             save_dir,
@@ -1075,6 +1195,9 @@ impl App {
                             headers: req.headers.clone(),
                         });
                         last_new = Some(new_id);
+                        if req.limit_kbps > 0 {
+                            self.engine.set_speed_limit(&[new_id], req.limit_kbps);
+                        }
                         // Fresh from the dialog: the first few fly out of its button, and each row
                         // slides in as its card lands.
                         let k = self.launches.len();
@@ -1428,8 +1551,10 @@ impl eframe::App for App {
         if cache.rebuilt {
             crate::perf::time("ui.track_seen", || self.track_seen(&cache, now));
         }
-        crate::perf::time("ui.view", || cache.update_view(self.filter, &self.search, self.sort, self.settings.collapsed_groups, now));
+        let base = self.base_filter();
+        crate::perf::time("ui.view", || cache.update_view(base, &self.search, &self.smart, self.sort, self.settings.collapsed_groups, now));
         self.shortcuts(ctx, &cache);
+        self.command_palette(ctx, &pal, &cache);
 
         egui::TopBottomPanel::top("topbar")
             .exact_height(if compact { 46.0 } else { 52.0 })
@@ -1529,6 +1654,7 @@ impl eframe::App for App {
             anim::set_live_interval(live);
             anim::request_after(ctx, if animating { live } else { 1.0 });
         }
+        self.cache_tags = cache.counts.tags.clone();
         self.cache = cache;
         if crate::perf::enabled() {
             for c in ctx.repaint_causes() {
@@ -1783,5 +1909,233 @@ impl App {
             painter.circle_stroke(at, r, Stroke::new(width, anim::fade(pal.accent, 0.45 * (1.0 - tt))));
         }
         ctx.request_repaint();
+    }
+}
+
+
+/// What a command palette row does.
+#[derive(Clone)]
+enum PaletteCmd {
+    New,
+    Settings,
+    Queues,
+    Details,
+    Keys,
+    Go(Filter),
+    View(usize),
+    Show(u64),
+    Theme(crate::model::ThemeId),
+    Usage,
+    Filters,
+    ResumeAll,
+    PauseAll,
+}
+
+/// How well `q` matches `text`: higher is better, None if it doesn't. A substring beats
+/// letters in order ("nq" finds "New queue"); earlier matches beat later ones.
+fn palette_score(text: &str, q: &str) -> Option<i32> {
+    if q.is_empty() {
+        return Some(0);
+    }
+    let t = text.to_lowercase();
+    if let Some(i) = t.find(q) {
+        return Some(1000 - i as i32 - if t.starts_with(q) { 0 } else { 50 });
+    }
+    let mut it = t.chars();
+    let mut gaps = 0;
+    for c in q.chars() {
+        loop {
+            match it.next() {
+                Some(x) if x == c => break,
+                Some(_) => gaps += 1,
+                None => return None,
+            }
+        }
+    }
+    Some(500 - gaps)
+}
+
+impl App {
+    /// Ctrl+K: one box for every command, place, theme and download.
+    fn command_palette(&mut self, ctx: &Context, pal: &Palette, cache: &RowCache) {
+        let Some((mut query, mut sel, opened)) = self.palette.clone() else { return };
+        let now = ctx.input(|i| i.time);
+        let q = query.trim().to_lowercase();
+        // (label, shortcut, command)
+        let mut items: Vec<(String, &str, PaletteCmd)> = vec![
+            (tr("pal.new").into(), "Ctrl+N", PaletteCmd::New),
+            (tr("pal.settings").into(), "Ctrl+,", PaletteCmd::Settings),
+            (tr("pal.queues").into(), "Ctrl+Q", PaletteCmd::Queues),
+            (tr("pal.details").into(), "Ctrl+D", PaletteCmd::Details),
+            (tr("pal.keys").into(), "F1", PaletteCmd::Keys),
+            (tr("pal.usage").into(), "", PaletteCmd::Usage),
+            (tr("pal.filters").into(), "", PaletteCmd::Filters),
+            (tr("pal.resume_all").into(), "", PaletteCmd::ResumeAll),
+            (tr("pal.pause_all").into(), "", PaletteCmd::PauseAll),
+            (trf("pal.go", &[("place", &tr("nav.all"))]), "", PaletteCmd::Go(Filter::All)),
+            (trf("pal.go", &[("place", &tr("nav.downloading"))]), "", PaletteCmd::Go(Filter::Active)),
+            (trf("pal.go", &[("place", &tr("nav.completed"))]), "", PaletteCmd::Go(Filter::Completed)),
+            (trf("pal.go", &[("place", &tr("nav.unfinished"))]), "", PaletteCmd::Go(Filter::Unfinished)),
+        ];
+        for c in Category::ALL {
+            items.push((trf("pal.go", &[("place", &c.label())]), "", PaletteCmd::Go(Filter::Category(c))));
+        }
+        for qu in &self.queues {
+            items.push((trf("pal.go", &[("place", &qu.display_name())]), "", PaletteCmd::Go(Filter::Queue(qu.id))));
+        }
+        for (t, _) in &cache.counts.tags {
+            items.push((trf("pal.go", &[("place", &format!("#{t}"))]), "", PaletteCmd::Go(Filter::Tag(crate::model::tag_id(t)))));
+        }
+        for (i, v) in self.settings.views.iter().enumerate() {
+            items.push((trf("pal.go", &[("place", &v.name)]), "", PaletteCmd::View(i)));
+        }
+        for t in crate::model::ThemeId::ALL {
+            items.push((trf("pal.theme", &[("theme", &t.label())]), "", PaletteCmd::Theme(t)));
+        }
+        let mut scored: Vec<(i32, (String, &str, PaletteCmd))> =
+            items.into_iter().filter_map(|it| palette_score(&it.0, &q).map(|s| (s, it))).collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut rows: Vec<(String, &str, PaletteCmd)> = scored.into_iter().map(|x| x.1).take(7).collect();
+        // Downloads whose name matches (only once something is typed).
+        if q.len() >= 2 {
+            let mut hits: Vec<(i32, u64, String)> = cache
+                .rows
+                .iter()
+                .filter_map(|r| palette_score(&r.rec.file_name, &q).filter(|s| *s >= 500).map(|s| (s, r.id, r.rec.file_name.clone())))
+                .collect();
+            hits.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, id, name) in hits.into_iter().take(5) {
+                rows.push((trf("pal.show", &[("name", &name)]), "", PaletteCmd::Show(id)));
+            }
+        }
+        sel = sel.min(rows.len().saturating_sub(1));
+        let (up, down, enter, esc) = ctx.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        if down && !rows.is_empty() {
+            sel = (sel + 1) % rows.len();
+        }
+        if up && !rows.is_empty() {
+            sel = (sel + rows.len() - 1) % rows.len();
+        }
+        let mut run: Option<PaletteCmd> = None;
+        let mut close = esc;
+        let t = anim::ease_out_cubic(anim::progress(now, opened, 0.18));
+        if t < 1.0 {
+            anim::request_frame(ctx);
+        }
+        let screen = ctx.screen_rect();
+        // A dim backdrop; clicking it closes the palette.
+        egui::Area::new(Id::new("palette_backdrop")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+            let r = ui.allocate_rect(screen, egui::Sense::click());
+            ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha((90.0 * t) as u8));
+            if r.clicked() {
+                close = true;
+            }
+        });
+        let w = 560.0f32.min(screen.width() - 40.0);
+        let pos = pos2(screen.center().x - w / 2.0, screen.top() + 70.0 - 8.0 * (1.0 - t));
+        egui::Area::new(Id::new("palette")).order(egui::Order::Tooltip).fixed_pos(pos).show(ctx, |ui| {
+            ui.set_opacity(t);
+            Frame::default()
+                .fill(pal.surface)
+                .stroke(Stroke::new(1.0f32, pal.border))
+                .corner_radius(12.0)
+                .inner_margin(Margin::same(10))
+                .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(70) })
+                .show(ui, |ui| {
+                    ui.set_width(w - 20.0);
+                    let edit = ui.add(
+                        egui::TextEdit::singleline(&mut query)
+                            .hint_text(tr("pal.hint"))
+                            .desired_width(f32::INFINITY)
+                            .font(egui::FontId::proportional(16.0))
+                            .frame(false)
+                            .margin(Margin::symmetric(6, 6)),
+                    );
+                    edit.request_focus();
+                    if edit.changed() {
+                        sel = 0;
+                    }
+                    ui.add_space(4.0);
+                    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0f32, pal.border));
+                    ui.add_space(6.0);
+                    if rows.is_empty() {
+                        ui.label(egui::RichText::new(tr("pal.none")).size(13.0).color(pal.text_faint));
+                    }
+                    for (i, (label, keys, cmd)) in rows.iter().enumerate() {
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
+                        if resp.hovered() && ui.input(|inp| inp.pointer.delta().length_sq() > 0.0) {
+                            sel = i;
+                        }
+                        let on = i == sel;
+                        if on {
+                            ui.painter().rect_filled(r, 7.0, pal.accent_soft);
+                        }
+                        super::widgets::paint_text(ui.painter(), pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, label, 13.5, if on { pal.text } else { pal.text_dim }, r.width() - 110.0);
+                        if !keys.is_empty() {
+                            super::widgets::paint_text(ui.painter(), pos2(r.right() - 10.0, r.center().y), egui::Align2::RIGHT_CENTER, keys, 12.0, pal.text_faint, 100.0);
+                        }
+                        if resp.clicked() {
+                            run = Some(cmd.clone());
+                        }
+                    }
+                });
+        });
+        if enter {
+            run = rows.get(sel).map(|r| r.2.clone());
+        }
+        if let Some(cmd) = run {
+            close = true;
+            match cmd {
+                PaletteCmd::New => self.actions.push(Action::OpenAdd),
+                PaletteCmd::Settings => self.actions.push(Action::OpenSettings),
+                PaletteCmd::Queues => self.actions.push(Action::OpenQueues),
+                PaletteCmd::Details => self.actions.push(Action::ToggleDetails),
+                PaletteCmd::Keys => self.actions.push(Action::ShowShortcuts),
+                PaletteCmd::Go(f) => {
+                    self.filter = f;
+                    self.smart = Default::default();
+                }
+                PaletteCmd::View(i) => self.open_view(i),
+                PaletteCmd::Show(id) => self.show_row(id, cache),
+                PaletteCmd::Theme(t) => {
+                    let mut s = self.settings.clone();
+                    s.theme = t;
+                    self.engine.update_settings(s.clone());
+                    self.settings = s;
+                }
+                PaletteCmd::Usage => self.usage_dialog = Some(super::dialogs::UsageDialog::new()),
+                PaletteCmd::Filters => self.filter_bar = !self.filter_bar,
+                PaletteCmd::ResumeAll => {
+                    let ids: Vec<u64> = cache.rows.iter().filter(|r| r.rec.status != Status::Completed && !r.running).map(|r| r.id).collect();
+                    self.actions.push(Action::Start(ids));
+                }
+                PaletteCmd::PauseAll => {
+                    let ids: Vec<u64> = cache.running_rows().map(|r| r.id).collect();
+                    self.actions.push(Action::Pause(ids));
+                }
+            }
+        }
+        self.palette = if close { None } else { Some((query, sel, opened)) };
+    }
+}
+
+
+/// Runs the user's after-download command, with {file}, {folder} and {name} filled in (quoted).
+/// Only when Settings allow it; detached, so a slow command doesn't hold anything up.
+fn run_after_command(template: &str, path: &std::path::Path) {
+    let q = |s: &str| format!("\"{}\"", s.replace('"', ""));
+    let file = path.display().to_string();
+    let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let cmd = template.replace("{file}", &q(&file)).replace("{folder}", &q(&folder)).replace("{name}", &q(&name));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("cmd").arg("/C").raw_arg(&cmd).creation_flags(CREATE_NO_WINDOW).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("sh").arg("-c").arg(&cmd).spawn();
     }
 }

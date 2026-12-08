@@ -1,6 +1,6 @@
 use super::anim::{self, fade, lerp_color};
 use super::app::{Action, App, Filter, RowCache};
-use super::theme::{self, Palette};
+use super::theme::Palette;
 use super::widgets::{self, paint_text, Icon};
 use crate::i18n::{tr, trf};
 use crate::util;
@@ -14,7 +14,6 @@ struct NavItem<'a> {
     icon: Icon,
     label: &'a str,
     count: usize,
-    color: Color32,
     live: bool,
     /// Hidden items fold away smoothly instead of popping out of the list.
     visible: bool,
@@ -88,13 +87,13 @@ impl App {
                 let narrow = self.nav_narrow;
                 section(ui, pal, tr("nav.library"), None, None, narrow);
                 let library = [
-                    (Filter::All, Icon::NavAll, tr("nav.all"), all, pal.text_dim, false),
-                    (Filter::Active, Icon::NavDown, tr("nav.downloading"), active, pal.accent, any_active),
-                    (Filter::Completed, Icon::NavDone, tr("nav.completed"), done, pal.success, false),
-                    (Filter::Unfinished, Icon::NavWaiting, tr("nav.unfinished"), unfinished, pal.warning, false),
+                    (Filter::All, Icon::NavAll, tr("nav.all"), all, false),
+                    (Filter::Active, Icon::NavDown, tr("nav.downloading"), active, any_active),
+                    (Filter::Completed, Icon::NavDone, tr("nav.completed"), done, false),
+                    (Filter::Unfinished, Icon::NavWaiting, tr("nav.unfinished"), unfinished, false),
                 ];
-                for (filter, icon, label, count, color, live) in library {
-                    let r = self.nav_item(ui, pal, NavItem { filter, icon, label, count, color, live, visible: true, tip: None, ring: (filter == Filter::Active).then_some(ring).flatten(), sub: None }, now);
+                for (filter, icon, label, count, live) in library {
+                    let r = self.nav_item(ui, pal, NavItem { filter, icon, label, count, live, visible: true, tip: None, ring: (filter == Filter::Active).then_some(ring).flatten(), sub: None }, now);
                     track(r, filter, self);
                 }
 
@@ -107,7 +106,6 @@ impl App {
                         icon: cat_icon(c),
                         label: c.label(),
                         count,
-                        color: theme::category_color(c),
                         live: false,
                         visible: count > 0 || self.filter == filter,
                         tip: None,
@@ -116,6 +114,32 @@ impl App {
                     };
                     let r = self.nav_item(ui, pal, item, now);
                     track(r, filter, self);
+                }
+
+                // Tags, once any download has one (or a tag view is open).
+                let tags = cache.counts.tags.clone();
+                if !tags.is_empty() || matches!(self.filter, Filter::Tag(_)) {
+                    section(ui, pal, tr("nav.tags"), None, None, narrow);
+                    for (name, count) in &tags {
+                        let filter = Filter::Tag(crate::model::tag_id(name));
+                        let item = NavItem { filter, icon: Icon::Tag, label: name, count: *count, live: false, visible: true, tip: None, ring: None, sub: None };
+                        let r = self.nav_item(ui, pal, item, now);
+                        track(r, filter, self);
+                    }
+                }
+
+                // Saved views.
+                let views = self.settings.views.clone();
+                if !views.is_empty() {
+                    section(ui, pal, tr("nav.views"), None, None, narrow);
+                    for (i, v) in views.iter().enumerate() {
+                        let filter = Filter::View(i as u16);
+                        // While a view is open, its count is how many downloads it shows.
+                        let count = if self.filter == filter { cache.visible.len() } else { 0 };
+                        let item = NavItem { filter, icon: Icon::Filter, label: &v.name, count, live: false, visible: true, tip: None, ring: None, sub: None };
+                        let r = self.nav_item(ui, pal, item, now);
+                        track(r, filter, self);
+                    }
                 }
 
                 let (gear, plus) = section(ui, pal, tr("nav.queues"), Some(tr("nav.manage_queues")), Some(tr("nav.add_queue")), narrow);
@@ -145,7 +169,7 @@ impl App {
                     } else {
                         None
                     };
-                    let item = NavItem { filter, icon: Icon::NavQueue, label: q.display_name(), count, color: pal.accent, live: q.active, visible: true, tip, ring: None, sub };
+                    let item = NavItem { filter, icon: Icon::NavQueue, label: q.display_name(), count, live: q.active, visible: true, tip, ring: None, sub };
                     let r = self.nav_item(ui, pal, item, now);
                     track(r, filter, self);
                 }
@@ -272,7 +296,12 @@ impl App {
             painter.rect_filled(rect.shrink(1.0), 8.0, fade(pal.accent_soft, drop_t));
             painter.rect_stroke(rect.shrink(1.0), 8.0, egui::Stroke::new(1.5f32, fade(pal.accent, drop_t)), egui::StrokeKind::Inside);
         }
-        widgets::paint_icon_anim(&painter, icon_at, 15.0 * widgets::press_pop(&ctx, &resp), item.icon, fade(lerp_color(fade(item.color, 0.85), item.color, s), alpha), hover, 0.0);
+        // Monochrome: quiet grey, a little brighter on hover, the accent on the selected item.
+        // The shapes tell the items apart; colour is kept for state (the progress ring, the
+        // live dot).
+        let idle = lerp_color(pal.text_dim, pal.text, hover * 0.6);
+        let icon_col = lerp_color(idle, pal.accent, s);
+        widgets::paint_icon_anim(&painter, icon_at, 15.0 * widgets::press_pop(&ctx, &resp), item.icon, fade(icon_col, alpha), hover, 0.0);
         // The count rolls smoothly towards its new value.
         let count = anim::smooth(&ctx, id.with("cnt"), item.count as f32, 9.0).round() as i64;
         let galley = painter.layout_no_wrap(count.to_string(), FontId::proportional(11.0), pal.text_faint);
@@ -330,11 +359,19 @@ impl App {
 
         // Keyboard: the arrow keys move the focus along the sidebar (egui does that for focused
         // widgets); Enter or Space opens the focused item.
-        if resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)) {
-            self.filter = item.filter;
-        }
-        if resp.clicked() {
-            self.filter = item.filter;
+        let open = resp.clicked() || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)));
+        if open {
+            match item.filter {
+                Filter::View(i) => self.open_view(i as usize),
+                f => {
+                    // Leaving a saved view: its filters and search go with it.
+                    if matches!(self.filter, Filter::View(_)) {
+                        self.smart = Default::default();
+                        self.search.clear();
+                    }
+                    self.filter = f;
+                }
+            }
         }
         let resp = match (&item.tip, n > 0.5) {
             (Some(t), true) => resp.on_hover_text(format!("{}  ({})\n{t}", item.label, item.count)),

@@ -113,7 +113,7 @@ mod imp {
         *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(wide("ByteRush.ShowWindow").as_ptr()) })
     }
 
-    /// Returns false when ByteRush is already running for this user. Two copies would download
+    /// Returns false when Downtrail is already running for this user. Two copies would download
     /// the same items and overwrite each other's saved state, so the second one must not start.
     pub fn claim_single_instance() -> bool {
         unsafe {
@@ -508,8 +508,8 @@ mod imp {
         }
     }
 
-    /// The jump list: tasks on ByteRush's taskbar and Start menu right-click menu, each
-    /// launching ByteRush with an argument (`tasks`: title, argument).
+    /// The jump list: tasks on Downtrail's taskbar and Start menu right-click menu, each
+    /// launching Downtrail with an argument (`tasks`: title, argument).
     pub fn set_jump_list(tasks: &[(String, &str)]) {
         let _ = jump_list_for(crate::notify::APP_ID, tasks);
     }
@@ -684,7 +684,7 @@ mod imp {
 
     /// Drags files out of the window (to Explorer, chat apps, editors) with the shell's own data
     /// object, as if dragged from Explorer. All files must be in one folder. Blocks until the
-    /// drop. Copy and link only: moving would take the file away from under ByteRush.
+    /// drop. Copy and link only: moving would take the file away from under Downtrail.
     /// The icon Windows shows for a file (Explorer's large icon, RGBA, top row first). With
     /// `by_type`, only the extension matters and the file needn't exist; otherwise the file's
     /// own icon (programs, installers, .ico files). Call off the UI thread.
@@ -965,7 +965,7 @@ mod imp {
     static PREV_WNDPROC: AtomicIsize = AtomicIsize::new(0);
     static ON_SESSION_END: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
 
-    /// Broadcast by the installer and uninstaller (installer/byterush.iss) to close a running copy.
+    /// Broadcast by the installer and uninstaller (installer/downtrail.iss) to close a running copy.
     fn quit_message() -> u32 {
         static MSG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
         *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(wide("ByteRush.Quit").as_ptr()) })
@@ -1062,7 +1062,7 @@ mod imp {
             });
         }
         if msg == WM_SIZE && wparam != SIZE_MINIMIZED && IN_TRAY.load(Ordering::Relaxed) {
-            // Restored while ByteRush thinks it is in the tray, by something else: undoing Show
+            // Restored while Downtrail thinks it is in the tray, by something else: undoing Show
             // Desktop (Win+D), Task Manager, window tools. It would stay without a taskbar button
             // and ignore the close button, so finish the restore like `show` does. Posted, since
             // restyling the window in the middle of its own WM_SIZE is not safe.
@@ -1247,7 +1247,7 @@ mod imp {
         }
     }
 
-    /// Whether ByteRush's window is the active (foreground) window.
+    /// Whether Downtrail's window is the active (foreground) window.
     /// Asks Windows to page out this process's idle memory (the working set). Task Manager's
     /// "Memory" drops; pages fault back in when used.
     pub fn trim_memory() {

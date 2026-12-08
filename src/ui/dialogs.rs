@@ -128,8 +128,8 @@ fn help(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(pal.text_faint));
 }
 
-const REPO_URL: &str = "https://github.com/smirsyad/byterush";
-const PRIVACY_URL: &str = "https://smirsyad.github.io/byterush/privacy-policy.html";
+const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
+const PRIVACY_URL: &str = "https://smirsyad.github.io/downtrail/privacy-policy.html";
 const INSPIRATION_URL: &str = "https://github.com/amir1376/ab-download-manager";
 
 /// Settings → About: version, links, license and credits.
@@ -162,7 +162,7 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.add_space(5.0);
-            ui.label(RichText::new("ByteRush").size(20.0).color(pal.text));
+            ui.label(RichText::new("Downtrail").size(20.0).color(pal.text));
             let version = trf("about.version", &[("v", &env!("CARGO_PKG_VERSION"))]);
             ui.label(RichText::new(version).size(12.0).color(pal.text_dim));
         });
@@ -333,6 +333,12 @@ pub struct AddRequest {
     pub overwrite: bool,
     /// Several links: checksums the page showed for some of them (link → hash).
     pub page_checksums: std::collections::HashMap<String, String>,
+    /// Several links: a name for each from the name template (None: the server's name).
+    pub names: Vec<Option<String>>,
+    /// Speed limit from a site rule (KB/s; 0: none).
+    pub limit_kbps: u64,
+    /// When it finishes (see `DownloadRecord::after`).
+    pub after: u8,
 }
 
 pub enum AddResult {
@@ -349,6 +355,18 @@ pub struct AddDialog {
     /// The button that added the download(s), on screen: the new rows fly out of it.
     pub launched_from: Option<Rect>,
     urls: String,
+    /// The name template from Settings (empty: off).
+    template: String,
+    /// Site rules from Settings, the site of the rule applied (if any), and its speed limit.
+    rules: Vec<crate::model::SiteRule>,
+    rule_applied: Option<String>,
+    rule_limit: u64,
+    /// The usual folder, connections and queue, to go back to when a rule is undone.
+    usual: (String, u8, u64),
+    /// When it finishes (0 nothing, 1 open, 2 show in folder, 3 run the command).
+    after: u8,
+    /// Settings allow running a command after a download, and one is set.
+    can_run: bool,
     name: String,
     name_edited: bool,
     dir: String,
@@ -393,12 +411,29 @@ pub(crate) fn checksum_what(algo: &str, source: Option<&ChecksumSource>) -> Stri
     }
 }
 
+/// The links in the text, with ranges like `photo[001-120].jpg` expanded (up to
+/// `util::MAX_LINKS` in all).
 fn parse_urls(text: &str) -> Vec<String> {
-    text.split(|c: char| c.is_whitespace())
+    let mut out = Vec::new();
+    for l in text
+        .split(|c: char| c.is_whitespace())
         .map(str::trim)
         .filter(|l| l.starts_with("http://") || l.starts_with("https://") || crate::ftp::is_ftp(l))
-        .map(String::from)
-        .collect()
+    {
+        let room = util::MAX_LINKS.saturating_sub(out.len());
+        if room == 0 {
+            break;
+        }
+        out.extend(util::expand_link_pattern(l, room));
+    }
+    out
+}
+
+/// How many links were typed or pasted, before ranges are expanded.
+fn typed_links(text: &str) -> usize {
+    text.split(|c: char| c.is_whitespace())
+        .filter(|l| l.starts_with("http://") || l.starts_with("https://") || crate::ftp::is_ftp(l))
+        .count()
 }
 
 impl AddDialog {
@@ -407,6 +442,13 @@ impl AddDialog {
             open: true,
             visible: true,
             urls: text,
+            template: s.name_template.trim().to_string(),
+            rules: s.site_rules.clone(),
+            rule_applied: None,
+            rule_limit: 0,
+            usual: (s.download_dir.display().to_string(), s.connections, queue),
+            after: 0,
+            can_run: s.allow_commands && !s.after_command.trim().is_empty(),
             name_edited: name.is_some(),
             name: name.unwrap_or_default(),
             dir: s.download_dir.display().to_string(),
@@ -451,6 +493,34 @@ impl AddDialog {
         self.urls.push_str(text);
     }
 
+    /// Back to the usual folder, connections and queue (a rule was undone or no longer fits).
+    fn undo_rule(&mut self) {
+        self.dir = self.usual.0.clone();
+        self.connections = self.usual.1;
+        self.queue = self.usual.2;
+        self.rule_limit = 0;
+        self.rule_applied = None;
+    }
+
+    /// Names from the template, one per link (None where there's no name to start from, or
+    /// no template).
+    fn template_names(&self, urls: &[String]) -> Vec<Option<String>> {
+        if self.template.is_empty() {
+            return vec![None; urls.len()];
+        }
+        urls.iter()
+            .enumerate()
+            .map(|(i, u)| {
+                let base = if urls.len() == 1 && !self.name.trim().is_empty() {
+                    Some(self.name.trim().to_string())
+                } else {
+                    util::filename_from_url(u)
+                };
+                base.map(|b| util::apply_name_template(&self.template, &b, i + 1, urls.len(), u))
+            })
+            .collect()
+    }
+
     fn build(&self, urls: &[String], start: bool, probe: &ProbeState, lookup: &ChecksumLookup) -> AddResult {
         let (size, resumable) = match probe {
             ProbeState::Done(u, Ok(info)) if urls.len() == 1 && *u == urls[0] => (info.size, info.resumable),
@@ -467,7 +537,14 @@ impl AddDialog {
             || (checksum.is_none() && !self.checksum_cleared && !matches!(lookup, ChecksumLookup::Done(u, _) if *u == urls[0]));
         AddResult::Add(AddRequest {
             urls: urls.to_vec(),
-            name: (urls.len() == 1 && !self.name.trim().is_empty()).then(|| self.name.trim().to_string()),
+            name: if urls.len() == 1 && !self.name_edited && !self.template.is_empty() {
+                self.template_names(urls).into_iter().next().flatten()
+            } else {
+                (urls.len() == 1 && !self.name.trim().is_empty()).then(|| self.name.trim().to_string())
+            },
+            names: if urls.len() > 1 { self.template_names(urls) } else { Vec::new() },
+            limit_kbps: if self.rule_applied.is_some() { self.rule_limit } else { 0 },
+            after: self.after,
             dir: PathBuf::from(self.dir.trim()),
             connections: self.connections,
             queue: self.queue,
@@ -487,6 +564,25 @@ impl AddDialog {
     pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine, queues: &[Queue]) -> AddResult {
         let now = ctx.input(|i| i.time);
         let urls = parse_urls(&self.urls);
+        // A site rule for the (first) link: its folder, connections, queue and limit.
+        let rule = urls.first().and_then(|u| crate::model::rule_for(&self.rules, u)).cloned();
+        match (&rule, &self.rule_applied) {
+            (Some(r), applied) if applied.as_deref() != Some(r.site.as_str()) && applied.as_deref() != Some("-") => {
+                if !r.folder.trim().is_empty() {
+                    self.dir = r.folder.trim().to_string();
+                }
+                if r.connections > 0 {
+                    self.connections = r.connections;
+                }
+                if let Some(q) = r.queue {
+                    self.queue = q;
+                }
+                self.rule_limit = r.limit_kbps;
+                self.rule_applied = Some(r.site.clone());
+            }
+            (None, Some(applied)) if applied != "-" => self.undo_rule(),
+            _ => {}
+        }
         if urls.len() == 1 && urls[0] != self.probed_for && now - self.last_edit > 0.45 {
             // A checksum found for the previous link doesn't belong to this one (the first link
             // keeps one handed over with it).
@@ -598,6 +694,46 @@ impl AddDialog {
             if resp.changed() {
                 self.last_edit = now;
             }
+            // A range in a link: how many it became (and whether it hit the limit).
+            if urls.len() > typed_links(&self.urls) {
+                let (text, col) = if urls.len() >= util::MAX_LINKS {
+                    (trf("add.pattern_cap", &[("n", &urls.len())]), pal.warning)
+                } else {
+                    (trf("add.pattern", &[("n", &urls.len())]), pal.text_dim)
+                };
+                ui.label(RichText::new(text).size(12.0).color(col));
+            }
+            // The site rule in use, with a way out.
+            if let Some(site) = self.rule_applied.clone().filter(|s| s != "-") {
+                let mut undo = false;
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(trf("add.rule", &[("site", &site)])).size(12.0).color(pal.accent));
+                    if link(ui, pal, tr("add.rule_off")).clicked() {
+                        undo = true;
+                    }
+                });
+                if undo {
+                    self.undo_rule();
+                    self.rule_applied = Some("-".into());
+                }
+            }
+            // The name template, previewed on the first link.
+            if !self.template.is_empty() && !urls.is_empty() && !(urls.len() == 1 && self.name_edited) {
+                if let Some(first) = self.template_names(&urls).into_iter().next().flatten() {
+                    ui.label(RichText::new(trf("add.template_preview", &[("name", &first)])).size(12.0).color(pal.text_dim));
+                }
+            }
+            // When it finishes: nothing, open it, show it, or run the user's command.
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("add.after")).size(12.0).color(pal.text_dim));
+                let labels = [tr("add.after_none"), tr("add.after_open"), tr("add.after_show"), tr("add.after_run")];
+                let n = if self.can_run { 4 } else { 3 };
+                egui::ComboBox::from_id_salt("add_after").selected_text(labels[(self.after as usize).min(3)]).width(170.0).show_ui(ui, |ui| {
+                    for (i, l) in labels.iter().take(n).enumerate() {
+                        ui.selectable_value(&mut self.after, i as u8, *l);
+                    }
+                });
+            });
             ui.add_space(6.0);
             self.info_card(ui, pal, &urls, &probe, now);
             if let Some((id, name)) = self.dups.1.first().cloned() {
@@ -817,6 +953,10 @@ pub struct SettingsDialog {
     changelog: Option<Arc<Mutex<ReleasesState>>>,
     /// Result of the last export or import.
     backup_msg: Option<String>,
+    /// Passwords typed in the Rules tab, per rule, until saved to Credential Manager.
+    rule_pw: Vec<String>,
+    /// Which rules have a saved password (checked when the tab opens).
+    rule_saved: Vec<bool>,
 }
 
 impl SettingsDialog {
@@ -827,7 +967,7 @@ impl SettingsDialog {
     }
 
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new() }
     }
 
     /// Returns true when the dialog asks to close.
@@ -840,10 +980,11 @@ impl SettingsDialog {
                 tr("set.tab_network"),
                 tr("set.tab_appearance"),
                 tr("set.tab_integration"),
+                tr("set.tab_rules"),
                 tr("set.tab_about"),
             ];
             use widgets::Icon;
-            let icons = [Icon::Gear, Icon::Gauge, Icon::CatImage, Icon::Link, Icon::Info];
+            let icons = [Icon::Gear, Icon::Gauge, Icon::CatImage, Icon::Link, Icon::Filter, Icon::Info];
             widgets::segmented_icons(ui, pal, Id::new("settings_tabs"), &tabs, &icons, &mut self.tab, ui.available_width());
             ui.add_space(12.0);
             let tf = anim::smooth(ui.ctx(), Id::new("settings_tab_f"), self.tab as f32, 14.0);
@@ -873,6 +1014,7 @@ impl SettingsDialog {
                                 1 => self.network(ui, pal),
                                 2 => self.appearance(ui, pal),
                                 3 => self.integration(ui, pal, engine),
+                                4 => self.rules(ui, pal, engine),
                                 _ => about(ui, pal, &mut self.s, engine, &mut self.changelog),
                             }
                         });
@@ -894,6 +1036,96 @@ impl SettingsDialog {
         });
         self.visible = out.visible;
         close || close_requested(ctx, self.open, &out)
+    }
+
+    /// Settings → Rules: per-site folder, connections, speed limit, queue and login.
+    fn rules(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
+        help(ui, pal, tr("set.rules_sub"));
+        ui.add_space(6.0);
+        let queues = engine.queues();
+        if self.rule_saved.len() != self.s.site_rules.len() {
+            self.rule_saved = self.s.site_rules.iter().map(|r| !r.site.trim().is_empty() && crate::logins::load(&r.site).is_some()).collect();
+        }
+        self.rule_pw.resize(self.s.site_rules.len(), String::new());
+        let mut remove = None;
+        for i in 0..self.s.site_rules.len() {
+            Frame::default().fill(pal.surface2).corner_radius(10.0).inner_margin(Margin::same(10)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let r = &mut self.s.site_rules[i];
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("rule.site")).color(pal.text_dim));
+                    ui.add(input(&mut r.site).hint_text("github.com").desired_width(200.0));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if widgets::button(ui, pal, tr("rule.remove"), Kind::Ghost, true).clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("rule.folder")).color(pal.text_dim));
+                    ui.add(input(&mut r.folder).hint_text(tr("rule.usual")).desired_width(ui.available_width() - 90.0));
+                    if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
+                        if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                            r.folder = p.display().to_string();
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("rule.connections")).color(pal.text_dim));
+                    ui.add(egui::DragValue::new(&mut r.connections).range(0..=32).custom_formatter(|v, _| if v < 1.0 { tr("rule.usual").to_string() } else { format!("{v:.0}") }));
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(tr("rule.limit")).color(pal.text_dim));
+                    ui.add(
+                        egui::DragValue::new(&mut r.limit_kbps)
+                            .range(0..=10_000_000)
+                            .speed(16.0)
+                            .custom_formatter(|v, _| if v < 1.0 { "—".into() } else { kbps_text(v) })
+                            .custom_parser(|t| kbps_parse(t).or(Some(0.0))),
+                    );
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(tr("rule.queue")).color(pal.text_dim));
+                    let name = r.queue.and_then(|q| queues.iter().find(|x| x.id == q)).map_or(tr("rule.usual").to_string(), |q| q.display_name().to_string());
+                    egui::ComboBox::from_id_salt(("rule_q", i)).selected_text(name).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut r.queue, None, tr("rule.usual"));
+                        for q in &queues {
+                            ui.selectable_value(&mut r.queue, Some(q.id), q.display_name());
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("rule.login")).color(pal.text_dim));
+                    ui.add(input(&mut r.login_user).hint_text(tr("rule.user")).desired_width(140.0));
+                    let hint = if self.rule_saved[i] { tr("rule.pw_saved") } else { tr("rule.pw") };
+                    ui.add(egui::TextEdit::singleline(&mut self.rule_pw[i]).password(true).hint_text(hint).desired_width(140.0).margin(Margin::symmetric(10, 7)));
+                    let can = !r.site.trim().is_empty() && !r.login_user.trim().is_empty() && !self.rule_pw[i].is_empty();
+                    if widgets::button(ui, pal, tr("rule.save_pw"), Kind::Secondary, can).clicked() && can {
+                        let pw = std::mem::take(&mut self.rule_pw[i]);
+                        if crate::logins::save(&r.site, r.login_user.trim(), &pw).is_ok() {
+                            self.rule_saved[i] = true;
+                        }
+                    }
+                    if self.rule_saved[i] && widgets::button(ui, pal, tr("rule.forget_pw"), Kind::Ghost, true).clicked() {
+                        crate::logins::delete(&r.site);
+                        self.rule_saved[i] = false;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+        }
+        if let Some(i) = remove {
+            let site = self.s.site_rules[i].site.clone();
+            if !site.trim().is_empty() {
+                crate::logins::delete(&site);
+            }
+            self.s.site_rules.remove(i);
+            self.rule_pw.remove(i);
+            self.rule_saved.remove(i);
+        }
+        if widgets::icon_text_button(ui, pal, widgets::Icon::Plus, tr("rule.add"), Kind::Secondary, true).clicked() {
+            self.s.site_rules.push(crate::model::SiteRule::default());
+        }
+        ui.add_space(6.0);
+        help(ui, pal, tr("rule.pw_note"));
     }
 
     fn general(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
@@ -1010,6 +1242,8 @@ impl SettingsDialog {
             ui.add_space(6.0);
             toggle_row(ui, pal, tr("set.extract_delete"), tr("set.extract_delete_sub"), &mut self.s.delete_after_extract);
         }
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.delete_perm"), tr("set.delete_perm_sub"), &mut self.s.delete_permanently);
         // Metered connection and battery: keep going, slow down, or pause.
         let actions = [PowerAction::Continue, PowerAction::SlowDown, PowerAction::Pause];
         let labels = [tr("power.continue"), tr("power.slow"), tr("power.pause")];
@@ -1026,6 +1260,18 @@ impl SettingsDialog {
         }
         ui.label(RichText::new(tr("set.power_sub")).size(12.0).color(pal.text_faint));
         ui.add_space(8.0);
+        field_label(ui, pal, tr("set.command"));
+        let cl = ui.add(input(&mut self.s.after_command).hint_text("\"C:\\Tools\\scan.exe\" {file}"));
+        widgets::named(cl, tr("set.command"));
+        help(ui, pal, tr("set.command_sub"));
+        ui.add_space(4.0);
+        toggle_row(ui, pal, tr("set.allow_commands"), tr("set.allow_commands_sub"), &mut self.s.allow_commands);
+        ui.add_space(8.0);
+        field_label(ui, pal, tr("set.template"));
+        let tl = ui.add(input(&mut self.s.name_template).hint_text(tr("set.template_hint")));
+        widgets::named(tl, tr("set.template"));
+        help(ui, pal, tr("set.template_sub"));
+        ui.add_space(8.0);
         field_label(ui, pal, tr("set.existing"));
         let mut idx = usize::from(self.s.replace_existing);
         if widgets::segmented(ui, pal, Id::new("set_existing"), &[tr("existing.rename"), tr("existing.replace")], &mut idx, ui.available_width()) {
@@ -1041,7 +1287,7 @@ impl SettingsDialog {
         ui.label(RichText::new(tr("set.backup_sub")).size(12.0).color(pal.text_faint));
         ui.horizontal(|ui| {
             if widgets::button(ui, pal, tr("set.export"), Kind::Secondary, true).clicked() {
-                if let Some(path) = rfd::FileDialog::new().set_file_name("ByteRush-backup.json").add_filter("ByteRush backup", &["json"]).save_file() {
+                if let Some(path) = rfd::FileDialog::new().set_file_name("Downtrail-backup.json").add_filter("Downtrail backup", &["json"]).save_file() {
                     self.backup_msg = Some(match engine.export(&path) {
                         Ok(()) => trf("set.exported", &[("file", &path.display())]),
                         Err(e) => trf("set.backup_failed", &[("error", &format!("{e:#}"))]),
@@ -1049,7 +1295,7 @@ impl SettingsDialog {
                 }
             }
             if widgets::button(ui, pal, tr("set.import"), Kind::Secondary, true).clicked() {
-                if let Some(path) = rfd::FileDialog::new().add_filter("ByteRush backup", &["json"]).pick_file() {
+                if let Some(path) = rfd::FileDialog::new().add_filter("Downtrail backup", &["json"]).pick_file() {
                     self.backup_msg = Some(match engine.import(&path) {
                         Ok(sum) => {
                             // The imported settings are now the current ones; don't overwrite them.
@@ -1523,11 +1769,13 @@ pub struct DeleteDialog {
     pub visible: bool,
     pub ids: Vec<u64>,
     pub delete_files: bool,
+    /// Files are deleted for good (Settings), not moved to the Recycle Bin.
+    pub permanently: bool,
 }
 
 impl DeleteDialog {
     pub fn new(ids: Vec<u64>) -> Self {
-        Self { open: true, visible: true, ids, delete_files: false }
+        Self { open: true, visible: true, ids, delete_files: false, permanently: false }
     }
 
     /// Some(true) = confirmed, Some(false) = cancelled.
@@ -1539,7 +1787,8 @@ impl DeleteDialog {
         let out = modal(ctx, pal, Id::new("delete_dialog"), open, 440.0, &title, |ui| {
             ui.label(RichText::new(tr("del.body")).color(pal.text_dim));
             ui.add_space(10.0);
-            toggle_row(ui, pal, tr("del.files"), tr("del.files_sub"), &mut self.delete_files);
+            let sub = tr(if self.permanently { "del.files_sub" } else { "del.files_sub_bin" });
+            toggle_row(ui, pal, tr("del.files"), sub, &mut self.delete_files);
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1737,6 +1986,88 @@ impl CloseDialog {
 // Download usage (opened from the line under the logo)
 // ---------------------------------------------------------------------------
 
+/// Three columns under the usage chart: top sites, file types, busiest hours.
+fn breakdown_section(ui: &mut Ui, pal: &Palette, b: &Breakdown) {
+    let gap = 18.0;
+    let w = (ui.available_width() - gap * 2.0) / 3.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 128.0), Sense::hover());
+    let p = ui.painter();
+    let col = |i: usize| Rect::from_min_size(pos2(rect.left() + i as f32 * (w + gap), rect.top()), vec2(w, rect.height()));
+    let heading = |r: Rect, text: &str| {
+        paint_text(p, pos2(r.left(), r.top()), Align2::LEFT_TOP, text, 12.0, pal.text_dim, r.width());
+    };
+    // A row: name, amount, and a thin bar for its share.
+    let row = |r: Rect, k: usize, name: &str, right: &str, share: f32| {
+        let y = r.top() + 22.0 + k as f32 * 24.0;
+        let rw = p.layout_no_wrap(right.to_string(), FontId::proportional(12.0), pal.text_dim).size().x;
+        let shown = widgets::elide_middle(p, name, 12.5, r.width() - rw - 10.0);
+        paint_text(p, pos2(r.left(), y), Align2::LEFT_TOP, &shown, 12.5, pal.text, r.width() - rw - 10.0);
+        paint_text(p, pos2(r.right(), y + 1.0), Align2::RIGHT_TOP, right, 12.0, pal.text_dim, rw + 4.0);
+        let track = Rect::from_min_size(pos2(r.left(), y + 17.0), vec2(r.width(), 2.0));
+        p.rect_filled(track, 1.0, pal.track);
+        p.rect_filled(Rect::from_min_size(track.min, vec2(track.width() * share.clamp(0.0, 1.0), 2.0)), 1.0, pal.accent);
+    };
+    let empty = |r: Rect| {
+        paint_text(p, pos2(r.left(), r.top() + 24.0), Align2::LEFT_TOP, tr("usage.none"), 12.0, pal.text_faint, r.width());
+    };
+
+    let r = col(0);
+    heading(r, tr("usage.sites"));
+    let top = b.sites.first().map_or(1, |s| s.1.max(1)) as f32;
+    for (k, (site, bytes, speed)) in b.sites.iter().take(4).enumerate() {
+        let right = match speed {
+            Some(s) => format!("{} · {}", util::format_size(*bytes), util::format_speed(*s)),
+            None => util::format_size(*bytes),
+        };
+        row(r, k, site, &right, *bytes as f32 / top);
+    }
+    if b.sites.is_empty() {
+        empty(r);
+    }
+
+    let r = col(1);
+    heading(r, tr("usage.types"));
+    let top = b.types.first().map_or(1, |t| t.1.max(1)) as f32;
+    for (k, (cat, bytes)) in b.types.iter().take(4).enumerate() {
+        row(r, k, cat.label(), &util::format_size(*bytes), *bytes as f32 / top);
+    }
+    if b.types.is_empty() {
+        empty(r);
+    }
+
+    // 24 small bars, one per hour, the busiest in the accent.
+    let r = col(2);
+    heading(r, tr("usage.hours"));
+    let max = b.hours.iter().copied().max().unwrap_or(0);
+    if max == 0 {
+        empty(r);
+        return;
+    }
+    let peak = b.hours.iter().position(|v| *v == max).unwrap_or(0);
+    let chart = Rect::from_min_max(pos2(r.left(), r.top() + 26.0), pos2(r.right(), r.bottom() - 38.0));
+    let slot = chart.width() / 24.0;
+    for (h, v) in b.hours.iter().enumerate() {
+        let x = chart.left() + h as f32 * slot;
+        if *v == 0 {
+            p.circle_filled(pos2(x + slot / 2.0, chart.bottom() - 1.0), 1.0, fade(pal.text_faint, 0.6));
+            continue;
+        }
+        let hgt = (*v as f32 / max as f32 * chart.height()).max(2.0);
+        let bar = Rect::from_min_max(pos2(x + slot * 0.2, chart.bottom() - hgt), pos2(x + slot * 0.8, chart.bottom()));
+        p.rect_filled(bar, 1.5, if h == peak { pal.accent } else { lerp_color(pal.accent, pal.surface, 0.55) });
+    }
+    for (h, a) in [(0usize, Align2::LEFT_TOP), (12, Align2::CENTER_TOP), (23, Align2::RIGHT_TOP)] {
+        let x = match a {
+            Align2::LEFT_TOP => chart.left(),
+            Align2::RIGHT_TOP => chart.right(),
+            _ => chart.left() + (h as f32 + 0.5) * slot,
+        };
+        paint_text(p, pos2(x, chart.bottom() + 4.0), a, &format!("{h:02}"), 10.5, pal.text_faint, 30.0);
+    }
+    let text = trf("usage.peak_hours", &[("from", &format!("{peak:02}:00")), ("to", &format!("{:02}:00", (peak + 1) % 24))]);
+    paint_text(p, pos2(r.left(), r.bottom() - 7.0), Align2::LEFT_CENTER, &text, 12.0, pal.text_dim, r.width());
+}
+
 pub struct UsageDialog {
     pub open: bool,
     pub visible: bool,
@@ -1744,11 +2075,64 @@ pub struct UsageDialog {
     range: usize,
     /// When the chart last (re)started its grow-in.
     grown_at: Option<f64>,
+    /// Sites, file types and hours for the range shown (worked out when the range changes).
+    breakdown: Option<(usize, Breakdown)>,
+}
+
+/// What was downloaded in a period, by site, by file type and by hour of the day.
+#[derive(Default)]
+struct Breakdown {
+    /// Site, bytes, average speed (bytes/s) where the time spent is known; biggest first.
+    sites: Vec<(String, u64, Option<f64>)>,
+    types: Vec<(crate::model::Category, u64)>,
+    hours: [u64; 24],
+}
+
+impl Breakdown {
+    /// Finished downloads that completed in the last `days` days.
+    fn of(engine: &Engine, days: i64) -> Self {
+        use chrono::Timelike;
+        let since = util::now_unix() - days * 86_400;
+        let mut sites: std::collections::HashMap<String, (u64, u64, u64)> = std::collections::HashMap::new();
+        let mut types: std::collections::HashMap<crate::model::Category, u64> = std::collections::HashMap::new();
+        let mut hours = [0u64; 24];
+        for item in engine.items() {
+            let r = item.rec.lock();
+            let (Status::Completed, Some(done)) = (&r.status, r.completed_at) else { continue };
+            if done < since {
+                continue;
+            }
+            let size = r.total_size.unwrap_or(0);
+            let host = url::Url::parse(&r.url)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+                .unwrap_or_default();
+            let e = sites.entry(host).or_default();
+            e.0 += size;
+            if r.active_secs > 0 {
+                e.1 += size;
+                e.2 += r.active_secs;
+            }
+            *types.entry(r.category()).or_default() += size;
+            if let Some(t) = chrono::DateTime::from_timestamp(done, 0) {
+                hours[t.with_timezone(&chrono::Local).hour() as usize] += size;
+            }
+        }
+        let mut sites: Vec<_> = sites
+            .into_iter()
+            .filter(|(h, _)| !h.is_empty())
+            .map(|(h, (b, timed, secs))| (h, b, (secs > 0).then(|| timed as f64 / secs as f64)))
+            .collect();
+        sites.sort_by(|a, b| b.1.cmp(&a.1));
+        let mut types: Vec<_> = types.into_iter().collect();
+        types.sort_by(|a, b| b.1.cmp(&a.1));
+        Self { sites, types, hours }
+    }
 }
 
 impl UsageDialog {
     pub fn new() -> Self {
-        Self { open: true, visible: true, range: 1, grown_at: None }
+        Self { open: true, visible: true, range: 1, grown_at: None, breakdown: None }
     }
 
     pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine) {
@@ -1776,6 +2160,10 @@ impl UsageDialog {
         let total: u64 = bars.iter().map(|b| b.2).sum();
         let avg = total / bars.len().max(1) as u64;
         let grown_at = *self.grown_at.get_or_insert(now);
+        if self.breakdown.as_ref().is_none_or(|(r, _)| *r != self.range) {
+            let days = [7, 30, 365][self.range];
+            self.breakdown = Some((self.range, Breakdown::of(engine, days)));
+        }
         let mut close = false;
         let mut range = self.range;
         let out = modal(ctx, pal, Id::new("usage_dialog"), self.open, 620.0, tr("usage.title"), |ui| {
@@ -1897,6 +2285,12 @@ impl UsageDialog {
                 p.galley(card.min + vec2(10.0, 22.0), value, pal.text);
             }
 
+            // Where it came from, what it was, and when.
+            if let Some((_, b)) = &self.breakdown {
+                ui.add_space(14.0);
+                breakdown_section(ui, pal, b);
+            }
+
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("usage.note")).size(12.0).color(pal.text_faint));
@@ -1944,7 +2338,7 @@ fn release_notes(ui: &mut Ui, pal: &Palette, state: &ReleasesState) {
             }
             ui.horizontal(|ui| {
                 let current = note.version == env!("CARGO_PKG_VERSION");
-                ui.label(RichText::new(format!("ByteRush {}", note.version)).size(15.0).color(pal.text));
+                ui.label(RichText::new(format!("Downtrail {}", note.version)).size(15.0).color(pal.text));
                 ui.label(RichText::new(&note.date).size(12.0).color(pal.text_faint));
                 if current {
                     ui.label(RichText::new(tr("about.changelog_current")).size(12.0).color(pal.accent));
@@ -2057,7 +2451,7 @@ impl ShortcutsDialog {
     }
 
     pub fn show(&mut self, ctx: &Context, pal: &Palette) {
-        const ROWS: [(&str, &str); 18] = [
+        const ROWS: [(&str, &str); 19] = [
             ("Ctrl+N", "keys.add"),
             ("Ctrl+V", "keys.paste"),
             ("Ctrl+F", "keys.search"),
@@ -2073,6 +2467,7 @@ impl ShortcutsDialog {
             ("Ctrl+,", "keys.settings"),
             ("Ctrl+D", "keys.details"),
             ("Ctrl+Q", "keys.queues"),
+            ("Ctrl+K", "keys.palette"),
             ("Ctrl +   Ctrl −   Ctrl 0", "keys.zoom"),
             ("Esc", "keys.esc"),
             ("F1   ?", "keys.help"),

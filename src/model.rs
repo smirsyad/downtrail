@@ -136,6 +136,15 @@ pub struct DownloadRecord {
     pub status: Status,
     pub added_at: i64,
     pub completed_at: Option<i64>,
+    /// When it finishes: 0 nothing, 1 open it, 2 show it in its folder, 3 run the user's command.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub after: u8,
+    /// The user's tags ("work", "course"), in the order added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Seconds spent downloading (all runs together), for its average speed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub active_secs: u64,
     pub connections: u8,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub speed_limit_kbps: u64,
@@ -155,13 +164,13 @@ pub struct DownloadRecord {
     /// The finished file is being hashed right now.
     #[serde(skip)]
     pub checksum_checking: bool,
-    /// No checksum yet, and ByteRush may still find one (from the server's headers or a
+    /// No checksum yet, and Downtrail may still find one (from the server's headers or a
     /// published checksum file). Not saved: after a restart, no new lookups start.
     #[serde(skip)]
     pub checksum_lookup: bool,
 }
 
-/// Where a download's expected checksum came from when ByteRush found it by itself.
+/// Where a download's expected checksum came from when Downtrail found it by itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChecksumSource {
     /// The server's own headers on the download.
@@ -179,6 +188,100 @@ pub type Headers = Vec<(String, String)>;
 
 fn is_zero(v: &u64) -> bool {
     *v == 0
+}
+
+/// The list's extra filters: size, when it was added, and site. 0 means "any".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmartFilter {
+    /// 1: under 10 MB, 2: 10–100 MB, 3: 100 MB–1 GB, 4: over 1 GB.
+    pub size: u8,
+    /// 1: today, 2: last 7 days, 3: last 30 days, 4: last 12 months.
+    pub added: u8,
+    /// Part of the site's name ("github").
+    pub site: String,
+}
+
+impl SmartFilter {
+    pub fn is_active(&self) -> bool {
+        self.size > 0 || self.added > 0 || !self.site.trim().is_empty()
+    }
+
+    /// `today_start`: local midnight today (unix seconds); `host_lc`: the lower-cased host.
+    pub fn matches(&self, size: Option<u64>, added_at: i64, host_lc: &str, now: i64, today_start: i64) -> bool {
+        const MB: u64 = 1 << 20;
+        let size_ok = match self.size {
+            1 => size.is_some_and(|s| s < 10 * MB),
+            2 => size.is_some_and(|s| (10 * MB..100 * MB).contains(&s)),
+            3 => size.is_some_and(|s| (100 * MB..1024 * MB).contains(&s)),
+            4 => size.is_some_and(|s| s >= 1024 * MB),
+            _ => true,
+        };
+        let added_ok = match self.added {
+            1 => added_at >= today_start,
+            2 => added_at >= now - 7 * 86_400,
+            3 => added_at >= now - 30 * 86_400,
+            4 => added_at >= now - 365 * 86_400,
+            _ => true,
+        };
+        let site = self.site.trim().to_lowercase();
+        size_ok && added_ok && (site.is_empty() || host_lc.contains(&site))
+    }
+}
+
+/// A website's own settings for new downloads (Settings → Rules).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SiteRule {
+    /// "github.com" (and its subdomains) or "files.example.org".
+    pub site: String,
+    /// Save folder; empty: the usual one.
+    pub folder: String,
+    /// Connections per download; 0: the usual number.
+    pub connections: u8,
+    /// Speed limit per download (KB/s); 0: none.
+    pub limit_kbps: u64,
+    /// The queue for "Add to queue"; None: the usual one.
+    pub queue: Option<u64>,
+    /// Username for the site's login; the password is in Windows Credential Manager.
+    pub login_user: String,
+}
+
+/// The site part of a rule, lower-cased, without "*." or "www.".
+pub fn site_key(site: &str) -> String {
+    site.trim().to_lowercase().trim_start_matches("*.").trim_start_matches("www.").trim_end_matches('/').to_string()
+}
+
+/// Whether `host` is the rule's site or one of its subdomains.
+pub fn site_matches(site: &str, host: &str) -> bool {
+    let s = site_key(site);
+    let h = host.to_lowercase();
+    !s.is_empty() && (h == s || h.ends_with(&format!(".{s}")))
+}
+
+/// The first rule for a link's site.
+pub fn rule_for<'a>(rules: &'a [SiteRule], url: &str) -> Option<&'a SiteRule> {
+    let host = url::Url::parse(url).ok()?.host_str()?.to_string();
+    rules.iter().find(|r| site_matches(&r.site, &host))
+}
+
+/// A saved list view: a sidebar choice (`base`, e.g. "completed" or "cat:Video"), the extra
+/// filters and a search, under a name the user chose.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedView {
+    pub name: String,
+    pub base: String,
+    #[serde(default)]
+    pub smart: SmartFilter,
+    #[serde(default)]
+    pub search: String,
+}
+
+/// A stable number for a tag name (case ignored), so the list filter can name a tag and
+/// stay `Copy`.
+pub fn tag_id(name: &str) -> u64 {
+    // FNV-1a over the lower-cased name.
+    name.trim().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
 
 impl DownloadRecord {
@@ -355,7 +458,7 @@ pub struct Settings {
     pub compact_titlebar: bool,
     /// What the window's close button does.
     pub close_action: CloseAction,
-    /// Windows notifications for finished/failed downloads while ByteRush isn't in front.
+    /// Windows notifications for finished/failed downloads while Downtrail isn't in front.
     pub desktop_notify: bool,
     /// Launch at sign-in (HKCU Run entry, see `autostart`). Re-read from the registry at
     /// startup, so turning it off in Task Manager is reflected here.
@@ -377,7 +480,7 @@ pub struct Settings {
     pub clipboard_watch: bool,
     /// Save new downloads into subfolders by file type (Video, Music, Documents...).
     pub sort_by_type: bool,
-    /// Look for a newer ByteRush release on GitHub (at start, then daily).
+    /// Look for a newer Downtrail release on GitHub (at start, then daily).
     pub check_updates: bool,
     /// Interface zoom (Ctrl + / Ctrl - / Ctrl 0), 1.0 = 100%.
     pub ui_zoom: f32,
@@ -401,6 +504,19 @@ pub struct Settings {
     pub auto_extract: bool,
     /// Delete the archive once it was unpacked.
     pub delete_after_extract: bool,
+    /// "Delete with file" deletes for good instead of into the Recycle Bin.
+    pub delete_permanently: bool,
+    /// Saved list views (sidebar "Views").
+    pub views: Vec<SavedView>,
+    /// Per-site settings for new downloads (Settings → Rules).
+    pub site_rules: Vec<SiteRule>,
+    /// Command for "When it finishes → Run my command": {file} {folder} {name}.
+    pub after_command: String,
+    /// Running that command is allowed (an explicit opt-in).
+    pub allow_commands: bool,
+    /// File name template for downloads the user doesn't name ({name} {ext} {date} {site} {n});
+    /// empty: off.
+    pub name_template: String,
     pub on_metered: PowerAction,
     pub on_battery: PowerAction,
     /// When a new download's file already exists: replace it (else keep both, renaming).
@@ -523,6 +639,12 @@ impl Default for Settings {
             retry_max: 3,
             auto_extract: false,
             delete_after_extract: false,
+            delete_permanently: false,
+            views: Vec::new(),
+            site_rules: Vec::new(),
+            after_command: String::new(),
+            allow_commands: false,
+            name_template: String::new(),
             on_metered: PowerAction::Continue,
             on_battery: PowerAction::Continue,
             replace_existing: false,
@@ -597,5 +719,23 @@ mod tests {
         assert_eq!(s.folder_for("a.mp4"), PathBuf::from("D:/dl").join("Videos"));
         assert_eq!(s.folder_for("a.mp3"), PathBuf::from("D:/dl").join("Music"));
         assert_eq!(s.type_folder(Category::Other), None);
+    }
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+
+    #[test]
+    fn rules_match_site_and_subdomains() {
+        let rules = vec![SiteRule { site: "*.Example.com".into(), connections: 4, ..Default::default() }];
+        assert!(rule_for(&rules, "https://example.com/a.zip").is_some());
+        assert!(rule_for(&rules, "https://dl.example.com/a.zip").is_some());
+        assert!(rule_for(&rules, "https://notexample.com/a.zip").is_none());
+        assert!(rule_for(&rules, "https://example.com.evil.org/a.zip").is_none());
     }
 }

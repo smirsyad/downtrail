@@ -2,7 +2,8 @@
 //! hand links to the app. Links are never downloaded silently: they open the
 //! "New download" dialog so the user confirms them.
 //!
-//!   GET  /ping                      -> {"ok":true,"app":"byterush","version":"x.y.z"}
+//!   GET  /ping                      -> {"ok":true,"app":"byterush","name":"Downtrail","version":"x.y.z"}
+//!                                      ("app" keeps the old id: extension 0.1.5 checks for it)
 //!   GET  /add?url=<url>&name=<name>
 //!   POST /add   {"url": "...", "urls": ["..."], "name": "...", "referrer": "...",
 //!                "headers": {"cookie": "...", "referer": "...", "user-agent": "..."},
@@ -96,7 +97,7 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
 
     let (status, payload): (&str, String) = match (method.as_str(), path) {
         ("OPTIONS", _) => ("204 No Content", String::new()),
-        ("GET", "/") | ("GET", "/ping") => ("200 OK", format!(r#"{{"ok":true,"app":"byterush","version":"{}"}}"#, env!("CARGO_PKG_VERSION"))),
+        ("GET", "/") | ("GET", "/ping") => ("200 OK", format!(r#"{{"ok":true,"app":"byterush","name":"Downtrail","version":"{}"}}"#, env!("CARGO_PKG_VERSION"))),
         ("GET", "/add") => {
             let mut urls = Vec::new();
             let mut name = None;

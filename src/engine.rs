@@ -100,7 +100,7 @@ pub enum LogEntry {
     Scanned(ScanResult),
     /// Failed on a server error; tries again in `minutes` (attempt `attempt` of `max`).
     RetryLater { attempt: u32, max: u32, minutes: u32 },
-    /// ByteRush closed and opened again (the lines before are from earlier).
+    /// Downtrail closed and opened again (the lines before are from earlier).
     Reopened,
     /// Unpacked (a .zip) into `folder`.
     Extracted { files: usize, folder: String },
@@ -160,9 +160,9 @@ pub enum ReleasesState {
     Failed,
 }
 
-const RELEASES_LIST_API: &str = "https://api.github.com/repos/smirsyad/byterush/releases?per_page=10";
-const RELEASES_API: &str = "https://api.github.com/repos/smirsyad/byterush/releases/latest";
-const RELEASES_PAGE: &str = "https://github.com/smirsyad/byterush/releases/latest";
+const RELEASES_LIST_API: &str = "https://api.github.com/repos/smirsyad/downtrail/releases?per_page=10";
+const RELEASES_API: &str = "https://api.github.com/repos/smirsyad/downtrail/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/smirsyad/downtrail/releases/latest";
 
 #[derive(Clone, Debug)]
 pub enum IntegrationState {
@@ -212,6 +212,8 @@ pub enum ProbeState {
 
 pub struct AddOptions {
     pub url: String,
+    /// When it finishes (see `DownloadRecord::after`).
+    pub after: u8,
     pub file_name: Option<String>,
     pub save_dir: PathBuf,
     pub connections: u8,
@@ -231,9 +233,16 @@ pub struct AddOptions {
     pub overwrite: bool,
 }
 
-fn with_headers(mut req: reqwest::RequestBuilder, headers: &Headers) -> reqwest::RequestBuilder {
+fn with_headers(mut req: reqwest::RequestBuilder, headers: &Headers, url: &str) -> reqwest::RequestBuilder {
     for (k, v) in headers {
         req = req.header(k.as_str(), v.as_str());
+    }
+    // A saved login for the site (Settings → Rules), unless the request brings its own.
+    // reqwest drops it again if a redirect leads to another host.
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("authorization")) {
+        if let Some(auth) = url::Url::parse(url).ok().and_then(|u| u.host_str().and_then(crate::logins::basic_auth)) {
+            req = req.header(reqwest::header::AUTHORIZATION, auth);
+        }
     }
     req
 }
@@ -461,7 +470,7 @@ pub struct Inner {
 pub struct Engine(Arc<Inner>);
 
 /// Isolated mode for testing and measuring: `BYTERUSH_DATA_DIR=<folder>` keeps the data there,
-/// and the copy runs next to an installed ByteRush without touching it (no single-instance
+/// and the copy runs next to an installed Downtrail without touching it (no single-instance
 /// hand-over, no Start with Windows changes).
 pub fn isolated() -> bool {
     std::env::var_os("BYTERUSH_DATA_DIR").is_some()
@@ -472,7 +481,7 @@ pub fn data_file() -> PathBuf {
     data_dir().join("state.json")
 }
 
-/// Portable mode: a file named `portable` (or `portable.txt`) next to ByteRush.exe keeps all
+/// Portable mode: a file named `portable` (or `portable.txt`) next to Downtrail.exe keeps all
 /// data in a `data` folder beside the exe instead of in AppData, e.g. on a USB stick.
 pub fn portable_dir() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
@@ -486,14 +495,94 @@ fn data_dir() -> PathBuf {
     if let Some(dir) = portable_dir() {
         return dir;
     }
-    directories::ProjectDirs::from("app", "ByteRush", "ByteRush")
+    let dir = directories::ProjectDirs::from("app", "Downtrail", "Downtrail")
         .map(|p| p.data_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."))
+        .unwrap_or_else(|| PathBuf::from("."));
+    // Renamed from ByteRush in 0.3.0: bring its data along, once, before anything reads it.
+    static MOVED: std::sync::Once = std::sync::Once::new();
+    MOVED.call_once(|| {
+        if let Some(old) = directories::ProjectDirs::from("app", "ByteRush", "ByteRush") {
+            move_old_data(old.data_dir(), &dir);
+        }
+    });
+    dir
+}
+
+/// Moves the data folder of the app's earlier name (`old`) to `new`, if `new` has no saved
+/// state yet and `old` does. Renames the folder when it can (same drive, instant); otherwise
+/// copies it and leaves the old one in place, so nothing can be lost halfway. Empty parent
+/// folders of the old location are removed.
+pub(crate) fn move_old_data(old: &std::path::Path, new: &std::path::Path) {
+    if new.join("state.json").exists() || !old.join("state.json").exists() {
+        return;
+    }
+    if let Some(parent) = new.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let remove_empty_parents = |old: &std::path::Path| {
+        let mut p = old.parent();
+        while let Some(dir) = p {
+            if std::fs::remove_dir(dir).is_err() {
+                break;
+            }
+            p = dir.parent();
+        }
+    };
+    // A leftover empty folder at the new place would make the rename fail.
+    let _ = std::fs::remove_dir(new);
+    if std::fs::rename(old, new).is_ok() {
+        remove_empty_parents(old);
+        return;
+    }
+    // The new folder already has something in it (the notification icon is written at start,
+    // before the data is read): move what's in the old folder across, item by item, keeping
+    // anything already at the new place. Same drive, so each move is instant.
+    if new.is_dir() {
+        let mut all_moved = true;
+        if let Ok(entries) = std::fs::read_dir(old) {
+            for e in entries.flatten() {
+                let target = new.join(e.file_name());
+                if target.exists() {
+                    // Already there (written by this version): the old one isn't needed.
+                    if e.file_type().is_ok_and(|t| t.is_file()) {
+                        let _ = std::fs::remove_file(e.path());
+                    } else {
+                        all_moved = false;
+                    }
+                } else if std::fs::rename(e.path(), &target).is_err() {
+                    all_moved = false;
+                }
+            }
+        }
+        if all_moved && std::fs::remove_dir(old).is_ok() {
+            remove_empty_parents(old);
+            return;
+        }
+        if new.join("state.json").exists() {
+            return;
+        }
+    }
+    fn copy_all(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            let target = to.join(e.file_name());
+            if e.file_type()?.is_dir() {
+                copy_all(&e.path(), &target)?;
+            } else {
+                std::fs::copy(e.path(), target)?;
+            }
+        }
+        Ok(())
+    }
+    let _ = copy_all(old, new);
 }
 
 impl Engine {
     pub fn new(rt: Handle) -> Self {
-        Self::with_data_file(rt, data_dir().join("state.json"))
+        let e = Self::with_data_file(rt, data_dir().join("state.json"));
+        crate::logins::set_rules(&e.settings().site_rules);
+        e
     }
 
     pub fn with_data_file(rt: Handle, data_file: PathBuf) -> Self {
@@ -547,7 +636,7 @@ impl Engine {
                 next_id = next_id.max(r.id + 1);
                 let item = Item::new(r);
                 if let Some(mut lines) = logs.remove(&item.id).filter(|l| !l.is_empty()) {
-                    // A retry that was planned before ByteRush closed still happens (at the
+                    // A retry that was planned before Downtrail closed still happens (at the
                     // planned time, or shortly after opening if that has passed).
                     let last = lines.iter().rev().find(|(_, e)| *e != LogEntry::Reopened);
                     if let (Some((at, LogEntry::RetryLater { attempt, minutes, .. })), true) =
@@ -569,14 +658,14 @@ impl Engine {
             .collect();
 
         let client = reqwest::Client::builder()
-            .user_agent(concat!("ByteRush/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Downtrail/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(40))
             .pool_max_idle_per_host(32)
             .build()
             .expect("failed to build HTTP client");
         let parts = reqwest::Client::builder()
-            .user_agent(concat!("ByteRush/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Downtrail/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(40))
             .pool_max_idle_per_host(32)
@@ -714,7 +803,7 @@ impl Engine {
     /// usage. Downloads that were running come in paused.
     pub fn import(&self, path: &std::path::Path) -> Result<ImportSummary> {
         let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let p: Persist = serde_json::from_slice(&bytes).context("not a ByteRush export")?;
+        let p: Persist = serde_json::from_slice(&bytes).context("not a Downtrail export")?;
         let inner = &self.0;
         let mut summary = ImportSummary::default();
         // Queues: same name means the same queue; new ones get new ids.
@@ -876,7 +965,7 @@ impl Engine {
     }
 
     /// "Update now": downloads the new installer, checks its SHA-256 against the release's
-    /// checksum file, and runs it silently. The installer asks ByteRush to save and quit, and
+    /// checksum file, and runs it silently. The installer asks Downtrail to save and quit, and
     /// starts the new version when it is done.
     pub fn install_update(&self) {
         let UpdateState::Available { installer: Some(installer), sums: Some(sums), .. } = self.update_state() else { return };
@@ -919,7 +1008,7 @@ impl Engine {
             let req = inner
                 .client
                 .get(RELEASES_LIST_API)
-                .header("User-Agent", concat!("ByteRush/", env!("CARGO_PKG_VERSION")))
+                .header("User-Agent", concat!("Downtrail/", env!("CARGO_PKG_VERSION")))
                 .header("Accept", "application/vnd.github+json");
             let body = match tokio::time::timeout(Duration::from_secs(15), req.send()).await {
                 Ok(Ok(r)) if r.status().is_success() => r.text().await.ok(),
@@ -961,7 +1050,7 @@ impl Engine {
         let req = inner
             .client
             .get(RELEASES_API)
-            .header("User-Agent", concat!("ByteRush/", env!("CARGO_PKG_VERSION")))
+            .header("User-Agent", concat!("Downtrail/", env!("CARGO_PKG_VERSION")))
             .header("Accept", "application/vnd.github+json");
         let body = match tokio::time::timeout(Duration::from_secs(15), req.send()).await {
             Ok(Ok(r)) if r.status().is_success() => r.text().await.ok(),
@@ -1010,7 +1099,7 @@ impl Engine {
         (today, this_month)
     }
 
-    /// Whether the browser extension has contacted ByteRush this session.
+    /// Whether the browser extension has contacted Downtrail this session.
     pub fn extension_seen(&self) -> bool {
         self.0.extension_seen.load(Relaxed)
     }
@@ -1070,6 +1159,7 @@ impl Engine {
     }
 
     pub fn update_settings(&self, s: Settings) {
+        crate::logins::set_rules(&s.site_rules);
         let old = std::mem::replace(&mut *self.0.settings.write(), s.clone());
         self.0.apply_global_rate();
         if old.integration != s.integration || old.port != s.port {
@@ -1122,6 +1212,9 @@ impl Engine {
             status: Status::Stopped,
             added_at: util::now_unix(),
             completed_at: None,
+            after: o.after,
+            tags: Vec::new(),
+            active_secs: 0,
             connections: o.connections.clamp(1, 32),
             speed_limit_kbps: 0,
             queue_id: o.queue_id,
@@ -1194,6 +1287,32 @@ impl Engine {
         self.0.start(id);
     }
 
+    /// Adds `tag` to these downloads (or removes it). Case doesn't make a new tag: "Work" and
+    /// "work" are the same one, and the first spelling stays.
+    pub fn set_tag(&self, ids: &[u64], tag: &str, on: bool) {
+        let tag = tag.trim();
+        if tag.is_empty() {
+            return;
+        }
+        let id = crate::model::tag_id(tag);
+        let existing = self.0.items.read().iter().find_map(|i| i.rec.lock().tags.iter().find(|t| crate::model::tag_id(t) == id).cloned());
+        let name = existing.unwrap_or_else(|| tag.to_string());
+        for item in self.0.items.read().iter().filter(|i| ids.contains(&i.id)) {
+            let mut r = item.rec.lock();
+            let has = r.tags.iter().any(|t| crate::model::tag_id(t) == id);
+            if on && !has {
+                r.tags.push(name.clone());
+            } else if !on && has {
+                r.tags.retain(|t| crate::model::tag_id(t) != id);
+            } else {
+                continue;
+            }
+            drop(r);
+            item.touch();
+        }
+        self.0.mark_dirty();
+    }
+
     pub fn remove(&self, ids: &[u64], delete_files: bool) {
         let wanted: std::collections::HashSet<u64> = ids.iter().copied().collect();
         let removed: Vec<Arc<Item>> = {
@@ -1211,6 +1330,7 @@ impl Engine {
             if delete_files {
                 let path = item.rec.lock().path();
                 let item = item.clone();
+                let permanently = self.0.settings.read().delete_permanently;
                 self.0.rt.spawn(async move {
                     for _ in 0..100 {
                         if !item.is_running() {
@@ -1218,7 +1338,7 @@ impl Engine {
                         }
                         tokio::time::sleep(Duration::from_millis(50)).await;
                     }
-                    let _ = std::fs::remove_file(&path);
+                    let _ = util::delete_file(&path, permanently);
                 });
             }
         }
@@ -2108,7 +2228,7 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
         let (size, resumable) = crate::ftp::probe(&u).await?;
         return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None });
     }
-    let resp = with_headers(client.get(url), headers)
+    let resp = with_headers(client.get(url), headers, url)
         .header(RANGE, "bytes=0-0")
         .send()
         .await
@@ -2208,7 +2328,7 @@ fn extract_after_check(inner: &Arc<Inner>, item: &Arc<Item>, name: String, path:
     match extract_archive(path) {
         Ok((folder, files)) => {
             item.log(LogEntry::Extracted { files, folder: folder.display().to_string() });
-            if inner.settings.read().delete_after_extract && std::fs::remove_file(path).is_ok() {
+            if inner.settings.read().delete_after_extract && util::delete_file(path, inner.settings.read().delete_permanently).is_ok() {
                 item.log(LogEntry::ArchiveDeleted);
             }
             inner.push_event(Event::Extracted { id: item.id, name, folder, files });
@@ -2221,7 +2341,7 @@ fn extract_after_check(inner: &Arc<Inner>, item: &Arc<Item>, name: String, path:
     }
 }
 
-/// Archives ByteRush can unpack, by file name.
+/// Archives Downtrail can unpack, by file name.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ArchiveKind {
     Zip,
@@ -2277,7 +2397,7 @@ fn write_entry(out: &std::path::Path, data: &mut dyn std::io::Read) -> Result<()
 pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)> {
     const MAX_ENTRIES: usize = 200_000;
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let (kind, stem) = ArchiveKind::of(&name).ok_or_else(|| anyhow!("not an archive ByteRush can unpack"))?;
+    let (kind, stem) = ArchiveKind::of(&name).ok_or_else(|| anyhow!("not an archive Downtrail can unpack"))?;
     let parent = path.parent().map(PathBuf::from).unwrap_or_default();
     let stem = util::sanitize_filename(&stem);
     let open = || std::fs::File::open(path).with_context(|| format!("cannot open {}", path.display()));
@@ -2427,7 +2547,9 @@ fn split_largest(item: &Item, min: u64) -> Option<usize> {
 }
 
 async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationToken) {
+    let started = Instant::now();
     let result = download(&inner, &item, &token).await;
+    item.rec.lock().active_secs += started.elapsed().as_secs();
     let (name, path) = {
         let rec = item.rec.lock();
         (rec.file_name.clone(), rec.path())
@@ -2819,7 +2941,7 @@ async fn fetch_segment(
         return fetch_segment_ftp(inner, item, idx, token, &url, &path, pos).await;
     }
 
-    let mut req = with_headers(inner.parts.get(&url), &headers);
+    let mut req = with_headers(inner.parts.get(&url), &headers, &url);
     if resumable {
         let range = if end == OPEN_END {
             format!("bytes={pos}-")
@@ -3016,8 +3138,8 @@ mod tests;
 /// Downloads the installer at `url` to a temporary folder after checking it against the
 /// release's checksum file (`sums_url`, "sha256  file name" lines).
 async fn fetch_installer(client: &reqwest::Client, url: &str, sums_url: &str) -> Result<std::path::PathBuf> {
-    let ua = concat!("ByteRush/", env!("CARGO_PKG_VERSION"));
-    let name = url.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("ByteRush-setup.exe").to_string();
+    let ua = concat!("Downtrail/", env!("CARGO_PKG_VERSION"));
+    let name = url.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("Downtrail-setup.exe").to_string();
     let sums = client.get(sums_url).header("User-Agent", ua).send().await?.error_for_status()?.text().await?;
     let expected = sums
         .lines()
@@ -3030,7 +3152,7 @@ async fn fetch_installer(client: &reqwest::Client, url: &str, sums_url: &str) ->
     if util::sha256_hex(&bytes) != expected {
         bail!("the downloaded installer doesn't match its checksum");
     }
-    let dir = std::env::temp_dir().join("ByteRush-update");
+    let dir = std::env::temp_dir().join("Downtrail-update");
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(&name);
     std::fs::write(&path, &bytes)?;
@@ -3045,7 +3167,7 @@ mod update_tests {
     fn fetches_and_verifies_release_installer() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let client = reqwest::Client::new();
-        let base = "https://github.com/smirsyad/byterush/releases/download";
+        let base = "https://github.com/smirsyad/downtrail/releases/download";
         let exe = format!("{base}/v0.1.7/ByteRush-0.1.7-setup-x64.exe");
         let path = rt.block_on(super::fetch_installer(&client, &exe, &format!("{base}/v0.1.7/SHA256SUMS-0.1.7.txt"))).unwrap();
         assert!(std::fs::metadata(&path).unwrap().len() > 1_000_000);

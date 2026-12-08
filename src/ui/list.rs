@@ -11,7 +11,7 @@ use egui::{
 };
 
 /// Where the first-run checklist points for the browser extension.
-const EXTENSION_URL: &str = "https://github.com/smirsyad/byterush#browser-extension";
+const EXTENSION_URL: &str = "https://github.com/smirsyad/downtrail#browser-extension";
 
 const ROW_H: f32 = 52.0;
 /// Row height with Settings → Appearance → Compact list.
@@ -120,6 +120,9 @@ impl App {
         let row_h = if self.settings.compact_rows { ROW_H_COMPACT } else { ROW_H };
         self.file_icons.poll(&ctx);
         self.row_rects.clear();
+        if self.filter_bar || self.smart.is_active() {
+            self.filter_bar_ui(ui, pal);
+        }
         self.header(ui, pal, &cols, &prefs);
 
         let n = cache.visible.len();
@@ -957,6 +960,27 @@ impl App {
             }
         });
         widgets::menu_icon(ui, &r.response, Icon::NavQueue, None);
+        // Tags: tick the ones these downloads should have, or type a new one.
+        let all_tags = self.cache_tags.clone();
+        let r = ui.menu_button(format!("{pad}{}", tr("menu.tags")), |ui| {
+            for (name, _) in &all_tags {
+                let id = crate::model::tag_id(name);
+                let has = row.rec.tags.iter().any(|t| crate::model::tag_id(t) == id);
+                if ui.selectable_label(has, name.as_str()).clicked() {
+                    self.engine.set_tag(&ids, name, !has);
+                }
+            }
+            if !all_tags.is_empty() {
+                ui.separator();
+            }
+            let resp = ui.add(egui::TextEdit::singleline(&mut self.new_tag).hint_text(tr("menu.new_tag")).desired_width(170.0));
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.new_tag.trim().is_empty() {
+                let t = std::mem::take(&mut self.new_tag);
+                self.engine.set_tag(&ids, &t, true);
+                ui.close_menu();
+            }
+        });
+        widgets::menu_icon(ui, &r.response, Icon::Tag, None);
         // Speed limit for these downloads (KB/s).
         let current = row.rec.speed_limit_kbps;
         let r = ui.menu_button(format!("{pad}{}", tr("menu.limit")), |ui| {
@@ -1127,6 +1151,8 @@ impl App {
                 Filter::Unfinished => (tr("empty.unfinished").into(), tr("empty.unfinished_sub")),
                 Filter::Category(cat) => (trf("empty.category", &[("cat", &cat.label())]), tr("empty.category_sub")),
                 Filter::Queue(_) => (tr("empty.queue").into(), tr("empty.queue_sub")),
+                Filter::Tag(_) => (tr("empty.tag").into(), tr("empty.tag_sub")),
+                Filter::View(_) => (tr("empty.search").replace("{q}", "").trim().to_string(), tr("empty.no_match_sub")),
             }
         };
         let wrap = rect.width() - 48.0;
@@ -1180,4 +1206,73 @@ fn soft_band(p: &egui::Painter, r: Rect, color: egui::Color32) {
         }
     }
     p.add(egui::Shape::mesh(mesh));
+}
+
+
+impl App {
+    /// Size, date added and site filters, and saving the whole view under a name.
+    fn filter_bar_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        let sizes = [tr("flt.any"), tr("flt.s1"), tr("flt.s2"), tr("flt.s3"), tr("flt.s4")];
+        let dates = [tr("flt.any"), tr("flt.a1"), tr("flt.a2"), tr("flt.a3"), tr("flt.a4")];
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.add_space(12.0);
+            ui.label(egui::RichText::new(tr("flt.size")).size(12.5).color(pal.text_dim));
+            egui::ComboBox::from_id_salt("flt_size").selected_text(sizes[self.smart.size as usize % 5]).width(120.0).show_ui(ui, |ui| {
+                for (i, l) in sizes.iter().enumerate() {
+                    ui.selectable_value(&mut self.smart.size, i as u8, *l);
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(tr("flt.added")).size(12.5).color(pal.text_dim));
+            egui::ComboBox::from_id_salt("flt_added").selected_text(dates[self.smart.added as usize % 5]).width(120.0).show_ui(ui, |ui| {
+                for (i, l) in dates.iter().enumerate() {
+                    ui.selectable_value(&mut self.smart.added, i as u8, *l);
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(tr("flt.site")).size(12.5).color(pal.text_dim));
+            let r = ui.add(egui::TextEdit::singleline(&mut self.smart.site).hint_text("github.com").desired_width(130.0));
+            widgets::named(r, tr("flt.site"));
+            if self.smart.is_active() && widgets::button(ui, pal, tr("flt.clear"), Kind::Ghost, true).clicked() {
+                self.smart = Default::default();
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(12.0);
+                if let Filter::View(i) = self.filter {
+                    if widgets::button(ui, pal, tr("flt.delete"), Kind::Ghost, true).clicked() {
+                        let mut s = self.settings.clone();
+                        if (i as usize) < s.views.len() {
+                            s.views.remove(i as usize);
+                            self.engine.update_settings(s.clone());
+                            self.settings = s;
+                        }
+                        self.filter = Filter::All;
+                        self.smart = Default::default();
+                        self.search.clear();
+                    }
+                }
+                let can = !self.view_name.trim().is_empty();
+                if widgets::button(ui, pal, tr("flt.save"), Kind::Secondary, can).clicked() && can {
+                    let view = crate::model::SavedView {
+                        name: self.view_name.trim().to_string(),
+                        base: self.base_filter().key(),
+                        smart: self.smart.clone(),
+                        search: self.search.clone(),
+                    };
+                    let mut s = self.settings.clone();
+                    s.views.push(view);
+                    let i = s.views.len() - 1;
+                    self.engine.update_settings(s.clone());
+                    self.settings = s;
+                    self.view_name.clear();
+                    self.filter = Filter::View(i as u16);
+                }
+                let r = ui.add(egui::TextEdit::singleline(&mut self.view_name).hint_text(tr("flt.view_name")).desired_width(140.0));
+                widgets::named(r, tr("flt.view_name"));
+            });
+        });
+        ui.add_space(4.0);
+    }
 }

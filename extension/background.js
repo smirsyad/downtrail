@@ -1,4 +1,4 @@
-/* ByteRush background: captures browser downloads and adds context-menu actions. */
+/* Downtrail background: captures browser downloads and adds context-menu actions. */
 "use strict";
 
 if (typeof BR === "undefined" && typeof importScripts === "function") {
@@ -56,7 +56,7 @@ async function handoff(urls, { name, referrer, tabId } = {}) {
     flashBadge("✓", "#5B7CFF");
   } else {
     flashBadge("!", "#EF4444");
-    notify("ByteRush", res.error === "ByteRush is not running" ? "Start the ByteRush app, then try again." : res.error);
+    notify("Downtrail", res.error === "Downtrail is not running" ? "Start the Downtrail app, then try again." : res.error);
   }
   return res;
 }
@@ -67,7 +67,7 @@ async function handoff(urls, { name, referrer, tabId } = {}) {
 
 const handled = new Set();
 
-/** Whether ByteRush should take this download over (rules match and the app is running). */
+/** Whether Downtrail should take this download over (rules match and the app is running). */
 async function shouldTake(item) {
   if (handled.has(item.id)) return false;
   handled.add(item.id);
@@ -98,7 +98,7 @@ async function takeOver(item) {
 
 if (chrome.downloads.onDeterminingFilename) {
   // Chromium: by now the file name, size and type are known, so the rules can be precise.
-  // The download waits for the decision (the listener returns true): a download ByteRush
+  // The download waits for the decision (the listener returns true): a download Downtrail
   // takes is cancelled before the browser starts saving it, and `suggest` is only called for
   // one the browser keeps. Calling `suggest` for a download that is no longer in progress
   // (cancelled, failed, or taken over) makes Chromium log "Unchecked runtime.lastError:
@@ -130,8 +130,8 @@ if (chrome.downloads.onDeterminingFilename) {
 // ignored rather than reported as an unchecked error.
 let menusQueue = Promise.resolve();
 const MENUS = [
-  { id: "br-link", title: "Download link with ByteRush", contexts: ["link"] },
-  { id: "br-media", title: "Download media with ByteRush", contexts: ["image", "video", "audio"] },
+  { id: "br-link", title: "Download link with Downtrail", contexts: ["link"] },
+  { id: "br-media", title: "Download media with Downtrail", contexts: ["image", "video", "audio"] },
   { id: "br-all", title: "Download all links on this page…", contexts: ["page"] },
 ];
 
@@ -165,7 +165,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   } else if (info.menuItemId === "br-all" && tab && tab.id !== undefined) {
     const links = await grabLinks(tab.id);
     if (!links.length) {
-      notify("ByteRush", "No downloadable links found on this page.");
+      notify("Downtrail", "No downloadable links found on this page.");
       return;
     }
     handoff(links, { referrer, tabId: tab.id });

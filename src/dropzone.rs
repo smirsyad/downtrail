@@ -58,7 +58,7 @@ pub fn links_in(text: &str) -> Vec<String> {
 static CLIP_IGNORE: Mutex<String> = Mutex::new(String::new());
 static CLIP_LAST: Mutex<String> = Mutex::new(String::new());
 
-/// Text ByteRush itself puts on the clipboard (Copy link), which must not be offered back.
+/// Text Downtrail itself puts on the clipboard (Copy link), which must not be offered back.
 pub fn ignore_clipboard(text: &str) {
     *CLIP_IGNORE.lock().unwrap() = text.trim().to_string();
 }

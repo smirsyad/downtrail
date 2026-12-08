@@ -33,7 +33,7 @@ foreach ($j in $jobs) {
   $page, $file, $w, $h = $j
   $target = Join-Path $out $file
   if (Test-Path $target) { Remove-Item $target }
-  $profile = Join-Path $env:TEMP ("byterush-render-" + [guid]::NewGuid())
+  $profile = Join-Path $env:TEMP ("downtrail-render-" + [guid]::NewGuid())
   $url = "file:///" + ((Join-Path $src $page) -replace '\\', '/')
   & $edge --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 `
     --user-data-dir="$profile" --virtual-time-budget=3000 --window-size="$w,$h" `

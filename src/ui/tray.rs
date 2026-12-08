@@ -1,4 +1,4 @@
-//! System tray icon: keeps ByteRush reachable while its window is hidden.
+//! System tray icon: keeps Downtrail reachable while its window is hidden.
 
 use crate::engine::{Engine, TransferSummary};
 use crate::i18n::{tr, trf};
@@ -85,7 +85,7 @@ fn power_action(mode: u8) {
         fn SetSuspendState(hibernate: u8, force: u8, wakeup_events_disabled: u8) -> u8;
     }
     match mode {
-        // ByteRush saves its state when Windows shuts down (WM_ENDSESSION).
+        // Downtrail saves its state when Windows shuts down (WM_ENDSESSION).
         2 => {
             let _ = std::process::Command::new("shutdown").args(["/s", "/t", "0"]).spawn();
         }
@@ -143,7 +143,7 @@ impl Tray {
         let (w, h) = img.dimensions();
         let icon = Icon::from_rgba(img.into_raw(), w, h).ok()?;
         let tray = TrayIconBuilder::new()
-            .with_tooltip("ByteRush")
+            .with_tooltip("Downtrail")
             .with_icon(icon)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
@@ -230,13 +230,13 @@ impl Tray {
 static PENDING: std::sync::Mutex<Option<TransferSummary>> = std::sync::Mutex::new(None);
 static SHOWN: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
-/// Tooltip text: "ByteRush" when idle, the status while downloading, e.g.
+/// Tooltip text: "Downtrail" when idle, the status while downloading, e.g.
 /// "2 downloading · 45% · 3.2 MB/s". Windows 11 puts the app name in front of the tooltip in
-/// the icon's accessible name, so screen readers hear "ByteRush, 2 downloading…"; repeating
+/// the icon's accessible name, so screen readers hear "Downtrail, 2 downloading…"; repeating
 /// the name in the tooltip made them say it twice.
 pub fn status_text(s: &TransferSummary) -> String {
     if s.active == 0 {
-        return "ByteRush".into();
+        return "Downtrail".into();
     }
     let speed = crate::util::format_speed(s.speed);
     if s.sizes_known && s.total > 0 {

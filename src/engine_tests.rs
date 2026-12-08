@@ -149,6 +149,7 @@ fn env(name: &str) -> Env {
 
 fn add(e: &Env, port: u16, conns: u8) -> u64 {
     e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -276,6 +277,7 @@ fn browser_session_headers_are_forwarded() {
     let data = Arc::new(pattern(3 * 1024 * 1024));
     let port = e.rt.block_on(serve_auth(data.clone(), true, 0, Some("session=abc123")));
     let id = e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -307,6 +309,7 @@ fn rejected_browser_headers_fall_back_to_cookie_only() {
     // This server drops any request carrying a referer, like some bot-protected mirrors do.
     let port = e.rt.block_on(serve_auth(data.clone(), true, 0, Some("session=abc123")));
     let id = e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -413,7 +416,7 @@ fn bench_throughput() {
 fn http_version_check() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let e = env("httpver");
-    let url = "https://github.com/smirsyad/byterush/releases/download/v0.2.0/ByteRush-0.2.0-setup-x64.exe";
+    let url = "https://github.com/smirsyad/downtrail/releases/download/v0.2.0/ByteRush-0.2.0-setup-x64.exe";
     let client = e.engine.0.part_client().clone();
     rt.block_on(async {
         let reqs = (0..4u64).map(|k| {
@@ -494,6 +497,7 @@ fn bench_real_url() {
     let url = std::env::var("BYTERUSH_BENCH_URL").expect("set BYTERUSH_BENCH_URL");
     let e = env("realurl");
     let id = e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -556,6 +560,7 @@ fn per_download_speed_limit() {
     let data = Arc::new(pattern(2 * 1024 * 1024));
     let port = e.rt.block_on(serve(data.clone(), true, 0));
     let id = e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -609,6 +614,7 @@ fn existing_file_keep_both_or_replace() {
     let old = e.dir.join("data.bin");
     std::fs::write(&old, b"old file").unwrap();
     let mut opts = |overwrite: bool| AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -750,6 +756,7 @@ fn ck_server(e: &Env, data: &Arc<Vec<u8>>, extra: &[(&str, &'static str, &str)],
 
 fn add_ck(e: &Env, port: u16, find: bool) -> u64 {
     e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: find,
@@ -907,7 +914,7 @@ fn live_checksum_lookup() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let client = reqwest::Client::builder().user_agent(concat!("ByteRush/", env!("CARGO_PKG_VERSION"))).build().unwrap();
     for url in [
-        "https://github.com/smirsyad/byterush/releases/download/v0.2.2/ByteRush-0.2.2-windows-x64.zip",
+        "https://github.com/smirsyad/downtrail/releases/download/v0.2.2/ByteRush-0.2.2-windows-x64.zip",
         "https://nodejs.org/dist/v22.11.0/node-v22.11.0-x64.msi",
         "https://releases.ubuntu.com/24.04/ubuntu-24.04.3-desktop-amd64.iso",
         "https://example.com/nothing-here.zip",
@@ -922,6 +929,7 @@ fn live_checksum_lookup() {
 fn progress_file_is_applied_on_load_and_cleared_by_a_full_save() {
     let e = env("progress");
     let id = e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -966,6 +974,7 @@ fn portable_marker_moves_the_data_folder() {
 
 fn add_to(e: &Env, url: String, queue_id: Option<u64>) -> u64 {
     e.engine.add(AddOptions {
+        after: 0,
         checksum: None,
         checksum_source: None,
         find_checksum: false,
@@ -1357,4 +1366,50 @@ fn ftp_without_resume_uses_one_stream() {
     e.engine.start(missing);
     let item = wait_failed(&e, missing);
     assert!(matches!(&item.rec.lock().status, Status::Failed(m) if m.contains("550")), "{:?}", item.rec.lock().status);
+}
+
+
+/// Renamed from ByteRush: the old data folder moves to the new place once, and never over
+/// existing data.
+#[test]
+fn old_data_folder_moves_to_new_name() {
+    let base = std::env::temp_dir().join(format!("dt-move-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let old = base.join("ByteRush").join("ByteRush").join("data");
+    let new = base.join("Downtrail").join("Downtrail").join("data");
+    std::fs::create_dir_all(old.join("sub")).unwrap();
+    std::fs::write(old.join("state.json"), b"{\"old\":true}").unwrap();
+    std::fs::write(old.join("sub").join("x.txt"), b"x").unwrap();
+    crate::engine::move_old_data(&old, &new);
+    assert_eq!(std::fs::read(new.join("state.json")).unwrap(), b"{\"old\":true}");
+    assert!(new.join("sub").join("x.txt").exists());
+    assert!(!base.join("ByteRush").exists(), "empty old folders are removed");
+
+    // Never over data that's already there.
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("state.json"), b"{\"older\":true}").unwrap();
+    crate::engine::move_old_data(&old, &new);
+    assert_eq!(std::fs::read(new.join("state.json")).unwrap(), b"{\"old\":true}");
+    assert!(old.join("state.json").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The new folder may exist already (the notification icon is written at start): the old data
+/// still moves across, and the old folder goes.
+#[test]
+fn old_data_moves_into_an_existing_new_folder() {
+    let base = std::env::temp_dir().join(format!("dt-move2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let old = base.join("ByteRush").join("ByteRush").join("data");
+    let new = base.join("Downtrail").join("Downtrail").join("data");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::create_dir_all(&new).unwrap();
+    std::fs::write(old.join("state.json"), b"{}").unwrap();
+    std::fs::write(old.join("notification-icon.png"), b"old").unwrap();
+    std::fs::write(new.join("notification-icon.png"), b"new").unwrap();
+    crate::engine::move_old_data(&old, &new);
+    assert_eq!(std::fs::read(new.join("state.json")).unwrap(), b"{}");
+    assert_eq!(std::fs::read(new.join("notification-icon.png")).unwrap(), b"new");
+    assert!(!base.join("ByteRush").exists(), "the old folder is gone");
+    let _ = std::fs::remove_dir_all(&base);
 }
