@@ -1,3 +1,5 @@
+<p align="center"><b>English</b> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
+
 <p align="center"><img src="assets/icon-256.png" width="112" alt="Downtrail logo"></p>
 
 <h1 align="center">Downtrail</h1>
@@ -158,8 +160,7 @@ Bump `version` in `extension/manifest.json` before each upload; the stores rejec
 
 ### Store listing
 
-[store/](store) holds everything for submission: [listing text, permission justifications and data-use answers](store/listing.md), the [privacy policy](store/privacy-policy.md) (plus a hostable [HTML version](store/privacy-policy.html)), and the images in `store/assets` (five 1280×800 screenshots, 440×280 and 1400×560 promo tiles, and store icons). The images are built from `store/src/*.html` with `scripts
-ender-store-assets.ps1`.
+[store/](store) holds everything for submission: [listing text, permission justifications and data-use answers](store/listing.md), the [privacy policy](store/privacy-policy.md) (plus a hostable [HTML version](store/privacy-policy.html)), and the images in `store/assets` (five 1280×800 screenshots, 440×280 and 1400×560 promo tiles, and store icons). The images are built from `store/src/*.html` with `scripts\render-store-assets.ps1`.
 
 ### Privacy
 
@@ -280,7 +281,8 @@ src/
   integration.rs   localhost endpoint used by the extension and the command line
   checksum.rs      finding a download's published checksum (headers, checksum files, GitHub)
   ftp.rs           minimal FTP client for downloads (login, size, resume, passive data)
-  model.rs         records, segments, queues, settings, categories
+  logins.rs        saved site logins (Windows Credential Manager)
+  model.rs         records, segments, queues, settings, categories, site rules
   dropzone.rs      links from dropped files, .url shortcuts and text
   notify.rs        Windows notifications
   autostart.rs     Start with Windows (per-user Run entry)
