@@ -146,6 +146,11 @@ impl App {
                 if icon_button(ui, pal, Id::new("tb_settings"), Icon::Gear, tr("tb.settings_tip"), true, false).clicked() {
                     self.actions.push(Action::OpenSettings);
                 }
+                // Keyboard shortcuts (also F1).
+                let keys_tip = format!("{} (F1)", tr("keys.title"));
+                if icon_button(ui, pal, Id::new("tb_keys"), Icon::Keyboard, &keys_tip, true, false).clicked() {
+                    self.actions.push(Action::ShowShortcuts);
+                }
                 if icon_button(ui, pal, Id::new("tb_queues"), Icon::Calendar, tr("tb.queues_tip"), true, false).clicked() {
                     self.actions.push(Action::OpenQueues);
                 }
@@ -217,28 +222,41 @@ impl App {
         let group = Rect::from_min_max(pos2(start - 3.0, ui.max_rect().center().y - 17.0), pos2(end + 3.0, ui.max_rect().center().y + 17.0));
         ui.painter().set(slot, egui::Shape::rect_filled(group, 12.0, pal.surface2));
 
-        ui.add_space(6.0);
+        // Start (or stop) the queue in view: shown only while that does something, i.e. the
+        // queue runs or has downloads waiting to start. It says what it does and how many.
         if let Some(q) = self.target_queue().cloned() {
-            let (icon, tip) = if q.active {
-                (Icon::QueueStop, trf("tb.stop_queue_tip", &[("name", &q.display_name())]))
-            } else {
-                (Icon::QueuePlay, trf("tb.start_queue_tip", &[("name", &q.display_name())]))
-            };
-            // Named, while there's room for it beside the search box and buttons.
-            let label = (ui.available_width() > 640.0).then(|| q.display_name().to_string());
-            let resp = queue_chip(ui, pal, Id::new("tb_queue"), icon, label.as_deref(), &tip, q.active);
-            if q.active && cache.any_running && anim::enabled() {
-                // A ring pulses while the queue runs.
-                let t = ((ui.ctx().input(|i| i.time) * 0.8) % 1.0) as f32;
-                ui.painter().rect_stroke(
-                    resp.rect.expand(1.0 + 3.0 * t),
-                    10.0 + 3.0 * t,
-                    Stroke::new(1.5f32, fade(pal.accent, 0.5 * (1.0 - t))),
-                    StrokeKind::Outside,
-                );
-            }
-            if resp.clicked() {
-                self.actions.push(if q.active { Action::StopQueue(q.id) } else { Action::StartQueue(q.id) });
+            let ready = cache.counts.queue_ready.get(&q.id).copied().unwrap_or(0);
+            let show = q.active || ready > 0;
+            let ctx = ui.ctx().clone();
+            let a = anim::ease_in_out(anim::bool_anim(&ctx, Id::new("tb_queue_vis"), show, 12.0));
+            if a > 0.01 {
+                ui.add_space(6.0 * a);
+                let (icon, tip, label) = if q.active {
+                    (Icon::QueueStop, trf("tb.stop_queue_tip", &[("name", &q.display_name())]), tr("q.stop").to_string())
+                } else {
+                    (Icon::QueuePlay, trf("tb.start_queue_tip", &[("name", &q.display_name())]), trf("tb.queue_start_n", &[("n", &ready)]))
+                };
+                // Labelled while there's room for it beside the search box and buttons.
+                let label = (ui.available_width() > 640.0).then_some(label);
+                let resp = ui
+                    .scope(|ui| {
+                        ui.multiply_opacity(a);
+                        queue_chip(ui, pal, Id::new("tb_queue"), icon, label.as_deref(), &tip, q.active, a)
+                    })
+                    .inner;
+                if q.active && cache.any_running && anim::enabled() {
+                    // A ring pulses while the queue runs.
+                    let t = ((ctx.input(|i| i.time) * 0.8) % 1.0) as f32;
+                    ui.painter().rect_stroke(
+                        resp.rect.expand(1.0 + 3.0 * t),
+                        10.0 + 3.0 * t,
+                        Stroke::new(1.5f32, fade(pal.accent, 0.5 * (1.0 - t) * a)),
+                        StrokeKind::Outside,
+                    );
+                }
+                if resp.clicked() && show {
+                    self.actions.push(if q.active { Action::StopQueue(q.id) } else { Action::StartQueue(q.id) });
+                }
             }
         }
         // In the Completed view: clear it (files stay; Undo on the notification).
@@ -305,8 +323,12 @@ impl App {
                 .desired_width(edit_rect.width()),
         ), tr("search.hint"));
         if let Some(g) = count {
+            // Fades in with the first letter typed.
+            let a = anim::bool_anim(&ctx, id.with("count_a"), true, 14.0);
             let at = pos2(rect.right() - 30.0 - g.size().x, rect.center().y - g.size().y / 2.0);
-            ui.painter().galley(at, g, pal.text_faint);
+            ui.painter().galley_with_override_text_color(at, g, fade(pal.text_faint, a));
+        } else {
+            anim::bool_anim(&ctx, id.with("count_a"), false, 100.0);
         }
         // Empty and not in use: a faint keycap says Ctrl+F gets you here.
         let cap = anim::bool_anim(&ctx, id.with("cap"), self.search.is_empty() && !focused, 12.0);
@@ -314,7 +336,7 @@ impl App {
             let g = ui.painter().layout_no_wrap("Ctrl+F".into(), FontId::proportional(10.5), pal.text_faint);
             let kr = Rect::from_center_size(pos2(rect.right() - 12.0 - g.size().x / 2.0 - 5.0, rect.center().y), g.size() + vec2(10.0, 4.0));
             ui.painter().rect_stroke(kr, 4.0, Stroke::new(1.0f32, fade(pal.border, cap)), StrokeKind::Inside);
-            ui.painter().galley(kr.center() - g.size() / 2.0, g, fade(pal.text_faint, cap));
+            ui.painter().galley_with_override_text_color(kr.center() - g.size() / 2.0, g, fade(pal.text_faint, cap));
         }
         let has = anim::bool_anim(&ctx, id.with("clear"), !self.search.is_empty(), 16.0);
         if has > 0.01 {
@@ -352,69 +374,11 @@ impl App {
         if target == 0 && self.stars.is_empty() {
             return;
         }
-        let moving = anim::enabled();
         // Warp factor from the total speed (smoothed): 0 slow drift .. 1 full warp.
         let speed = anim::smooth_live(ctx, Id::new("warp_speed"), cache.total_speed as f32, 2.5);
         let warp = 1.0 - (-speed / (6.0 * 1024.0 * 1024.0)).exp();
-        let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.05);
-        let mut rnd = || {
-            // xorshift64*
-            self.star_seed ^= self.star_seed >> 12;
-            self.star_seed ^= self.star_seed << 25;
-            self.star_seed ^= self.star_seed >> 27;
-            (self.star_seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
-        };
-        // Mostly rightward (the strip is wide and short), a few up and down.
-        let mut new_star = |near: bool| {
-            let a = (rnd() - 0.5) * 1.3;
-            let d = if near { 0.02 + rnd() * 0.08 } else { 0.05 + rnd() * 0.7 };
-            (a, d, 0.6 + rnd() * 0.8)
-        };
-        if self.stars.len() < target {
-            // The first ones spread along the way, so the field doesn't start empty.
-            let fill = self.stars.is_empty();
-            while self.stars.len() < target {
-                let s = new_star(!fill);
-                self.stars.push(s);
-            }
-        }
-        let reach = (brand.right() - vp.x).max(40.0);
-        let clip = p.with_clip_rect(brand.intersect(p.clip_rect()));
-        let mut keep = Vec::with_capacity(self.stars.len());
-        let count = self.stars.len();
-        for idx in 0..count {
-            let (a, mut d, size) = self.stars[idx];
-            if moving {
-                // Faster further out, like perspective; at least a slow drift.
-                d += (0.12 + 1.6 * warp) * dt * (0.25 + d) * size;
-            }
-            let dir = vec2(a.cos(), a.sin());
-            let head = vp + dir * (d * reach);
-            if d > 1.0 || !brand.expand(4.0).contains(head) {
-                // Off the edge: back near the logo while it's still wanted, otherwise gone.
-                if keep.len() < target {
-                    keep.push(new_star(true));
-                }
-                continue;
-            }
-            let len = if moving { (2.0 + 26.0 * warp) * d * size } else { 0.0 };
-            let tail = head - dir * len;
-            let x = ((head.x - brand.left()) / brand.width()).clamp(0.0, 1.0);
-            let col = super::widgets::brand_palette(0.15 + 0.75 * x);
-            // Faint near the logo, fuller further out; never loud behind the text.
-            let a_ = (d * 2.5).min(1.0) * 0.42;
-            if len < 1.0 {
-                clip.circle_filled(head, 0.9 * size, fade(col, a_));
-            } else {
-                clip.line_segment([tail, head], Stroke::new(1.1 * size, fade(col, a_)));
-            }
-            keep.push((a, d, size));
-        }
         let _ = pal;
-        self.stars = keep;
-        if moving && !self.stars.is_empty() {
-            anim::request_live_frame(ctx);
-        }
+        widgets::warp_stars(ctx, p, brand, vp, &mut self.stars, &mut self.star_seed, target, warp);
     }
 
     /// The line under the wordmark, about one file: a download that just failed (for a few
@@ -1009,10 +973,12 @@ impl App {
 
 /// The primary "Add" pill: plus icon and label, with hover glow and press feedback.
 /// The queue button: its icon and, with room, the queue's name ("▶ Main queue").
-fn queue_chip(ui: &mut Ui, pal: &Palette, id: Id, icon: Icon, label: Option<&str>, tip: &str, on: bool) -> egui::Response {
+/// `appear` (0..1) scales its width while it fades in or out.
+#[allow(clippy::too_many_arguments)]
+fn queue_chip(ui: &mut Ui, pal: &Palette, id: Id, icon: Icon, label: Option<&str>, tip: &str, on: bool, appear: f32) -> egui::Response {
     let font = FontId::proportional(13.0);
-    let text_w = label.map_or(0.0, |l| ui.painter().layout_no_wrap(l.to_owned(), font.clone(), pal.text).size().x.min(150.0));
-    let w = anim::smooth(ui.ctx(), id.with("w"), if label.is_some() { 34.0 + text_w + 10.0 } else { 34.0 }, 14.0);
+    let text_w = label.map_or(0.0, |l| ui.painter().layout_no_wrap(l.to_owned(), font.clone(), pal.text).size().x.min(170.0));
+    let w = anim::smooth(ui.ctx(), id.with("w"), if label.is_some() { 34.0 + text_w + 12.0 } else { 34.0 }, 14.0) * appear;
     let (_, rect) = ui.allocate_space(vec2(w, 34.0));
     let resp = ui.interact(rect, id, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));

@@ -8,6 +8,7 @@
   "tb.delete_tip": "Quitar de la lista (Supr)",
   "tb.start_queue_tip": "Iniciar la cola «{name}»",
   "tb.stop_queue_tip": "Detener la cola «{name}»",
+  "tb.queue_start_n": "Iniciar cola · {n}",
   "tb.queues_tip": "Colas y programador (Ctrl+Q)",
   "tb.details_tip": "Mostrar u ocultar el panel de detalles (Ctrl+D)",
   "tb.settings_tip": "Ajustes (Ctrl+,)",

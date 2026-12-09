@@ -8,6 +8,7 @@
   "tb.delete_tip": "从列表中移除 (Del)",
   "tb.start_queue_tip": "开始队列“{name}”",
   "tb.stop_queue_tip": "停止队列“{name}”",
+  "tb.queue_start_n": "开始队列 · {n}",
   "tb.queues_tip": "队列与计划任务 (Ctrl+Q)",
   "tb.details_tip": "显示或隐藏详情面板 (Ctrl+D)",
   "tb.settings_tip": "设置 (Ctrl+,)",

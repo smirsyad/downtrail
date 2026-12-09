@@ -104,6 +104,20 @@ fn stamp(t: f32, ok: bool) -> (f32, f32) {
     }
 }
 
+/// The animated "how open" value of a date group (shared by the list and the row cache).
+pub(crate) fn group_open_id(grp: u8) -> Id {
+    Id::new(("group_head", grp)).with("o")
+}
+
+/// The folded groups whose rows can leave the list: folded and done folding (a group still
+/// closing keeps its rows so they can slide away under its heading).
+pub(crate) fn fold_hidden(ctx: &egui::Context, collapsed: u8) -> u8 {
+    (0..crate::ui::rows::GROUP_COUNT as u8)
+        .filter(|g| collapsed & (1 << g) != 0)
+        .filter(|g| ctx.data(|d| d.get_temp::<f32>(group_open_id(*g))).is_none_or(|o| o <= 0.001))
+        .fold(0u8, |m, g| m | (1 << g))
+}
+
 /// The glint around a mark that just stamped in: a ring that grows and fades.
 fn stamp_ring(p: &egui::Painter, at: Pos2, t: f32, ok: bool, col: egui::Color32) {
     if ok && t < 1.0 {
@@ -120,19 +134,35 @@ impl App {
         let row_h = if self.settings.compact_rows { ROW_H_COMPACT } else { ROW_H };
         self.file_icons.poll(&ctx);
         self.row_rects.clear();
-        if self.filter_bar || self.smart.is_active() {
-            self.filter_bar_ui(ui, pal);
-        }
+        self.filter_bar_ui(ui, pal);
         self.header(ui, pal, &cols, &prefs);
 
         let n = cache.visible.len();
         let any_grouped = cache.groups.as_ref().is_some_and(|g| g.counts.iter().any(|c| *c > 0));
-        if n == 0 && !any_grouped {
-            self.empty_state(ui, pal, now);
+        // Another view picked (sidebar, saved view, size or date filter): the list fades in
+        // instead of swapping in one frame. Typing in a search doesn't count.
+        let view_key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            format!("{:?}", self.filter).hash(&mut h);
+            (self.smart.size, self.smart.added).hash(&mut h);
+            h.finish()
+        };
+        ui.multiply_opacity(0.15 + 0.85 * widgets::switch_fade(&ctx, Id::new("list_view_fade"), view_key, 0.22));
+        let empty = n == 0 && !any_grouped;
+        let empty_t = anim::ease_out_cubic(anim::bool_anim(&ctx, Id::new("empty_in"), empty, 6.0));
+        if empty {
+            self.empty_state(ui, pal, now, empty_t);
             return;
         }
         let list_rect = ui.available_rect_before_wrap();
         let bar_t = anim::ease_in_out(anim::bool_anim(&ctx, Id::new("selbar"), self.selected.len() >= 2, 10.0));
+        // How open each date group is (0 folded .. 1 open). A folding group keeps its rows in the
+        // list (see `fold_hidden`) until it has closed like a drawer.
+        let collapsed = self.settings.collapsed_groups;
+        let fold: [f32; crate::ui::rows::GROUP_COUNT] =
+            std::array::from_fn(|g| anim::ease_in_out(anim::bool_anim(&ctx, group_open_id(g as u8), collapsed & (1 << g) == 0, 12.0)));
+        let folding = fold.iter().any(|o| *o > 0.0 && *o < 1.0);
 
         ScrollArea::vertical()
             .drag_to_scroll(false)
@@ -147,6 +177,10 @@ impl App {
                 let h_of = |k: usize| heights.as_ref().map_or(row_h, |h| h[k]);
                 // Sorted by date added: each row's place, with the group headings between them.
                 let mut group_heads: Vec<(f32, u8, usize)> = Vec::new();
+                // Rows of a group that is folding or unfolding: the band (top, bottom) they show
+                // in and how open the group is; they slide up under its heading as it closes.
+                let mut drawers: Vec<Option<(f32, f32, f32)>> = Vec::new();
+                let mut groups_end = 0.0;
                 let ys: Option<Vec<f32>> = cache.groups.as_ref().map(|g| {
                     let order: [u8; 4] = if self.sort.1 { [3, 2, 1, 0] } else { [0, 1, 2, 3] };
                     let mut ys = Vec::with_capacity(n);
@@ -157,22 +191,37 @@ impl App {
                         }
                         group_heads.push((y, grp, g.counts[grp as usize]));
                         y += GROUP_H;
+                        let k0 = k;
+                        let mut full = 0.0;
                         while k < n && g.of_visible[k] == grp {
-                            ys.push(y);
-                            y += h_of(k);
+                            full += h_of(k);
                             k += 1;
                         }
+                        let o = fold[grp as usize];
+                        let shift = (1.0 - o) * full;
+                        let mut local = 0.0;
+                        for kk in k0..k {
+                            ys.push(y + local - shift);
+                            local += h_of(kk);
+                            if folding {
+                                drawers.push((o < 1.0).then_some((y, y + full * o, o)));
+                            }
+                        }
+                        y += full * o;
                     }
                     while k < n {
                         ys.push(y);
                         y += h_of(k);
                         k += 1;
+                        if folding {
+                            drawers.push(None);
+                        }
                     }
+                    groups_end = y;
                     ys
                 });
                 let content_h = match (&ys, &heights) {
-                    (Some(ys), _) if n > 0 => ys[n - 1] + h_of(n - 1),
-                    (Some(_), _) => group_heads.len() as f32 * GROUP_H,
+                    (Some(_), _) => groups_end,
                     (None, Some(h)) => h.iter().sum(),
                     (None, None) => n as f32 * row_h,
                 };
@@ -205,14 +254,29 @@ impl App {
                 let (lo, hi) = (clip.top() - area.top() - margin, clip.bottom() - area.top() + margin);
                 let max_jump = clip.height() * 1.5;
 
+                // While a group folds, every row follows the drawers exactly (a gliding row would
+                // trail into a group that is opening).
+                let jump = if folding { 0.0 } else { max_jump };
                 let draw = |k: usize, target: f32, h: f32, app: &mut App, ui: &mut Ui| {
                     let row = &cache.rows[cache.visible[k]];
                     // Rows glide to their new position when sorting, filtering or removing.
-                    let sy = anim::smooth_near(&ctx, Id::new(("row_y", row.id)), target, 15.0, max_jump);
+                    let sy = anim::smooth_near(&ctx, Id::new(("row_y", row.id)), target, 15.0, jump);
                     let rect = Rect::from_min_size(area.min + vec2(0.0, sy), vec2(width, h));
-                    if rect.height() >= 0.5 && clip.intersects(rect) {
+                    let drawer = drawers.get(k).copied().flatten();
+                    let band = drawer.map(|(top, bottom, _)| Rect::from_x_y_ranges(clip.x_range(), (area.top() + top)..=(area.top() + bottom)));
+                    if rect.height() >= 0.5 && clip.intersects(rect) && band.is_none_or(|b| b.intersects(rect)) {
                         let rect = app.arrival(ui, pal, row.id, rect, now);
-                        app.row(ui, pal, row, rect, &cols, now, &cache.visible_ids);
+                        match (drawer, band) {
+                            (Some((_, _, o)), Some(band)) => {
+                                // In a folding group: shown only inside its band, fading with it.
+                                ui.scope(|ui| {
+                                    ui.set_clip_rect(band.intersect(clip));
+                                    ui.multiply_opacity(o);
+                                    app.row(ui, pal, row, rect, &cols, now, &cache.visible_ids);
+                                });
+                            }
+                            _ => app.row(ui, pal, row, rect, &cols, now, &cache.visible_ids),
+                        }
                         app.finish_flourish(ui, pal, row.id, rect, now);
                     }
                 };
@@ -243,9 +307,12 @@ impl App {
                     }
                 }
                 for (y, grp, count) in group_heads {
+                    // Headings glide with the rows (folding a group, removing rows) instead of
+                    // jumping ahead of them.
+                    let y = anim::smooth_near(&ctx, Id::new(("group_y", grp)), y, 15.0, jump);
                     let rect = Rect::from_min_size(area.min + vec2(0.0, y), vec2(width, GROUP_H));
                     if clip.intersects(rect) {
-                        self.group_heading(ui, pal, rect, grp, count);
+                        self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]);
                     }
                 }
             });
@@ -298,7 +365,7 @@ impl App {
     }
 
     /// A date group's heading: click to fold it away or back.
-    fn group_heading(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect, grp: u8, count: usize) {
+    fn group_heading(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect, grp: u8, count: usize, open: f32) {
         let id = Id::new(("group_head", grp));
         let resp = ui.interact(rect, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         let folded = self.settings.collapsed_groups & (1 << grp) != 0;
@@ -307,7 +374,6 @@ impl App {
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
         let ctx = ui.ctx();
         let hover = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
-        let open = anim::ease_in_out(anim::bool_anim(ctx, id.with("o"), !folded, 12.0));
         let p = ui.painter();
         p.rect_filled(rect.shrink2(vec2(6.0, 2.0)), 6.0, fade(pal.row_hover, hover));
         // A chevron that turns from ▸ to ▾.
@@ -1119,14 +1185,16 @@ impl App {
         }
     }
 
-    fn empty_state(&mut self, ui: &mut Ui, pal: &Palette, now: f64) {
+    /// `appear` (0..1): fades and rises in as the list empties.
+    fn empty_state(&mut self, ui: &mut Ui, pal: &Palette, now: f64, appear: f32) {
         if !self.settings.onboarding_done && self.filter == Filter::All && self.search.is_empty() {
             self.onboarding(ui, pal, now);
             return;
         }
+        ui.multiply_opacity(appear);
         let rect = ui.available_rect_before_wrap();
         let ctx = ui.ctx().clone();
-        let c = rect.center() - vec2(0.0, 50.0);
+        let c = rect.center() - vec2(0.0, 50.0 - (1.0 - appear) * 14.0);
         let painter = ui.painter();
         let anim_on = anim::enabled();
         let t = if anim_on { now } else { 0.0 };
@@ -1211,68 +1279,134 @@ fn soft_band(p: &egui::Painter, r: Rect, color: egui::Color32) {
 
 impl App {
     /// Size, date added and site filters, and saving the whole view under a name.
+    /// Slides open below the top bar (and closed again), as one card of matching pills.
     fn filter_bar_ui(&mut self, ui: &mut Ui, pal: &Palette) {
+        let ctx = ui.ctx().clone();
+        let open = self.filter_bar || self.smart.is_active();
+        let t = anim::ease_in_out(anim::bool_anim(&ctx, Id::new("fbar_open"), open, 11.0));
+        if t <= 0.001 {
+            return;
+        }
         let sizes = [tr("flt.any"), tr("flt.s1"), tr("flt.s2"), tr("flt.s3"), tr("flt.s4")];
         let dates = [tr("flt.any"), tr("flt.a1"), tr("flt.a2"), tr("flt.a3"), tr("flt.a4")];
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.add_space(12.0);
-            ui.label(egui::RichText::new(tr("flt.size")).size(12.5).color(pal.text_dim));
-            egui::ComboBox::from_id_salt("flt_size").selected_text(sizes[self.smart.size as usize % 5]).width(120.0).show_ui(ui, |ui| {
-                for (i, l) in sizes.iter().enumerate() {
-                    ui.selectable_value(&mut self.smart.size, i as u8, *l);
-                }
-            });
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(tr("flt.added")).size(12.5).color(pal.text_dim));
-            egui::ComboBox::from_id_salt("flt_added").selected_text(dates[self.smart.added as usize % 5]).width(120.0).show_ui(ui, |ui| {
-                for (i, l) in dates.iter().enumerate() {
-                    ui.selectable_value(&mut self.smart.added, i as u8, *l);
-                }
-            });
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(tr("flt.site")).size(12.5).color(pal.text_dim));
-            let r = ui.add(egui::TextEdit::singleline(&mut self.smart.site).hint_text("github.com").desired_width(130.0));
-            widgets::named(r, tr("flt.site"));
-            if self.smart.is_active() && widgets::button(ui, pal, tr("flt.clear"), Kind::Ghost, true).clicked() {
-                self.smart = Default::default();
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(12.0);
-                if let Filter::View(i) = self.filter {
-                    if widgets::button(ui, pal, tr("flt.delete"), Kind::Ghost, true).clicked() {
-                        let mut s = self.settings.clone();
-                        if (i as usize) < s.views.len() {
-                            s.views.remove(i as usize);
-                            self.engine.update_settings(s.clone());
-                            self.settings = s;
-                        }
-                        self.filter = Filter::All;
+        const GAP: f32 = 8.0;
+        const SITE_W: f32 = 170.0;
+        const NAME_W: f32 = 150.0;
+        const PAD: f32 = 8.0;
+        let in_view = matches!(self.filter, Filter::View(_));
+        // One row when everything fits, otherwise the saved-view controls go on a second row.
+        let left_w = widgets::pill_select_width(ui, tr("flt.size"), &sizes)
+            + widgets::pill_select_width(ui, tr("flt.added"), &dates)
+            + SITE_W
+            + widgets::small_button_width(ui, Some(Icon::Close), tr("flt.clear"))
+            + 3.0 * GAP;
+        let right_w = NAME_W
+            + widgets::small_button_width(ui, Some(Icon::Plus), tr("flt.save"))
+            + if in_view { widgets::small_button_width(ui, Some(Icon::Trash), tr("flt.delete")) + GAP } else { 0.0 }
+            + GAP;
+        let full_w = ui.available_width();
+        let two_rows = left_w + right_w + 24.0 + 2.0 * (PAD + 4.0) > full_w;
+        let rows = if two_rows { 2.0 } else { 1.0 };
+        let card_h = rows * widgets::PILL_H + (rows - 1.0) * GAP + 2.0 * PAD;
+        let (top_m, bottom_m) = (2.0, 8.0);
+        let full_h = top_m + card_h + bottom_m;
+
+        let (outer, _) = ui.allocate_exact_size(vec2(full_w, full_h * t), Sense::hover());
+        // The card slides down a little as it opens, clipped to the space it has so far.
+        let card = Rect::from_min_size(pos2(outer.left(), outer.top() + top_m - (1.0 - t) * 10.0), vec2(full_w, card_h));
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(card.shrink2(vec2(PAD + 4.0, PAD)))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(outer.intersect(ui.clip_rect()));
+        child.multiply_opacity(t);
+        child.painter().rect_filled(card, 10.0, pal.surface);
+        child.painter().rect_stroke(card, 10.0, Stroke::new(1.0f32, fade(pal.border, 0.7)), egui::StrokeKind::Inside);
+
+        child.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            widgets::pill_select(ui, pal, Id::new("flt_size"), tr("flt.size"), &sizes, &mut self.smart.size);
+            widgets::pill_select(ui, pal, Id::new("flt_added"), tr("flt.added"), &dates, &mut self.smart.added);
+            let active = !self.smart.site.trim().is_empty();
+            widgets::pill_field(ui, pal, Id::new("flt_site"), Some(Icon::Link), &mut self.smart.site, tr("flt.site"), SITE_W, active);
+            let any = anim::bool_anim(&ctx, Id::new("flt_clear"), self.smart.is_active(), 14.0);
+            if any > 0.01 {
+                ui.scope(|ui| {
+                    ui.multiply_opacity(any);
+                    if widgets::small_button(ui, pal, Some(Icon::Close), tr("flt.clear"), Kind::Ghost, any > 0.5).clicked() {
                         self.smart = Default::default();
-                        self.search.clear();
                     }
-                }
-                let can = !self.view_name.trim().is_empty();
-                if widgets::button(ui, pal, tr("flt.save"), Kind::Secondary, can).clicked() && can {
-                    let view = crate::model::SavedView {
-                        name: self.view_name.trim().to_string(),
-                        base: self.base_filter().key(),
-                        smart: self.smart.clone(),
-                        search: self.search.clone(),
-                    };
-                    let mut s = self.settings.clone();
-                    s.views.push(view);
-                    let i = s.views.len() - 1;
+                });
+            }
+            if !two_rows {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    self.view_controls(ui, pal, true, NAME_W);
+                });
+            }
+        });
+        if two_rows {
+            child.add_space(GAP);
+            child.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                self.view_controls(ui, pal, false, NAME_W);
+            });
+        }
+    }
+
+    /// Name and save the current view; delete the saved view being shown. `rtl`: laid out from
+    /// the right edge, so the order is reversed.
+    fn view_controls(&mut self, ui: &mut Ui, pal: &Palette, rtl: bool, name_w: f32) {
+        let mut delete = false;
+        let mut save = false;
+        let can = !self.view_name.trim().is_empty();
+        // Enter in the name field saves too.
+        let name_field = |ui: &mut Ui, s: &mut Self| -> bool {
+            let r = widgets::pill_field(ui, pal, Id::new("flt_view_name"), None, &mut s.view_name, tr("flt.view_name"), name_w, false);
+            r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !s.view_name.trim().is_empty()
+        };
+        let in_view = matches!(self.filter, Filter::View(_));
+        if rtl {
+            if in_view && widgets::small_button(ui, pal, Some(Icon::Trash), tr("flt.delete"), Kind::Ghost, true).clicked() {
+                delete = true;
+            }
+            save |= widgets::small_button(ui, pal, Some(Icon::Plus), tr("flt.save"), Kind::Secondary, can).clicked() && can;
+            save |= name_field(ui, self);
+        } else {
+            save |= name_field(ui, self);
+            save |= widgets::small_button(ui, pal, Some(Icon::Plus), tr("flt.save"), Kind::Secondary, can).clicked() && can;
+            if in_view && widgets::small_button(ui, pal, Some(Icon::Trash), tr("flt.delete"), Kind::Ghost, true).clicked() {
+                delete = true;
+            }
+        }
+        if delete {
+            if let Filter::View(i) = self.filter {
+                let mut s = self.settings.clone();
+                if (i as usize) < s.views.len() {
+                    s.views.remove(i as usize);
                     self.engine.update_settings(s.clone());
                     self.settings = s;
-                    self.view_name.clear();
-                    self.filter = Filter::View(i as u16);
                 }
-                let r = ui.add(egui::TextEdit::singleline(&mut self.view_name).hint_text(tr("flt.view_name")).desired_width(140.0));
-                widgets::named(r, tr("flt.view_name"));
-            });
-        });
-        ui.add_space(4.0);
+            }
+            self.filter = Filter::All;
+            self.smart = Default::default();
+            self.search.clear();
+        }
+        if save {
+            let view = crate::model::SavedView {
+                name: self.view_name.trim().to_string(),
+                base: self.base_filter().key(),
+                smart: self.smart.clone(),
+                search: self.search.clone(),
+            };
+            let mut s = self.settings.clone();
+            s.views.push(view);
+            let i = s.views.len() - 1;
+            self.engine.update_settings(s.clone());
+            self.settings = s;
+            self.view_name.clear();
+            self.filter = Filter::View(i as u16);
+        }
     }
 }

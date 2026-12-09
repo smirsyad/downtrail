@@ -157,6 +157,17 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
         if activity > 0.001 || now < until {
             ui.ctx().request_repaint();
         }
+        // While it streams, warp stars fly out of the arrow across the logo's band (its
+        // height, the page's width), behind the name; they thin out as it eases off.
+        let field = Rect::from_min_max(pos2(logo.left(), logo.top()), pos2(ui.max_rect().right(), logo.bottom()));
+        let mut stars: Vec<widgets::Star> = ui.ctx().data(|d| d.get_temp(id.with("stars"))).unwrap_or_default();
+        let mut seed: u64 = ui.ctx().data(|d| d.get_temp(id.with("seed"))).unwrap_or(0x9E37_79B9_7F4A_7C15);
+        let target = if now < until { 36 } else { 0 };
+        widgets::warp_stars(ui.ctx(), ui.painter(), field, logo.center(), &mut stars, &mut seed, target, 0.85 * activity);
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(id.with("stars"), stars);
+            d.insert_temp(id.with("seed"), seed);
+        });
         widgets::paint_logo(ui.painter(), logo, now, activity);
         ui.add_space(8.0);
         ui.vertical(|ui| {
@@ -229,9 +240,13 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
             }
         }
     });
-    if let Some(slot) = changelog {
-        ui.add_space(10.0);
-        release_notes(ui, pal, &slot.lock().clone());
+    // The release notes fold open under the buttons (and shut again).
+    let open = changelog.is_some();
+    if let Some(slot) = widgets::last_some(ui.ctx(), Id::new("about_changelog_v"), changelog.clone()) {
+        widgets::reveal(ui, Id::new("about_changelog"), open, |ui| {
+            ui.add_space(10.0);
+            release_notes(ui, pal, &slot.lock().clone());
+        });
     }
     ui.add_space(14.0);
     field_label(ui, pal, tr("about.license_title"));
@@ -694,35 +709,51 @@ impl AddDialog {
             if resp.changed() {
                 self.last_edit = now;
             }
+            // Notes below fold open and shut (keeping their last text while they fold away).
+            let ctx = ui.ctx().clone();
+            let note = |ui: &mut Ui, key: &str, v: Option<(String, Color32)>| {
+                let show = v.is_some();
+                let id = Id::new(("add_note", key));
+                if let Some((text, col)) = widgets::last_some(&ctx, id.with("v"), v) {
+                    widgets::reveal(ui, id, show, |ui| ui.label(RichText::new(text).size(12.0).color(col)));
+                }
+            };
             // A range in a link: how many it became (and whether it hit the limit).
-            if urls.len() > typed_links(&self.urls) {
-                let (text, col) = if urls.len() >= util::MAX_LINKS {
-                    (trf("add.pattern_cap", &[("n", &urls.len())]), pal.warning)
-                } else {
-                    (trf("add.pattern", &[("n", &urls.len())]), pal.text_dim)
-                };
-                ui.label(RichText::new(text).size(12.0).color(col));
-            }
-            // The site rule in use, with a way out.
-            if let Some(site) = self.rule_applied.clone().filter(|s| s != "-") {
-                let mut undo = false;
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(trf("add.rule", &[("site", &site)])).size(12.0).color(pal.accent));
-                    if link(ui, pal, tr("add.rule_off")).clicked() {
-                        undo = true;
+            note(
+                ui,
+                "range",
+                (urls.len() > typed_links(&self.urls)).then(|| {
+                    if urls.len() >= util::MAX_LINKS {
+                        (trf("add.pattern_cap", &[("n", &urls.len())]), pal.warning)
+                    } else {
+                        (trf("add.pattern", &[("n", &urls.len())]), pal.text_dim)
                     }
+                }),
+            );
+            // The site rule in use, with a way out.
+            let rule_site = self.rule_applied.clone().filter(|s| s != "-");
+            let shown_site = widgets::last_some(&ctx, Id::new("add_rule_site"), rule_site.clone());
+            if let Some(site) = shown_site {
+                let mut undo = false;
+                widgets::reveal(ui, Id::new("add_rule_line"), rule_site.is_some(), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(trf("add.rule", &[("site", &site)])).size(12.0).color(pal.accent));
+                        if link(ui, pal, tr("add.rule_off")).clicked() {
+                            undo = true;
+                        }
+                    });
                 });
-                if undo {
+                if undo && rule_site.is_some() {
                     self.undo_rule();
                     self.rule_applied = Some("-".into());
                 }
             }
             // The name template, previewed on the first link.
-            if !self.template.is_empty() && !urls.is_empty() && !(urls.len() == 1 && self.name_edited) {
-                if let Some(first) = self.template_names(&urls).into_iter().next().flatten() {
-                    ui.label(RichText::new(trf("add.template_preview", &[("name", &first)])).size(12.0).color(pal.text_dim));
-                }
-            }
+            let preview = (!self.template.is_empty() && !urls.is_empty() && !(urls.len() == 1 && self.name_edited))
+                .then(|| self.template_names(&urls).into_iter().next().flatten())
+                .flatten()
+                .map(|first| (trf("add.template_preview", &[("name", &first)]), pal.text_dim));
+            note(ui, "template", preview);
             // When it finishes: nothing, open it, show it, or run the user's command.
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("add.after")).size(12.0).color(pal.text_dim));
@@ -736,18 +767,20 @@ impl AddDialog {
             });
             ui.add_space(6.0);
             self.info_card(ui, pal, &urls, &probe, now);
-            if let Some((id, name)) = self.dups.1.first().cloned() {
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    let text = if self.dups.1.len() == 1 {
-                        trf("add.dup_one", &[("name", &name)])
-                    } else {
-                        trf("add.dup_many", &[("n", &self.dups.1.len())])
-                    };
-                    ui.label(RichText::new(text).size(12.0).color(pal.warning));
-                    if link(ui, pal, tr("add.dup_show")).clicked() {
-                        result = AddResult::Show(id);
-                    }
+            let dup = self.dups.1.first().map(|(id, name)| {
+                let text = if self.dups.1.len() == 1 { trf("add.dup_one", &[("name", name)]) } else { trf("add.dup_many", &[("n", &self.dups.1.len())]) };
+                (*id, text)
+            });
+            let has_dup = dup.is_some();
+            if let Some((id, text)) = widgets::last_some(&ctx, Id::new("add_dup_v"), dup) {
+                widgets::reveal(ui, Id::new("add_dup"), has_dup, |ui| {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(text).size(12.0).color(pal.warning));
+                        if link(ui, pal, tr("add.dup_show")).clicked() && has_dup {
+                            result = AddResult::Show(id);
+                        }
+                    });
                 });
             }
             if self.headers.iter().any(|(k, _)| k == "cookie") {
@@ -766,16 +799,19 @@ impl AddDialog {
                     self.checksum_cleared = true;
                 }
                 let parsed = util::parse_checksum(&self.checksum);
-                if !self.checksum.trim().is_empty() && parsed.is_none() {
-                    ui.label(RichText::new(tr("add.checksum_bad")).size(12.0).color(pal.danger));
+                let status = if !self.checksum.trim().is_empty() && parsed.is_none() {
+                    Some((tr("add.checksum_bad").to_string(), pal.danger))
                 } else if let (Some(p), Some((h, src))) = (&parsed, &self.checksum_auto) {
-                    if p == h {
+                    (p == h).then(|| {
                         let what = checksum_what(crate::checksum::algo_name(h), Some(src));
-                        ui.label(RichText::new(trf("add.checksum_found", &[("what", &what)])).size(12.0).color(pal.success));
-                    }
+                        (trf("add.checksum_found", &[("what", &what)]), pal.success)
+                    })
                 } else if self.checksum.trim().is_empty() && matches!(&lookup, ChecksumLookup::Looking(u) if urls.first() == Some(u)) {
-                    ui.label(RichText::new(tr("add.checksum_looking")).size(12.0).color(pal.text_faint));
-                }
+                    Some((tr("add.checksum_looking").to_string(), pal.text_faint))
+                } else {
+                    None
+                };
+                note(ui, "checksum", status);
             }
             let lbl_add_save_to = field_label(ui, pal, tr("add.save_to"));
             ui.horizontal(|ui| {
@@ -797,18 +833,19 @@ impl AddDialog {
                 Some(folder) => Some(trf("add.sorted", &[("folder", &folder)])),
                 None => None,
             };
-            if let Some(hint) = hint {
-                ui.label(RichText::new(hint).size(12.0).color(pal.text_dim));
-            }
+            note(ui, "sorted", hint.map(|h| (h, pal.text_dim)));
             // A file of that name is already there: keep both (rename the new one) or replace it.
             let name = self.name.trim().to_string();
-            if urls.len() == 1 && !name.is_empty() && std::path::Path::new(self.dir.trim()).join(&name).exists() {
-                ui.add_space(4.0);
-                ui.label(RichText::new(trf("add.exists", &[("name", &name)])).size(12.0).color(pal.warning));
-                let mut idx = usize::from(self.overwrite);
-                if widgets::segmented(ui, pal, Id::new("add_existing"), &[tr("existing.rename"), tr("existing.replace")], &mut idx, 280.0) {
-                    self.overwrite = idx == 1;
-                }
+            let exists = urls.len() == 1 && !name.is_empty() && std::path::Path::new(self.dir.trim()).join(&name).exists();
+            if let Some(name) = widgets::last_some(&ctx, Id::new("add_exists_v"), exists.then_some(name)) {
+                widgets::reveal(ui, Id::new("add_exists"), exists, |ui| {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(trf("add.exists", &[("name", &name)])).size(12.0).color(pal.warning));
+                    let mut idx = usize::from(self.overwrite);
+                    if widgets::segmented(ui, pal, Id::new("add_existing"), &[tr("existing.rename"), tr("existing.replace")], &mut idx, 280.0) && exists {
+                        self.overwrite = idx == 1;
+                    }
+                });
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -957,6 +994,8 @@ pub struct SettingsDialog {
     rule_pw: Vec<String>,
     /// Which rules have a saved password (checked when the tab opens).
     rule_saved: Vec<bool>,
+    /// A rule card folding shut, removed once it has.
+    rule_removing: Option<usize>,
 }
 
 impl SettingsDialog {
@@ -967,14 +1006,15 @@ impl SettingsDialog {
     }
 
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new() }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None }
     }
 
     /// Returns true when the dialog asks to close.
     pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine) -> bool {
         let mut close = false;
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("settings_dialog"), open, 580.0, tr("set.title"), |ui| {
+        // Wide enough for six tabs with icons and whole labels in every language.
+        let out = modal(ctx, pal, Id::new("settings_dialog"), open, 680.0, tr("set.title"), |ui| {
             let tabs = [
                 tr("set.tab_general"),
                 tr("set.tab_network"),
@@ -1039,6 +1079,19 @@ impl SettingsDialog {
     }
 
     /// Settings → Rules: per-site folder, connections, speed limit, queue and login.
+    /// Removes a rule whose card is still folding shut (the dialog is closing).
+    pub fn finish_rule_removal(&mut self) {
+        if let Some(i) = self.rule_removing.take().filter(|i| *i < self.s.site_rules.len()) {
+            let site = self.s.site_rules[i].site.clone();
+            if !site.trim().is_empty() {
+                crate::logins::delete(&site);
+            }
+            self.s.site_rules.remove(i);
+            self.rule_pw.remove(i);
+            self.rule_saved.remove(i);
+        }
+    }
+
     fn rules(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
         help(ui, pal, tr("set.rules_sub"));
         ui.add_space(6.0);
@@ -1048,7 +1101,12 @@ impl SettingsDialog {
         }
         self.rule_pw.resize(self.s.site_rules.len(), String::new());
         let mut remove = None;
+        let mut gone = None;
+        let card_id = |i: usize| Id::new(("rule_card", i));
         for i in 0..self.s.site_rules.len() {
+            // Cards fold open when added and shut when removed (removed once folded away).
+            let leaving = self.rule_removing == Some(i);
+            let shown = widgets::reveal(ui, card_id(i), !leaving, |ui| {
             Frame::default().fill(pal.surface2).corner_radius(10.0).inner_margin(Margin::same(10)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let r = &mut self.s.site_rules[i];
@@ -1111,8 +1169,19 @@ impl SettingsDialog {
                 });
             });
             ui.add_space(8.0);
+            });
+            if leaving && shown.is_none() {
+                gone = Some(i);
+            }
         }
         if let Some(i) = remove {
+            if self.rule_removing.is_some_and(|r| r != i) {
+                // Another card was already folding away: finish that one at once.
+                gone = self.rule_removing;
+            }
+            self.rule_removing = Some(i);
+        }
+        if let Some(i) = gone.or_else(|| self.rule_removing.filter(|_| !anim::enabled())) {
             let site = self.s.site_rules[i].site.clone();
             if !site.trim().is_empty() {
                 crate::logins::delete(&site);
@@ -1120,9 +1189,19 @@ impl SettingsDialog {
             self.s.site_rules.remove(i);
             self.rule_pw.remove(i);
             self.rule_saved.remove(i);
+            self.rule_removing = None;
+            // The cards after it move up a place: they keep being fully open.
+            ui.ctx().data_mut(|d| {
+                for j in i..=self.s.site_rules.len() {
+                    d.insert_temp(card_id(j).with("t"), 1.0f32);
+                }
+            });
         }
         if widgets::icon_text_button(ui, pal, widgets::Icon::Plus, tr("rule.add"), Kind::Secondary, true).clicked() {
             self.s.site_rules.push(crate::model::SiteRule::default());
+            // The new card folds open.
+            let n = self.s.site_rules.len() - 1;
+            ui.ctx().data_mut(|d| d.insert_temp(card_id(n).with("t"), 0.0f32));
         }
         ui.add_space(6.0);
         help(ui, pal, tr("rule.pw_note"));
@@ -1151,21 +1230,18 @@ impl SettingsDialog {
             ui.add_space(12.0);
             toggle_row(ui, pal, tr("set.startup"), tr("set.startup_sub"), &mut self.s.start_with_windows);
             // "Start minimized" only applies to sign-in launches, so it unfolds under its parent.
-            let reveal = anim::bool_anim(ui.ctx(), Id::new("start_min_reveal"), self.s.start_with_windows, 12.0);
-            if reveal > 0.01 {
-                ui.add_space(6.0 * reveal);
-                ui.scope(|ui| {
-                    ui.multiply_opacity(reveal);
-                    ui.horizontal(|ui| {
-                        ui.add_space(18.0);
-                        ui.vertical(|ui| {
-                            ui.add_enabled_ui(self.s.start_with_windows, |ui| {
-                                toggle_row(ui, pal, tr("set.start_min"), tr("set.start_min_sub"), &mut self.s.start_minimized);
-                            });
+            let on = self.s.start_with_windows;
+            widgets::reveal(ui, Id::new("start_min_reveal"), on, |ui| {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(18.0);
+                    ui.vertical(|ui| {
+                        ui.add_enabled_ui(on, |ui| {
+                            toggle_row(ui, pal, tr("set.start_min"), tr("set.start_min_sub"), &mut self.s.start_minimized);
                         });
                     });
                 });
-            }
+            });
         }
         ui.add_space(10.0);
         let lbl_set_folder = field_label(ui, pal, tr("set.folder"));
@@ -1183,11 +1259,10 @@ impl SettingsDialog {
         });
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.sort_type"), tr("set.sort_type_sub"), &mut self.s.sort_by_type);
-        let reveal = anim::bool_anim(ui.ctx(), Id::new("type_folders_reveal"), self.s.sort_by_type, 12.0);
-        if reveal > 0.01 {
-            ui.scope(|ui| {
-                ui.multiply_opacity(reveal);
-                if !self.s.sort_by_type {
+        {
+            let on = self.s.sort_by_type;
+            widgets::reveal(ui, Id::new("type_folders_reveal"), on, |ui| {
+                if !on {
                     ui.disable();
                 }
                 ui.label(RichText::new(tr("set.folder_names")).size(12.0).color(pal.text_dim));
@@ -1315,10 +1390,9 @@ impl SettingsDialog {
 
     fn network(&mut self, ui: &mut Ui, pal: &Palette) {
         toggle_row(ui, pal, tr("set.limit"), tr("set.limit_sub"), &mut self.s.speed_limit_enabled);
-        let reveal = anim::bool_anim(ui.ctx(), Id::new("limit_reveal"), self.s.speed_limit_enabled, 12.0);
-        if reveal > 0.01 {
-            ui.scope(|ui| {
-                ui.multiply_opacity(reveal);
+        {
+            let on = self.s.speed_limit_enabled;
+            widgets::reveal(ui, Id::new("limit_reveal"), on, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(4.0);
                     ui.label(RichText::new(tr("set.max_speed")).color(pal.text_dim));
@@ -1341,11 +1415,10 @@ impl SettingsDialog {
         }
         ui.add_space(10.0);
         toggle_row(ui, pal, tr("set.timed"), tr("set.timed_sub"), &mut self.s.timed_limit.enabled);
-        let reveal = anim::bool_anim(ui.ctx(), Id::new("timed_reveal"), self.s.timed_limit.enabled, 12.0);
-        if reveal > 0.01 {
-            ui.scope(|ui| {
-                ui.multiply_opacity(reveal);
-                if !self.s.timed_limit.enabled {
+        {
+            let on = self.s.timed_limit.enabled;
+            widgets::reveal(ui, Id::new("timed_reveal"), on, |ui| {
+                if !on {
                     ui.disable();
                 }
                 let t = &mut self.s.timed_limit;
@@ -1642,6 +1715,8 @@ impl QueueDialog {
                 ui.add_space(14.0);
                 // Editor
                 ui.vertical(|ui| {
+                    // Another queue picked: its settings fade in rather than swap.
+                    ui.multiply_opacity(widgets::switch_fade(ui.ctx(), Id::new("qd_edit_fade"), self.selected, 0.18));
                     let Some(edit) = self.edit.as_mut() else { return };
                     let live = queues.iter().find(|q| q.id == edit.id);
                     let active = live.is_some_and(|q| q.active);
@@ -2226,8 +2301,9 @@ impl UsageDialog {
                 if on {
                     hovered = Some(i);
                 }
-                if on {
-                    p.rect_filled(Rect::from_min_max(pos2(x + 1.0, chart.top()), pos2(x + slot - 1.0, chart.bottom())), 4.0, fade(pal.row_hover, 1.6));
+                let hv = anim::bool_anim(ui.ctx(), Id::new(("usage_bar_h", i)), on, 20.0);
+                if hv > 0.01 {
+                    p.rect_filled(Rect::from_min_max(pos2(x + 1.0, chart.top()), pos2(x + slot - 1.0, chart.bottom())), 4.0, fade(pal.row_hover, 1.6 * hv));
                 }
                 if *v == 0 {
                     // An empty day is a small dot on the baseline, so gaps read as "nothing".
@@ -2242,7 +2318,7 @@ impl UsageDialog {
                 let cx = x + slot / 2.0;
                 let bar = Rect::from_min_max(pos2(cx - bw / 2.0, chart.bottom() - h), pos2(cx + bw / 2.0, chart.bottom()));
                 let last = i + 1 == bars.len();
-                let col = if on || last { pal.accent } else { lerp_color(pal.accent, pal.surface, 0.35) };
+                let col = if last { pal.accent } else { lerp_color(lerp_color(pal.accent, pal.surface, 0.35), pal.accent, hv) };
                 let r = (bw / 2.0).min(4.0) as u8;
                 p.rect_filled(bar, egui::CornerRadius { nw: r, ne: r, sw: 0, se: 0 }, col);
             }
@@ -2251,7 +2327,8 @@ impl UsageDialog {
             }
             // Average: dashed line across the chart.
             if total > 0 {
-                let y = chart.bottom() - avg as f32 / max * chart.height();
+                // Glides to its new height when the range changes, as the bars regrow.
+                let y = chart.bottom() - anim::smooth(ui.ctx(), Id::new("usage_avg_f"), avg as f32 / max, 10.0) * chart.height();
                 let dash = 6.0;
                 let mut x = chart.left();
                 while x < chart.right() {
@@ -2270,14 +2347,20 @@ impl UsageDialog {
                     paint_text(&p, pos2(x, rect.bottom() - 8.0), Align2::CENTER_CENTER, text, 11.0, pal.text_faint, slot.max(60.0));
                 }
             }
-            // Hover card.
-            if let Some(i) = hovered {
+            // Hover card: fades in, glides from bar to bar, and fades out where it was.
+            let card_a = anim::bool_anim(ui.ctx(), Id::new("usage_card_a"), hovered.is_some(), 18.0);
+            let shown = widgets::last_some(ui.ctx(), Id::new("usage_card_i"), hovered).filter(|i| *i < bars.len());
+            if let Some(i) = shown.filter(|_| card_a > 0.01) {
                 let (long, _, v) = &bars[i];
                 let x = chart.left() + (i as f32 + 0.5) * slot;
                 let title = p.layout_no_wrap(long.clone(), egui::FontId::proportional(12.0), pal.text_dim);
                 let value = p.layout_no_wrap(util::format_size(*v), egui::FontId::proportional(14.0), pal.text);
                 let w = title.size().x.max(value.size().x) + 20.0;
-                let card = Rect::from_min_size(pos2((x - w / 2.0).clamp(chart.left(), chart.right() - w), chart.top()), vec2(w, 44.0));
+                let target = (x - w / 2.0).clamp(chart.left(), chart.right() - w);
+                let left = anim::smooth_near(ui.ctx(), Id::new("usage_card_x"), target, 22.0, if card_a < 0.05 { 0.0 } else { f32::INFINITY });
+                let card = Rect::from_min_size(pos2(left, chart.top() + (1.0 - card_a) * 4.0), vec2(w, 44.0));
+                let mut p = p.clone();
+                p.multiply_opacity(card_a);
                 p.rect_filled(card.translate(vec2(0.0, 2.0)), 8.0, fade(pal.shadow, 0.5));
                 p.rect_filled(card, 8.0, pal.surface);
                 p.rect_stroke(card, 8.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
@@ -2286,9 +2369,13 @@ impl UsageDialog {
             }
 
             // Where it came from, what it was, and when.
-            if let Some((_, b)) = &self.breakdown {
+            if let Some((r, b)) = &self.breakdown {
                 ui.add_space(14.0);
-                breakdown_section(ui, pal, b);
+                // Another range: the lists fade in with the regrowing bars.
+                ui.scope(|ui| {
+                    ui.multiply_opacity(widgets::switch_fade(ui.ctx(), Id::new("usage_breakdown_fade"), *r as u64, 0.25));
+                    breakdown_section(ui, pal, b);
+                });
             }
 
             ui.add_space(10.0);
@@ -2451,42 +2538,91 @@ impl ShortcutsDialog {
     }
 
     pub fn show(&mut self, ctx: &Context, pal: &Palette) {
-        const ROWS: [(&str, &str); 19] = [
-            ("Ctrl+N", "keys.add"),
-            ("Ctrl+V", "keys.paste"),
-            ("Ctrl+F", "keys.search"),
-            ("Ctrl+A", "keys.select_all"),
-            ("↑  ↓  Home  End  PgUp  PgDn", "keys.move"),
-            ("Shift + ↑ ↓", "keys.extend"),
-            ("Enter", "keys.enter"),
-            ("Space", "keys.space"),
-            ("Ctrl+C", "keys.copy"),
-            ("Del", "keys.remove"),
-            ("Shift+Del", "keys.delete"),
-            ("Ctrl+Enter", "keys.start"),
-            ("Ctrl+,", "keys.settings"),
-            ("Ctrl+D", "keys.details"),
-            ("Ctrl+Q", "keys.queues"),
-            ("Ctrl+K", "keys.palette"),
-            ("Ctrl +   Ctrl −   Ctrl 0", "keys.zoom"),
-            ("Esc", "keys.esc"),
-            ("F1   ?", "keys.help"),
+        // Each row: its key combinations (alternatives), each a list of keys pressed together.
+        // Left column: adding, finding and moving through downloads; right: acting on them,
+        // panels and dialogs.
+        type Combo = &'static [&'static str];
+        const ROWS: [(&[Combo], &str); 19] = [
+            (&[&["Ctrl", "N"]], "keys.add"),
+            (&[&["Ctrl", "V"]], "keys.paste"),
+            (&[&["Ctrl", "Enter"]], "keys.start"),
+            (&[&["Ctrl", "F"]], "keys.search"),
+            (&[&["Ctrl", "A"]], "keys.select_all"),
+            (&[&["↑"], &["↓"], &["Home"], &["End"], &["PgUp"], &["PgDn"]], "keys.move"),
+            (&[&["Shift", "↑"], &["Shift", "↓"]], "keys.extend"),
+            (&[&["Enter"]], "keys.enter"),
+            (&[&["Space"]], "keys.space"),
+            (&[&["Ctrl", "C"]], "keys.copy"),
+            (&[&["Del"]], "keys.remove"),
+            (&[&["Shift", "Del"]], "keys.delete"),
+            (&[&["Ctrl", "D"]], "keys.details"),
+            (&[&["Ctrl", "Q"]], "keys.queues"),
+            (&[&["Ctrl", ","]], "keys.settings"),
+            (&[&["Ctrl", "K"]], "keys.palette"),
+            (&[&["Ctrl", "+"], &["Ctrl", "−"], &["Ctrl", "0"]], "keys.zoom"),
+            (&[&["Esc"]], "keys.esc"),
+            (&[&["F1"], &["?"]], "keys.help"),
         ];
         let mut close = false;
-        let out = modal(ctx, pal, Id::new("keys_dialog"), self.open, 560.0, tr("keys.title"), |ui| {
-            egui::Grid::new("keys_grid").num_columns(2).spacing([20.0, 8.0]).show(ui, |ui| {
-                for (keys, what) in ROWS {
-                    egui::Frame::new()
-                        .fill(pal.surface2)
-                        .stroke(Stroke::new(1.0f32, pal.border))
-                        .corner_radius(6.0)
-                        .inner_margin(Margin::symmetric(8, 3))
-                        .show(ui, |ui| ui.label(RichText::new(keys).size(12.0).color(pal.text)));
-                    ui.label(RichText::new(tr(what)).size(14.0).color(pal.text_dim));
-                    ui.end_row();
+        let out = modal(ctx, pal, Id::new("keys_dialog"), self.open, 820.0, tr("keys.title"), |ui| {
+            const COL_GAP: f32 = 28.0;
+            const KEYS_W: f32 = 184.0;
+            const LINE: f32 = 32.0;
+            let w = ui.available_width();
+            let col_w = (w - COL_GAP) / 2.0;
+            let label_w = col_w - KEYS_W - 12.0;
+            let top = ui.cursor().min;
+            let painter = ui.painter().clone();
+            let faint = FontId::proportional(12.0);
+            let half = ROWS.len().div_ceil(2);
+            let mut bottom = top.y;
+            for (c, rows) in [&ROWS[..half], &ROWS[half..]].into_iter().enumerate() {
+                let x0 = top.x + c as f32 * (col_w + COL_GAP);
+                let mut y = top.y;
+                for (i, (combos, what)) in rows.iter().enumerate() {
+                    // Keycaps flow left to right, onto another line when they don't fit.
+                    let (mut x, mut line) = (0.0f32, 0.0f32);
+                    for (ci, combo) in combos.iter().enumerate() {
+                        let plus = 12.0;
+                        let combo_w: f32 = combo.iter().map(|k| widgets::keycap_width(ui, k)).sum::<f32>() + plus * (combo.len() as f32 - 1.0);
+                        let sep = if ci > 0 { 16.0 } else { 0.0 };
+                        if x > 0.0 && x + sep + combo_w > KEYS_W {
+                            x = 0.0;
+                            line += 1.0;
+                        } else if ci > 0 {
+                            painter.text(pos2(x0 + x + sep / 2.0, y + line * LINE + 12.0), Align2::CENTER_CENTER, "/", faint.clone(), pal.text_faint);
+                            x += sep;
+                        }
+                        for (ki, key) in combo.iter().enumerate() {
+                            if ki > 0 {
+                                painter.text(pos2(x0 + x + plus / 2.0, y + line * LINE + 12.0), Align2::CENTER_CENTER, "+", faint.clone(), pal.text_faint);
+                                x += plus;
+                            }
+                            let r = widgets::paint_keycap(ui, &painter, pos2(x0 + x, y + line * LINE), key, pal);
+                            x += r.width();
+                        }
+                    }
+                    let keys_h = line * LINE + widgets::KEYCAP_H;
+                    let label = painter.layout(tr(what).to_string(), FontId::proportional(13.5), pal.text_dim, label_w);
+                    let label_h = label.size().y;
+                    // The label sits on the first line of keys.
+                    let lx = x0 + KEYS_W + 12.0;
+                    painter.galley(pos2(lx, y + 12.0 - label.rows.first().map_or(label_h, |r| r.rect.height()) / 2.0), label, pal.text_dim);
+                    let row_h = keys_h.max(label_h);
+                    let spoken = combos.iter().map(|c| c.join("+")).collect::<Vec<_>>().join(" / ");
+                    widgets::a11y_label(ui, Rect::from_min_size(pos2(x0, y), vec2(col_w, row_h)), Id::new(("keys_row", c, i)), format!("{spoken}: {}", tr(what)));
+                    y += row_h + 8.0;
+                    if i + 1 < rows.len() {
+                        painter.hline(x0..=(x0 + col_w), y - 1.0, Stroke::new(1.0f32, fade(pal.border, 0.5)));
+                        y += 8.0;
+                    }
                 }
-            });
-            ui.add_space(12.0);
+                bottom = bottom.max(y);
+            }
+            // A thin line between the two columns.
+            painter.vline(top.x + col_w + COL_GAP / 2.0, top.y..=(bottom - 8.0), Stroke::new(1.0f32, fade(pal.border, 0.5)));
+            ui.allocate_space(vec2(w, bottom - top.y));
+            ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
                     close = true;

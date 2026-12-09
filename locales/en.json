@@ -8,6 +8,7 @@
   "tb.delete_tip": "Remove from list (Del)",
   "tb.start_queue_tip": "Start queue “{name}”",
   "tb.stop_queue_tip": "Stop queue “{name}”",
+  "tb.queue_start_n": "Start queue · {n}",
   "tb.queues_tip": "Queues and scheduler (Ctrl+Q)",
   "tb.details_tip": "Show or hide the details panel (Ctrl+D)",
   "tb.settings_tip": "Settings (Ctrl+,)",

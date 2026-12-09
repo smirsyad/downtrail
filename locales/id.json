@@ -8,6 +8,7 @@
   "tb.delete_tip": "Hapus dari daftar (Del)",
   "tb.start_queue_tip": "Mulai antrean “{name}”",
   "tb.stop_queue_tip": "Hentikan antrean “{name}”",
+  "tb.queue_start_n": "Mulai antrean · {n}",
   "tb.queues_tip": "Antrean dan penjadwal (Ctrl+Q)",
   "tb.details_tip": "Tampilkan atau sembunyikan panel detail (Ctrl+D)",
   "tb.settings_tip": "Pengaturan (Ctrl+,)",

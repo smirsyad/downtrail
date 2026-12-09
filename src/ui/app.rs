@@ -193,6 +193,8 @@ pub struct App {
     pub(crate) brand_target: Option<(u64, bool)>,
     /// The command palette (Ctrl+K), while open: (query, highlighted row, opened at).
     pub(crate) palette: Option<(String, usize, f64)>,
+    /// When the palette began fading out (it stays drawn, without taking input, until gone).
+    pub(crate) palette_closing: Option<f64>,
     /// Rows being dragged inside the window (to drop on a queue): the ids, and the row grabbed.
     pub(crate) row_drag: Option<(Vec<u64>, u64)>,
     /// The sidebar queue under a dragged row, if any (set by the sidebar each frame).
@@ -400,6 +402,7 @@ impl App {
             brand_last: None,
             brand_target: None,
             palette: None,
+            palette_closing: None,
             row_drag: None,
             drop_queue: None,
             nav_content_h: f32::INFINITY,
@@ -846,16 +849,17 @@ impl App {
             || self.close_dialog.as_ref().is_some_and(|d| d.open)
             || self.usage_dialog.as_ref().is_some_and(|d| d.open)
             || self.shortcuts_dialog.as_ref().is_some_and(|d| d.open)
-            || self.palette.is_some()
+            || (self.palette.is_some() && self.palette_closing.is_none())
     }
 
     fn shortcuts(&mut self, ctx: &Context, cache: &RowCache) {
         // Ctrl+K: the command palette (and closes it again).
         if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::K)) {
-            if self.palette.is_some() {
-                self.palette = None;
+            if self.palette.is_some() && self.palette_closing.is_none() {
+                self.palette_closing = Some(ctx.input(|i| i.time));
             } else if !self.any_dialog_open() {
                 self.palette = Some((String::new(), 0, ctx.input(|i| i.time)));
+                self.palette_closing = None;
             }
             return;
         }
@@ -1310,6 +1314,9 @@ impl App {
             if d.show(ctx, pal, &self.engine) {
                 d.open = false;
             }
+            if !d.open {
+                d.finish_rule_removal();
+            }
             // Values that change outside the dialog; its copy must not overwrite them.
             d.s.window = self.settings.window;
             d.s.onboarding_done = self.settings.onboarding_done;
@@ -1503,7 +1510,13 @@ impl eframe::App for App {
             self.settings = s;
         }
         self.queues = self.engine.queues();
-        anim::set_speed(if self.settings.reduce_motion { 0.0 } else { self.settings.anim_speed });
+        let speed = if self.settings.reduce_motion { 0.0 } else { self.settings.anim_speed };
+        anim::set_speed(speed);
+        // egui's own fades (menus, dropdowns, tooltips, collapsing) follow the same setting.
+        let egui_time = if speed <= 0.01 { 0.0 } else { 0.18 / speed };
+        if (ctx.style().animation_time - egui_time).abs() > 1e-4 {
+            ctx.all_styles_mut(|s| s.animation_time = egui_time);
+        }
         self.sync_language(ctx);
         self.sync_window_chrome(ctx);
         self.handle_close(ctx);
@@ -1552,7 +1565,7 @@ impl eframe::App for App {
             crate::perf::time("ui.track_seen", || self.track_seen(&cache, now));
         }
         let base = self.base_filter();
-        crate::perf::time("ui.view", || cache.update_view(base, &self.search, &self.smart, self.sort, self.settings.collapsed_groups, now));
+        crate::perf::time("ui.view", || cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), now));
         self.shortcuts(ctx, &cache);
         self.command_palette(ctx, &pal, &cache);
 
@@ -1929,6 +1942,8 @@ enum PaletteCmd {
     Filters,
     ResumeAll,
     PauseAll,
+    StartQueue(u64),
+    StopQueue(u64),
 }
 
 /// How well `q` matches `text`: higher is better, None if it doesn't. A substring beats
@@ -1982,6 +1997,13 @@ impl App {
         }
         for qu in &self.queues {
             items.push((trf("pal.go", &[("place", &qu.display_name())]), "", PaletteCmd::Go(Filter::Queue(qu.id))));
+            // Start or stop it, when that does something.
+            let ready = cache.counts.queue_ready.get(&qu.id).copied().unwrap_or(0);
+            if qu.active {
+                items.push((trf("tb.stop_queue_tip", &[("name", &qu.display_name())]), "", PaletteCmd::StopQueue(qu.id)));
+            } else if ready > 0 {
+                items.push((trf("tb.start_queue_tip", &[("name", &qu.display_name())]), "", PaletteCmd::StartQueue(qu.id)));
+            }
         }
         for (t, _) in &cache.counts.tags {
             items.push((trf("pal.go", &[("place", &format!("#{t}"))]), "", PaletteCmd::Go(Filter::Tag(crate::model::tag_id(t)))));
@@ -2009,7 +2031,13 @@ impl App {
             }
         }
         sel = sel.min(rows.len().saturating_sub(1));
-        let (up, down, enter, esc) = ctx.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        // Closing: it fades out where it is and no longer takes keys or clicks.
+        let closing = self.palette_closing;
+        let (up, down, enter, esc) = if closing.is_some() {
+            (false, false, false, false)
+        } else {
+            ctx.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)))
+        };
         if down && !rows.is_empty() {
             sel = (sel + 1) % rows.len();
         }
@@ -2018,14 +2046,22 @@ impl App {
         }
         let mut run: Option<PaletteCmd> = None;
         let mut close = esc;
-        let t = anim::ease_out_cubic(anim::progress(now, opened, 0.18));
+        let t = match closing {
+            Some(at) => anim::ease_out_cubic(anim::progress(now, opened, 0.18)).min(1.0 - anim::ease_in_out(anim::progress(now, at, 0.14))),
+            None => anim::ease_out_cubic(anim::progress(now, opened, 0.18)),
+        };
         if t < 1.0 {
             anim::request_frame(ctx);
+        }
+        if closing.is_some() && t <= 0.001 {
+            self.palette = None;
+            self.palette_closing = None;
+            return;
         }
         let screen = ctx.screen_rect();
         // A dim backdrop; clicking it closes the palette.
         egui::Area::new(Id::new("palette_backdrop")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let r = ui.allocate_rect(screen, egui::Sense::click());
+            let r = ui.allocate_rect(screen, if closing.is_some() { egui::Sense::hover() } else { egui::Sense::click() });
             ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha((90.0 * t) as u8));
             if r.clicked() {
                 close = true;
@@ -2035,6 +2071,9 @@ impl App {
         let pos = pos2(screen.center().x - w / 2.0, screen.top() + 70.0 - 8.0 * (1.0 - t));
         egui::Area::new(Id::new("palette")).order(egui::Order::Tooltip).fixed_pos(pos).show(ctx, |ui| {
             ui.set_opacity(t);
+            if closing.is_some() {
+                ui.disable();
+            }
             Frame::default()
                 .fill(pal.surface)
                 .stroke(Stroke::new(1.0f32, pal.border))
@@ -2051,7 +2090,9 @@ impl App {
                             .frame(false)
                             .margin(Margin::symmetric(6, 6)),
                     );
-                    edit.request_focus();
+                    if closing.is_none() {
+                        edit.request_focus();
+                    }
                     if edit.changed() {
                         sel = 0;
                     }
@@ -2061,16 +2102,21 @@ impl App {
                     if rows.is_empty() {
                         ui.label(egui::RichText::new(tr("pal.none")).size(13.0).color(pal.text_faint));
                     }
+                    // The highlight slides to the chosen row (painted beneath the rows).
+                    let hl = ui.painter().add(egui::Shape::Noop);
+                    let top0 = ui.cursor().top();
                     for (i, (label, keys, cmd)) in rows.iter().enumerate() {
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
                         if resp.hovered() && ui.input(|inp| inp.pointer.delta().length_sq() > 0.0) {
                             sel = i;
                         }
-                        let on = i == sel;
-                        if on {
-                            ui.painter().rect_filled(r, 7.0, pal.accent_soft);
+                        let on = anim::bool_anim(ctx, Id::new(("pal_row_on", i)), i == sel, 22.0);
+                        if i == sel {
+                            let y = anim::smooth(ctx, Id::new("pal_hl_y"), r.top() - top0, 22.0);
+                            let hr = Rect::from_min_size(pos2(r.left(), top0 + y), r.size());
+                            ui.painter().set(hl, egui::Shape::rect_filled(hr, 7.0, pal.accent_soft));
                         }
-                        super::widgets::paint_text(ui.painter(), pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, label, 13.5, if on { pal.text } else { pal.text_dim }, r.width() - 110.0);
+                        super::widgets::paint_text(ui.painter(), pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, label, 13.5, anim::lerp_color(pal.text_dim, pal.text, on), r.width() - 110.0);
                         if !keys.is_empty() {
                             super::widgets::paint_text(ui.painter(), pos2(r.right() - 10.0, r.center().y), egui::Align2::RIGHT_CENTER, keys, 12.0, pal.text_faint, 100.0);
                         }
@@ -2109,13 +2155,18 @@ impl App {
                     let ids: Vec<u64> = cache.rows.iter().filter(|r| r.rec.status != Status::Completed && !r.running).map(|r| r.id).collect();
                     self.actions.push(Action::Start(ids));
                 }
+                PaletteCmd::StartQueue(q) => self.actions.push(Action::StartQueue(q)),
+                PaletteCmd::StopQueue(q) => self.actions.push(Action::StopQueue(q)),
                 PaletteCmd::PauseAll => {
                     let ids: Vec<u64> = cache.running_rows().map(|r| r.id).collect();
                     self.actions.push(Action::Pause(ids));
                 }
             }
         }
-        self.palette = if close { None } else { Some((query, sel, opened)) };
+        self.palette = Some((query, sel, opened));
+        if close && closing.is_none() {
+            self.palette_closing = Some(now);
+        }
     }
 }
 

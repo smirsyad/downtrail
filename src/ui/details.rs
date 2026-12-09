@@ -69,7 +69,8 @@ impl App {
                 }
                 let inner = full.shrink2(vec2(22.0, 18.0));
                 ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-                    ui.multiply_opacity(t);
+                    // Another download selected: its details fade in rather than swap.
+                    ui.multiply_opacity(t * widgets::switch_fade(ui.ctx(), Id::new("det_row_fade"), row.id, 0.18));
                     // The speed history is read for this one download only, not copied for every row.
                     let item = cache.item(row.id);
                     let (history, since) = item
@@ -211,6 +212,14 @@ impl App {
         let parts_left = row.rec.segments.iter().filter(|s| !s.is_done()).count();
         let max = row.rec.connections;
         let seg_top = area.top() + 172.0 + extra;
+        // Another tab: what it shows fades in (the underline slides meanwhile).
+        let ft = widgets::switch_fade(&ctx, Id::new("det_tab_fade"), self.details_tab as u64, 0.2);
+        let painter = {
+            let mut p = painter.clone();
+            p.multiply_opacity(ft);
+            p
+        };
+        ui.multiply_opacity(ft);
         match self.details_tab {
             1 => {
                 parts_table(ui, pal, row, Rect::from_min_max(pos2(sx, top), pos2(area.right() - 12.0, seg_top - 10.0)));

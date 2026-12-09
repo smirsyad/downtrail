@@ -244,14 +244,34 @@ pub fn icon_text_button(ui: &mut Ui, pal: &Palette, icon: Icon, text: &str, kind
 }
 
 fn button_with(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool) -> Response {
-    let font = FontId::proportional(14.0);
-    let width = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), pal.text)
-        .size()
-        .x;
-    const ICON_W: f32 = 22.0;
-    let size = vec2(width + 30.0 + if icon.is_some() { ICON_W } else { 0.0 }, 34.0);
+    button_sized(ui, pal, icon, text, kind, enabled, 34.0, 14.0)
+}
+
+/// Height of the compact controls in the filter bar (pills, fields, small buttons).
+pub const PILL_H: f32 = 30.0;
+
+/// A button as tall as the filter bar's pills.
+pub fn small_button(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool) -> Response {
+    button_sized(ui, pal, icon, text, kind, enabled, PILL_H, 13.0)
+}
+
+/// The width `small_button` takes for `text`.
+pub fn small_button_width(ui: &Ui, icon: Option<Icon>, text: &str) -> f32 {
+    text_width(ui, text, &FontId::proportional(13.0)) + 26.0 + if icon.is_some() { 20.0 } else { 0.0 }
+}
+
+fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE).size().x)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool, height: f32, font_size: f32) -> Response {
+    let font = FontId::proportional(font_size);
+    let width = text_width(ui, text, &font);
+    let small = height < 34.0;
+    let icon_w: f32 = if small { 20.0 } else { 22.0 };
+    let pad = if small { 26.0 } else { 30.0 };
+    let size = vec2(width + pad + if icon.is_some() { icon_w } else { 0.0 }, height);
     let (rect, resp) =
         ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     // Screen readers (Narrator, NVDA) get the button's name.
@@ -300,10 +320,10 @@ fn button_with(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind:
         );
     }
     let col = fade(txt, alpha);
-    let text_c = r.center() + vec2(if icon.is_some() { ICON_W / 2.0 } else { 0.0 }, text_center_dy(ui.ctx(), 14.0));
+    let text_c = r.center() + vec2(if icon.is_some() { icon_w / 2.0 } else { 0.0 }, text_center_dy(ui.ctx(), font_size));
     if let Some(icon) = icon {
-        let ic = pos2(text_c.x - width / 2.0 - ICON_W / 2.0 - 1.0, r.center().y);
-        paint_icon_anim(painter, ic, 14.0 * press_pop(ui.ctx(), &resp), icon, col, hover, 0.0);
+        let ic = pos2(text_c.x - width / 2.0 - icon_w / 2.0 - 1.0, r.center().y);
+        paint_icon_anim(painter, ic, font_size * press_pop(ui.ctx(), &resp), icon, col, hover, 0.0);
     }
     painter.text(text_c, Align2::CENTER_CENTER, text, font, col);
     if enabled {
@@ -385,16 +405,43 @@ fn segmented_with(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], icons: O
     let h = 34.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     let n = options.len().max(1);
-    let seg_w = width / n as f32;
+    let font = FontId::proportional(14.0);
+    let text_w: Vec<f32> = options.iter().map(|o| text_width(ui, o, &font)).collect();
+    // With icons (the Settings tabs): each segment as wide as its label, the room left over
+    // shared evenly, so a long label ("Appearance", "Darstellung") isn't squeezed by short ones.
+    // When even that doesn't fit, the icons go and the labels stay whole.
+    const PAD: f32 = 20.0;
+    const ICON: f32 = 21.0;
+    let with_icons = icons.is_some_and(|_| text_w.iter().map(|w| w + ICON + PAD).sum::<f32>() <= width);
+    let natural: Vec<f32> = text_w.iter().map(|w| w + PAD + if with_icons { ICON } else { 0.0 }).collect();
+    let widths: Vec<f32> = if icons.is_some() {
+        let spare = ((width - natural.iter().sum::<f32>()) / n as f32).max(0.0);
+        let total: f32 = natural.iter().map(|w| w + spare).sum();
+        // Still too wide: scale every segment down to fit.
+        let k = (width / total).min(1.0);
+        natural.iter().map(|w| (w + spare) * k).collect()
+    } else {
+        vec![width / n as f32; n]
+    };
+    let lefts: Vec<f32> = widths.iter().scan(rect.left(), |x, w| {
+        let l = *x;
+        *x += w;
+        Some(l)
+    }).collect();
     let pos = anim::smooth(ui.ctx(), id.with("pos"), *selected as f32, 14.0);
+    // The indicator slides between segments of different widths.
+    let (a, b) = (pos.floor().clamp(0.0, (n - 1) as f32) as usize, pos.ceil().clamp(0.0, (n - 1) as f32) as usize);
+    let f = pos - pos.floor();
+    let ind_l = mix(lefts[a], lefts[b], f);
+    let ind_w = mix(widths[a], widths[b], f);
     let painter = ui.painter();
     painter.rect_filled(rect, 9.0, pal.input);
     painter.rect_stroke(rect, 9.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
-    let ind = Rect::from_min_size(pos2(rect.left() + pos * seg_w, rect.top()), vec2(seg_w, h)).shrink(3.0);
+    let ind = Rect::from_min_size(pos2(ind_l, rect.top()), vec2(ind_w, h)).shrink(3.0);
     painter.rect_filled(ind, 7.0, pal.accent);
     let mut changed = false;
     for (i, opt) in options.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(rect.left() + i as f32 * seg_w, rect.top()), vec2(seg_w, h));
+        let r = Rect::from_min_size(pos2(lefts[i], rect.top()), vec2(widths[i], h));
         let resp = ui.interact(r, id.with(i), Sense::click());
         let is_sel = *selected == i;
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, is_sel, *opt));
@@ -406,22 +453,20 @@ fn segmented_with(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], icons: O
             changed = true;
         }
         let closeness = (1.0 - (pos - i as f32).abs()).clamp(0.0, 1.0);
-        let idle = if resp.hovered() { pal.text } else { pal.text_dim };
-        let col = lerp_color(idle, pal.on_accent, closeness);
-        match icons.and_then(|ics| ics.get(i)) {
+        let hover = anim::bool_anim(ui.ctx(), id.with(("ih", i)), resp.hovered(), 16.0);
+        let col = lerp_color(lerp_color(pal.text_dim, pal.text, hover), pal.on_accent, closeness);
+        let p = ui.painter().with_clip_rect(r.shrink(2.0).intersect(ui.clip_rect()));
+        let dy = text_center_dy(ui.ctx(), 14.0);
+        match icons.and_then(|ics| ics.get(i)).filter(|_| with_icons) {
             Some(&icon) => {
                 // Icon and label centred together; the label on the cap-height centre line.
-                let font = FontId::proportional(14.0);
-                let tw = ui.painter().layout_no_wrap(opt.to_string(), font.clone(), col).size().x;
-                let total = 14.0 + 7.0 + tw;
+                let total = 14.0 + 7.0 + text_w[i];
                 let x0 = r.center().x - total / 2.0;
-                let hover = anim::bool_anim(ui.ctx(), id.with(("ih", i)), resp.hovered(), 16.0);
-                paint_icon_anim(ui.painter(), pos2(x0 + 7.0, r.center().y), 14.0, icon, col, hover, 0.0);
-                let dy = text_center_dy(ui.ctx(), 14.0);
-                ui.painter().text(pos2(x0 + 21.0, r.center().y + dy), Align2::LEFT_CENTER, opt, font, col);
+                paint_icon_anim(&p, pos2(x0 + 7.0, r.center().y), 14.0, icon, col, hover, 0.0);
+                p.text(pos2(x0 + 21.0, r.center().y + dy), Align2::LEFT_CENTER, opt, font.clone(), col);
             }
             None => {
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, opt, FontId::proportional(14.0), col);
+                p.text(r.center() + vec2(0.0, dy), Align2::CENTER_CENTER, opt, font.clone(), col);
             }
         }
     }
@@ -458,6 +503,291 @@ pub fn chip(ui: &mut Ui, pal: &Palette, id: Id, text: &str, selected: bool) -> R
         lerp_color(pal.text_dim, pal.on_accent, s),
     );
     resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Content that folds open while `show` and shut after: its height and opacity animate
+/// together, so what's below slides instead of jumping. For vertical layouts. The height is
+/// measured each frame it's drawn (last frame's measure clips the fold).
+pub fn reveal<R>(ui: &mut Ui, id: Id, show: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let t = anim::ease_in_out(anim::bool_anim(ui.ctx(), id.with("t"), show, 12.0));
+    let h_id = id.with("h");
+    if t <= 0.001 {
+        return None;
+    }
+    let top = ui.cursor().min;
+    let w = ui.available_width();
+    let last_h = ui.ctx().data(|d| d.get_temp::<f32>(h_id)).unwrap_or(0.0);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(id)
+            .max_rect(Rect::from_min_size(top, vec2(w, 100_000.0)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    if t < 1.0 {
+        let clip = ui.clip_rect();
+        child.set_clip_rect(Rect::from_min_max(pos2(clip.left(), clip.top()), pos2(clip.right(), (top.y + last_h * t).min(clip.bottom()))));
+        child.multiply_opacity(t);
+    }
+    let r = add(&mut child);
+    let h = child.min_rect().height();
+    ui.ctx().data_mut(|d| d.insert_temp(h_id, h));
+    let shown = if t < 1.0 { h * t } else { h };
+    ui.allocate_rect(Rect::from_min_size(top, vec2(w, shown)), Sense::hover());
+    if t < 1.0 {
+        // The gap after it grows in with it, so nothing below jumps by the item spacing.
+        ui.add_space(-ui.spacing().item_spacing.y * (1.0 - t));
+    }
+    Some(r)
+}
+
+/// One star of a warp field: direction (radians), distance out (0..1 of the field), size.
+pub type Star = (f32, f32, f32);
+
+/// A warp starfield in `field`: stars fly out of `vp` (mostly rightward, the fields are wide
+/// and short), faster and stretching into streaks further out and as `warp` (0..1) rises.
+/// Keeps `target` stars going; with 0 the last ones fly off and the field empties. Used behind
+/// the top bar's logo while downloading, and by the About logo's easter egg.
+#[allow(clippy::too_many_arguments)]
+pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut Vec<Star>, seed: &mut u64, target: usize, warp: f32) {
+    if target == 0 && stars.is_empty() {
+        return;
+    }
+    let moving = anim::enabled();
+    let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.05);
+    let mut rnd = || {
+        // xorshift64*
+        *seed ^= *seed >> 12;
+        *seed ^= *seed << 25;
+        *seed ^= *seed >> 27;
+        (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let mut new_star = |near: bool| {
+        let a = (rnd() - 0.5) * 1.3;
+        let d = if near { 0.02 + rnd() * 0.08 } else { 0.05 + rnd() * 0.7 };
+        (a, d, 0.6 + rnd() * 0.8)
+    };
+    if stars.len() < target {
+        // The first ones spread along the way, so the field doesn't start empty.
+        let fill = stars.is_empty();
+        while stars.len() < target {
+            let s = new_star(!fill);
+            stars.push(s);
+        }
+    }
+    let reach = (field.right() - vp.x).max(40.0);
+    let clip = p.with_clip_rect(field.intersect(p.clip_rect()));
+    let mut keep = Vec::with_capacity(stars.len());
+    for &(a, d0, size) in stars.iter() {
+        let mut d = d0;
+        if moving {
+            // Faster further out, like perspective; at least a slow drift.
+            d += (0.12 + 1.6 * warp) * dt * (0.25 + d) * size;
+        }
+        let dir = vec2(a.cos(), a.sin());
+        let head = vp + dir * (d * reach);
+        if d > 1.0 || !field.expand(4.0).contains(head) {
+            // Off the edge: back near the source while it's still wanted, otherwise gone.
+            if keep.len() < target {
+                keep.push(new_star(true));
+            }
+            continue;
+        }
+        let len = if moving { (2.0 + 26.0 * warp) * d * size } else { 0.0 };
+        let tail = head - dir * len;
+        let x = ((head.x - field.left()) / field.width()).clamp(0.0, 1.0);
+        let col = brand_palette(0.15 + 0.75 * x);
+        // Faint near the source, fuller further out; never loud behind the text.
+        let alpha = (d * 2.5).min(1.0) * 0.42;
+        if len < 1.0 {
+            clip.circle_filled(head, 0.9 * size, fade(col, alpha));
+        } else {
+            clip.line_segment([tail, head], Stroke::new(1.1 * size, fade(col, alpha)));
+        }
+        keep.push((a, d, size));
+    }
+    *stars = keep;
+    if moving && !stars.is_empty() {
+        anim::request_live_frame(ctx);
+    }
+}
+
+/// 0→1 over `secs` each time `key` changes (1 the first time it's seen): fades content in when
+/// what it shows is swapped (another tab, another download, another filter).
+pub fn switch_fade(ctx: &Context, id: Id, key: u64, secs: f32) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let since = ctx.data_mut(|d| {
+        let slot = d.get_temp_mut_or_insert_with(id, || (key, f64::NEG_INFINITY));
+        if slot.0 != key {
+            *slot = (key, now);
+        }
+        slot.1
+    });
+    if !anim::enabled() {
+        return 1.0;
+    }
+    let t = anim::progress(now, since, secs);
+    if t < 1.0 {
+        anim::request_frame(ctx);
+    }
+    anim::ease_out_cubic(t)
+}
+
+/// Width of one keycap drawn by `paint_keycap`.
+pub fn keycap_width(ui: &Ui, key: &str) -> f32 {
+    let w = text_width(ui, key, &FontId::proportional(12.0)) + 14.0;
+    // The space bar is drawn wider, like on a keyboard.
+    if key == "Space" { w.max(64.0) } else { w.max(24.0) }
+}
+
+/// Height of a keycap, including its lip.
+pub const KEYCAP_H: f32 = 26.0;
+
+/// A keyboard key: a rounded cap with a darker lip under it and its label in the middle.
+/// `left_top` is the cap's top-left corner; returns the cap's rect (without the lip).
+pub fn paint_keycap(ui: &Ui, p: &Painter, left_top: Pos2, key: &str, pal: &Palette) -> Rect {
+    let rect = Rect::from_min_size(left_top, vec2(keycap_width(ui, key), KEYCAP_H - 2.0));
+    p.rect_filled(rect.translate(vec2(0.0, 2.0)), 5.0, lerp_color(pal.border, pal.bg, 0.25));
+    p.rect_filled(rect, 5.0, pal.surface2);
+    p.rect_stroke(rect, 5.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
+    p.text(rect.center() + vec2(0.0, text_center_dy(ui.ctx(), 12.0)), Align2::CENTER_CENTER, key, FontId::proportional(12.0), pal.text);
+    rect
+}
+
+/// `v`, or while it's `None` the last value it had: what a folding-shut `reveal` keeps showing.
+pub fn last_some<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, v: Option<T>) -> Option<T> {
+    match v {
+        Some(v) => {
+            ctx.data_mut(|d| d.insert_temp(id, v.clone()));
+            Some(v)
+        }
+        None => ctx.data(|d| d.get_temp::<T>(id)),
+    }
+}
+
+const PILL_R: f32 = 8.0;
+
+/// The width `pill_select` takes: sized for its longest option, so it doesn't jump as the
+/// choice changes.
+pub fn pill_select_width(ui: &Ui, label: &str, options: &[&str]) -> f32 {
+    let value_w = options.iter().map(|o| text_width(ui, o, &FontId::proportional(13.0))).fold(0.0, f32::max);
+    12.0 + text_width(ui, label, &FontId::proportional(12.5)) + 7.0 + value_w + 30.0
+}
+
+/// A compact dropdown: "Label  Value ⌄" in one pill, tinted while set to anything but its first
+/// option ("Any"). The chevron turns over while the list is open. True when the choice changed.
+pub fn pill_select(ui: &mut Ui, pal: &Palette, id: Id, label: &str, options: &[&str], selected: &mut u8) -> bool {
+    let w = pill_select_width(ui, label, options);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, PILL_H), Sense::click());
+    let cur = options.get(*selected as usize).or(options.first()).copied().unwrap_or("");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, format!("{label}: {cur}")));
+    let popup = id.with("popup");
+    if resp.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup));
+    }
+    let open = ui.memory(|m| m.is_popup_open(popup));
+    let ctx = ui.ctx();
+    let h = anim::bool_anim(ctx, id.with("h"), resp.hovered() || open, 16.0);
+    let set = anim::bool_anim(ctx, id.with("s"), *selected != 0, 12.0);
+    let o = anim::ease_in_out(anim::bool_anim(ctx, id.with("o"), open, 16.0));
+    let p = ui.painter();
+    p.rect_filled(rect, PILL_R, lerp_color(lerp_color(pal.input, pal.row_hover, h), pal.accent_soft, set));
+    let edge = lerp_color(lerp_color(pal.border, pal.accent, h * 0.45), pal.accent, (set * 0.7).max(o));
+    p.rect_stroke(rect, PILL_R, Stroke::new(1.0f32, edge), StrokeKind::Inside);
+    if resp.has_focus() {
+        focus_ring(p, rect, PILL_R, pal);
+    }
+    let lf = FontId::proportional(12.5);
+    let label_w = text_width(ui, label, &lf);
+    let x = rect.left() + 12.0;
+    p.text(pos2(x, rect.center().y + text_center_dy(ctx, 12.5)), Align2::LEFT_CENTER, label, lf, pal.text_dim);
+    p.text(
+        pos2(x + label_w + 7.0, rect.center().y + text_center_dy(ctx, 13.0)),
+        Align2::LEFT_CENTER,
+        cur,
+        FontId::proportional(13.0),
+        lerp_color(pal.text, pal.accent, set),
+    );
+    // Chevron: points down, turns to point up while open.
+    let c = pos2(rect.right() - 14.0, rect.center().y);
+    let s = 1.0 - 2.0 * o;
+    let col = lerp_color(pal.text_faint, pal.text, h.max(set * 0.6));
+    p.add(egui::Shape::line(
+        vec![pos2(c.x - 3.5, c.y - 1.8 * s), pos2(c.x, c.y + 1.8 * s), pos2(c.x + 3.5, c.y - 1.8 * s)],
+        Stroke::new(1.4f32, col),
+    ));
+    let mut changed = false;
+    #[allow(deprecated)]
+    egui::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        ui.set_min_width(w - 12.0);
+        for (i, o) in options.iter().enumerate() {
+            if ui.selectable_label(*selected as usize == i, *o).clicked() && *selected as usize != i {
+                *selected = i as u8;
+                changed = true;
+            }
+        }
+    });
+    resp.on_hover_cursor(CursorIcon::PointingHand);
+    changed
+}
+
+/// A one-line text field in the same pill as `pill_select`: an optional icon, a faint hint, and
+/// a small × that empties it. `active` tints it like a set filter.
+#[allow(clippy::too_many_arguments)]
+pub fn pill_field(ui: &mut Ui, pal: &Palette, id: Id, icon: Option<Icon>, text: &mut String, hint: &str, width: f32, active: bool) -> Response {
+    let (rect, bg) = ui.allocate_exact_size(vec2(width, PILL_H), Sense::click());
+    let ctx = ui.ctx().clone();
+    if bg.clicked() {
+        ctx.memory_mut(|m| m.request_focus(id));
+    }
+    let focused = ctx.memory(|m| m.has_focus(id));
+    let f = anim::bool_anim(&ctx, id.with("f"), focused, 14.0);
+    let h = anim::bool_anim(&ctx, id.with("h"), ui.rect_contains_pointer(rect), 16.0);
+    let set = anim::bool_anim(&ctx, id.with("s"), active, 12.0);
+    let p = ui.painter();
+    p.rect_filled(rect, PILL_R, lerp_color(lerp_color(pal.input, pal.row_hover, h * (1.0 - f)), pal.accent_soft, set * (1.0 - f)));
+    let edge = lerp_color(lerp_color(pal.border, pal.accent, h * 0.45), pal.accent, f.max(set * 0.7));
+    p.rect_stroke(rect, PILL_R, Stroke::new(1.0 + f * 0.5, edge), StrokeKind::Inside);
+    let mut left = rect.left() + 12.0;
+    if let Some(icon) = icon {
+        paint_icon_anim(p, pos2(rect.left() + 15.0, rect.center().y), 12.0, icon, lerp_color(pal.text_faint, pal.accent, f.max(set)), f, 0.0);
+        left = rect.left() + 28.0;
+    }
+    let x = anim::bool_anim(&ctx, id.with("x"), !text.is_empty(), 16.0);
+    let font = FontId::proportional(13.0);
+    let row_h = ui.fonts(|fo| fo.row_height(&font));
+    let right = rect.right() - 10.0 - 18.0 * x;
+    let edit_rect = Rect::from_min_max(pos2(left, rect.center().y - row_h / 2.0), pos2(right.max(left + 10.0), rect.center().y + row_h / 2.0));
+    let resp = named(
+        ui.put(
+            edit_rect,
+            egui::TextEdit::singleline(text)
+                .id(id)
+                .frame(false)
+                .font(font)
+                .margin(egui::Margin::ZERO)
+                .hint_text(egui::RichText::new(hint).color(pal.text_faint))
+                .desired_width(edit_rect.width()),
+        ),
+        hint,
+    );
+    // `put` leaves the layout cursor after the text area; the next widget goes after the pill.
+    ui.advance_cursor_after_rect(rect);
+    if x > 0.01 {
+        let c = pos2(rect.right() - 15.0, rect.center().y);
+        let r = Rect::from_center_size(c, vec2(20.0, 20.0));
+        let xr = ui.interact(r, id.with("clear"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let xh = anim::bool_anim(&ctx, id.with("xh"), xr.hovered(), 18.0);
+        let p = ui.painter();
+        p.circle_filled(c, 8.0, fade(pal.row_hover, xh));
+        let col = fade(lerp_color(pal.text_faint, pal.text, xh), x);
+        let d = 3.0 * x;
+        p.line_segment([c - vec2(d, d), c + vec2(d, d)], Stroke::new(1.3f32, col));
+        p.line_segment([c + vec2(-d, d), c + vec2(d, -d)], Stroke::new(1.3f32, col));
+        if xr.clicked() {
+            text.clear();
+        }
+    }
+    resp
 }
 
 // ---------------------------------------------------------------------------

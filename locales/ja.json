@@ -8,6 +8,7 @@
   "tb.delete_tip": "一覧から削除 (Del)",
   "tb.start_queue_tip": "キュー「{name}」を開始",
   "tb.stop_queue_tip": "キュー「{name}」を停止",
+  "tb.queue_start_n": "キューを開始 · {n}",
   "tb.queues_tip": "キューとスケジューラー (Ctrl+Q)",
   "tb.details_tip": "詳細パネルの表示を切り替え (Ctrl+D)",
   "tb.settings_tip": "設定 (Ctrl+,)",

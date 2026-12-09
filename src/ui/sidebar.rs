@@ -8,6 +8,9 @@ use crate::model::Category;
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, ScrollArea, Sense, Shape, Ui};
 
 const ITEM_H: f32 = 32.0;
+/// The usage card's height (with its margins): full, and as a one-line strip.
+const USAGE_FULL_H: f32 = 64.0;
+const USAGE_SMALL_H: f32 = 44.0;
 
 struct NavItem<'a> {
     filter: Filter,
@@ -23,6 +26,9 @@ struct NavItem<'a> {
     ring: Option<f32>,
     /// A second, smaller line under the label (a queue's state).
     sub: Option<String>,
+    /// A queue's start/stop button, shown on hover: (queue id, running). None when starting
+    /// it would do nothing.
+    queue_toggle: Option<(u64, bool)>,
 }
 
 /// The sidebar's drawn icon for a category.
@@ -52,10 +58,12 @@ impl App {
         self.drop_queue = None;
         let c = &cache.counts;
         let (all, active, done, unfinished) = (c.all, c.active, c.done, c.unfinished);
-        // Room at the bottom for the usage card: wide sidebar only, and only when the items
-        // above it still fit (it would otherwise push queues out of sight).
-        let fits = self.nav_content_h + 64.0 <= ui.available_height();
-        let card_h = if self.nav_narrow < 0.5 && fits { 64.0 } else { 0.0 };
+        // The usage card is always at the bottom. Full size (two lines and the week's bars) when
+        // the items above still fit beside it; otherwise a one-line strip, so it takes less room
+        // from the list (which scrolls). It grows and shrinks between the two.
+        let fits = self.nav_content_h + USAGE_FULL_H <= ui.available_height();
+        let card_full = anim::ease_in_out(anim::bool_anim(&ctx, Id::new("usage_card_full"), self.nav_narrow < 0.5 && fits, 10.0));
+        let card_h = egui::lerp(USAGE_SMALL_H..=USAGE_FULL_H, card_full);
         // How far the running downloads are together (those with a known size).
         let ring = cache.any_running.then(|| {
             let (got, total) = cache
@@ -93,7 +101,7 @@ impl App {
                     (Filter::Unfinished, Icon::NavWaiting, tr("nav.unfinished"), unfinished, false),
                 ];
                 for (filter, icon, label, count, live) in library {
-                    let r = self.nav_item(ui, pal, NavItem { filter, icon, label, count, live, visible: true, tip: None, ring: (filter == Filter::Active).then_some(ring).flatten(), sub: None }, now);
+                    let r = self.nav_item(ui, pal, NavItem { filter, icon, label, count, live, visible: true, tip: None, ring: (filter == Filter::Active).then_some(ring).flatten(), sub: None, queue_toggle: None }, now);
                     track(r, filter, self);
                 }
 
@@ -111,36 +119,39 @@ impl App {
                         tip: None,
                         ring: None,
                         sub: None,
+                        queue_toggle: None,
                     };
                     let r = self.nav_item(ui, pal, item, now);
                     track(r, filter, self);
                 }
 
-                // Tags, once any download has one (or a tag view is open).
+                // Tags, once any download has one (or a tag view is open). The section folds in
+                // and out instead of appearing in one frame.
                 let tags = cache.counts.tags.clone();
-                if !tags.is_empty() || matches!(self.filter, Filter::Tag(_)) {
+                let show_tags = !tags.is_empty() || matches!(self.filter, Filter::Tag(_));
+                widgets::reveal(ui, Id::new("nav_tags_sec"), show_tags, |ui| {
                     section(ui, pal, tr("nav.tags"), None, None, narrow);
                     for (name, count) in &tags {
                         let filter = Filter::Tag(crate::model::tag_id(name));
-                        let item = NavItem { filter, icon: Icon::Tag, label: name, count: *count, live: false, visible: true, tip: None, ring: None, sub: None };
+                        let item = NavItem { filter, icon: Icon::Tag, label: name, count: *count, live: false, visible: true, tip: None, ring: None, sub: None, queue_toggle: None };
                         let r = self.nav_item(ui, pal, item, now);
                         track(r, filter, self);
                     }
-                }
+                });
 
                 // Saved views.
                 let views = self.settings.views.clone();
-                if !views.is_empty() {
+                widgets::reveal(ui, Id::new("nav_views_sec"), !views.is_empty(), |ui| {
                     section(ui, pal, tr("nav.views"), None, None, narrow);
                     for (i, v) in views.iter().enumerate() {
                         let filter = Filter::View(i as u16);
                         // While a view is open, its count is how many downloads it shows.
                         let count = if self.filter == filter { cache.visible.len() } else { 0 };
-                        let item = NavItem { filter, icon: Icon::Filter, label: &v.name, count, live: false, visible: true, tip: None, ring: None, sub: None };
+                        let item = NavItem { filter, icon: Icon::Filter, label: &v.name, count, live: false, visible: true, tip: None, ring: None, sub: None, queue_toggle: None };
                         let r = self.nav_item(ui, pal, item, now);
                         track(r, filter, self);
                     }
-                }
+                });
 
                 let (gear, plus) = section(ui, pal, tr("nav.queues"), Some(tr("nav.manage_queues")), Some(tr("nav.add_queue")), narrow);
                 if gear {
@@ -169,7 +180,9 @@ impl App {
                     } else {
                         None
                     };
-                    let item = NavItem { filter, icon: Icon::NavQueue, label: q.display_name(), count, live: q.active, visible: true, tip, ring: None, sub };
+                    let ready = cache.counts.queue_ready.get(&q.id).copied().unwrap_or(0);
+                    let queue_toggle = (q.active || ready > 0).then_some((q.id, q.active));
+                    let item = NavItem { filter, icon: Icon::NavQueue, label: q.display_name(), count, live: q.active, visible: true, tip, ring: None, sub, queue_toggle };
                     let r = self.nav_item(ui, pal, item, now);
                     track(r, filter, self);
                 }
@@ -194,19 +207,21 @@ impl App {
                 }
             });
         self.nav_content_h = out.content_size.y;
-        if card_h > 0.0 {
-            self.usage_card(ui, pal, card_h);
-        }
+        self.usage_card(ui, pal, card_h, card_full);
     }
 
     /// At the bottom: today's and this month's downloaded amount over a week of small bars.
     /// Opens the usage page.
-    fn usage_card(&mut self, ui: &mut Ui, pal: &Palette, h: f32) {
+    /// `full` (0..1): 1 shows both lines, 0 only today's (a short strip). In the narrow sidebar
+    /// only the bars are left, and the tooltip carries the amounts.
+    fn usage_card(&mut self, ui: &mut Ui, pal: &Palette, h: f32, full: f32) {
         let avail = ui.available_rect_before_wrap();
         let rect = Rect::from_min_max(pos2(avail.left() + 4.0, avail.bottom() - h + 6.0), pos2(avail.right() - 4.0, avail.bottom() - 6.0));
-        if rect.height() < 30.0 {
+        if rect.width() < 30.0 {
             return;
         }
+        let n = self.nav_narrow;
+        let words = 1.0 - n;
         let id = Id::new("usage_card");
         let resp = ui.interact(rect, id, Sense::click());
         let (today, month) = self.engine.usage();
@@ -219,23 +234,50 @@ impl App {
         if resp.has_focus() {
             widgets::focus_ring(p, rect, 10.0, pal);
         }
-        let x = rect.left() + 12.0;
-        paint_text(p, pos2(x, rect.top() + 16.0), Align2::LEFT_CENTER, &trf("brand.today", &[("size", &util::format_size(today))]), 12.5, pal.text, rect.width() - 90.0);
-        paint_text(p, pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, &trf("brand.month", &[("size", &util::format_size(month))]), 11.0, pal.text_faint, rect.width() - 90.0);
-        // The last 7 days, today on the right.
+        // The words fade out as the sidebar narrows; the month line also as the card shrinks.
+        if words > 0.01 {
+            let x = rect.left() + 12.0;
+            let max_w = rect.width() - 90.0;
+            let today_y = egui::lerp(rect.center().y..=rect.top() + 16.0, full);
+            let today_txt = trf("brand.today", &[("size", &util::format_size(today))]);
+            paint_text(p, pos2(x, today_y), Align2::LEFT_CENTER, &today_txt, 12.5, fade(pal.text, words), max_w);
+            if full > 0.01 {
+                let month_txt = trf("brand.month", &[("size", &util::format_size(month))]);
+                let mut faded = p.clone();
+                faded.set_clip_rect(rect.intersect(p.clip_rect()));
+                paint_text(&faded, pos2(x, rect.top() + 34.0), Align2::LEFT_CENTER, &month_txt, 11.0, fade(pal.text_faint, words * full), max_w);
+            }
+        }
+        // The last 7 days, today on the right; centred and a little thinner in the narrow sidebar.
         let days = self.engine.usage_days(7);
         let max = days.iter().map(|d| d.1).max().unwrap_or(0).max(1) as f32;
-        let (bw, gap) = (6.0, 3.0);
-        let bars_w = days.len() as f32 * (bw + gap) - gap;
-        let base = rect.bottom() - 11.0;
-        let top = rect.top() + 11.0;
+        let (bw, gap) = (egui::lerp(6.0..=4.0, n), egui::lerp(3.0..=2.0, n));
+        let natural = days.len() as f32 * (bw + gap) - gap;
+        // In the narrow sidebar the card is barely wider than the bars: shrink them to fit.
+        let k = ((rect.width() - 10.0) / natural).clamp(0.3, 1.0);
+        let (bw, gap) = (bw * k, gap * k);
+        let bars_w = natural * k;
+        let left = egui::lerp(rect.right() - 12.0 - bars_w..=rect.center().x - bars_w / 2.0, n);
+        let base = rect.bottom() - egui::lerp(9.0..=11.0, full);
+        let top = rect.top() + egui::lerp(9.0..=11.0, full);
         for (k, (_, v)) in days.iter().enumerate() {
-            let bx = rect.right() - 12.0 - bars_w + k as f32 * (bw + gap);
+            let bx = left + k as f32 * (bw + gap);
             let bh = ((*v as f32 / max) * (base - top)).max(2.0);
             let col = if k + 1 == days.len() { pal.accent } else { fade(pal.accent, 0.4) };
-            p.rect_filled(Rect::from_min_max(pos2(bx, base - bh), pos2(bx + bw, base)), 2.0, col);
+            p.rect_filled(Rect::from_min_max(pos2(bx, base - bh), pos2(bx + bw, base)), (bw / 3.0).min(2.0), col);
         }
-        if resp.on_hover_text(tr("usage.hint")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        // Without the words on the card, the tooltip says them.
+        let tip = if n > 0.5 {
+            format!(
+                "{}\n{}\n{}",
+                trf("brand.today", &[("size", &util::format_size(today))]),
+                trf("brand.month", &[("size", &util::format_size(month))]),
+                tr("usage.hint")
+            )
+        } else {
+            tr("usage.hint").to_string()
+        };
+        if resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.usage_dialog = Some(super::dialogs::UsageDialog::new());
         }
     }
@@ -325,12 +367,16 @@ impl App {
         )
         .expand(3.0 * bump);
 
+        // A queue that can start or stop: a round button takes the count's place on hover.
+        let toggle_a = anim::bool_anim(&ctx, id.with("qbtn"), item.queue_toggle.is_some() && (resp.hovered() || ctx.rect_contains_pointer(ui.layer_id(), rect)) && wide > 0.5, 16.0);
+        // Where the right-hand things start: the count pill, or the button while it shows.
+        let right_edge = pill.left().min(egui::lerp(pill.left()..=rect.right() - 34.0, toggle_a));
         // The label gets all the room up to the count pill (and the live dot, if shown).
         let label_x = rect.left() + 38.0 + nudge;
-        let label_end = pill.left() - if item.live { 20.0 } else { 8.0 };
+        let label_end = right_edge - if item.live { 20.0 } else { 8.0 };
         let label_col = fade(lerp_color(pal.text_dim, pal.text, s.max(hover)), alpha * wide);
         // A zero count says nothing; it fades away (kept on the selected item).
-        let pill_a = anim::bool_anim(&ctx, id.with("pill"), item.count > 0 || selected, 10.0);
+        let pill_a = anim::bool_anim(&ctx, id.with("pill"), item.count > 0 || selected, 10.0) * (1.0 - toggle_a);
         if wide > 0.01 && label_end > label_x {
             let (ly, sub_y) = match &item.sub {
                 Some(_) => (rect.center().y - 7.0, rect.center().y + 9.0),
@@ -342,12 +388,31 @@ impl App {
             }
             if pill_a > 0.01 {
                 painter.rect_filled(pill, 5.0, fade(lerp_color(lerp_color(pal.surface2, pal.surface, s), pal.accent_soft, bump), alpha * wide * pill_a));
-                painter.galley(pill.center() - galley.size() / 2.0, galley, fade(pal.text_faint, alpha * wide * pill_a));
+                painter.galley_with_override_text_color(pill.center() - galley.size() / 2.0, galley, fade(pal.text_faint, alpha * wide * pill_a));
+            }
+        }
+
+        if toggle_a > 0.01 {
+            if let Some((qid, running)) = item.queue_toggle {
+                let c = pos2(rect.right() - 20.0, rect.center().y);
+                let br = Rect::from_center_size(c, vec2(26.0, 26.0));
+                let tip = trf(if running { "tb.stop_queue_tip" } else { "tb.start_queue_tip" }, &[("name", &item.label)]);
+                let b = ui.interact(br, id.with("qbtn_hit"), Sense::click()).on_hover_text(&tip).on_hover_cursor(egui::CursorIcon::PointingHand);
+                b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &tip));
+                let bh = anim::bool_anim(&ctx, id.with("qbtn_h"), b.hovered(), 20.0);
+                let a = toggle_a * alpha;
+                painter.circle_filled(c, 12.0 * (0.85 + 0.15 * toggle_a), fade(lerp_color(pal.surface2, pal.accent, bh), a));
+                painter.circle_stroke(c, 12.0, egui::Stroke::new(1.0f32, fade(lerp_color(pal.border, pal.accent, bh), a)));
+                let icon = if running { Icon::QueueStop } else { Icon::QueuePlay };
+                widgets::paint_icon_anim(&painter, c, 13.0, icon, fade(lerp_color(pal.text, pal.on_accent, bh), a), bh, 0.0);
+                if b.clicked() {
+                    self.actions.push(if running { Action::StopQueue(qid) } else { Action::StartQueue(qid) });
+                }
             }
         }
 
         if item.live {
-            let d = pos2(pill.left() - 10.0, rect.center().y).lerp(pos2(rect.center().x + 10.0, rect.top() + 8.0), n);
+            let d = pos2(right_edge - 10.0, rect.center().y).lerp(pos2(rect.center().x + 10.0, rect.top() + 8.0), n);
             if anim::enabled() {
                 // No repaint request here: the app already redraws every frame while downloading,
                 // and an idle app should not spin just to animate a dot.

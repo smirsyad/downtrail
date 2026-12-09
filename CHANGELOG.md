@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1 (2026-12-09)
+
+Smoother all round: things fold, slide and fade instead of jumping, and a few controls show up only when they can do something.
+
+- Smoother filter bar: it slides open and closed instead of popping in, and its controls are one set of matching pills. Size and Added are compact dropdowns that light up in your accent colour when set, the site box has its own clear button, Enter in the view name saves the view, and on a narrow window the saved-view controls move to a second row instead of overlapping the filters.
+- Smoother motion throughout: options that appear with a switch (Start minimized, folder names, speed limits) fold open and shut instead of making everything below jump, and so do the New download dialog's notes (a site rule in use, a duplicate, a file already there, the checksum status). Rule cards fold in when added and out when removed, the Tags and Views sections fold into the sidebar, and the usage card slides into place.
+- Switching what you see fades instead of swapping in one frame: the list when you pick another view, the details panel when you select another download or tab, and the empty-list message when nothing is left to show.
+- Date groups fold like a drawer: the rows slide up under the heading ("Yesterday", "This week") and the groups below follow them, instead of the rows vanishing and the headings jumping ahead.
+- The command palette (Ctrl+K) fades out when it closes and its highlight slides from row to row; the usage chart's hover card glides from bar to bar and fades in and out, its average line moves to its new height when you change the range, and the lists below fade in with it. Menus, dropdowns and tooltips now follow Settings → Appearance → animation speed and Reduce motion too.
+- A keyboard button in the top bar opens the keyboard shortcuts (F1 and `?` still work too). The list itself is wider and in two columns, so it's about half as tall, and every shortcut is drawn as the keys to press instead of text like "Ctrl+K".
+- Settings is wider, and its tabs are sized to their labels, so "Appearance" and "Integration" (and longer translations) are no longer squeezed; if a language still doesn't fit, the tabs drop their icons rather than cut words.
+- The queue button in the top bar only shows up when it can do something (the queue is running or has downloads waiting) and says what it will do: "Start queue · 3" or "Stop queue". Hovering a queue in the sidebar shows a start/stop button in place of its count, and the command palette (Ctrl+K) can start or stop any queue.
+- The usage card at the bottom of the sidebar is always there now, not only in a tall window: when the sidebar is full it shrinks to one line (today's amount and the week's bars), and in a narrow window it's a small chart button whose tooltip gives today's and this month's amounts.
+
 ## 0.3.0 (2026-12-08)
 
 **ByteRush is now Downtrail.** Two other download managers already used the name ByteRush, so it has a name of its own. Updating keeps everything: your download list, settings, queues and Start with Windows move over by themselves, a taskbar pin keeps working, and the browser extension you have keeps connecting.

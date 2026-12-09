@@ -1,6 +1,6 @@
 [package]
 name = "downtrail"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 description = "Downtrail - a fast multi-connection download manager with a fully animated UI"
 license = "MIT"

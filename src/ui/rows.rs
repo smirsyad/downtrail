@@ -171,6 +171,8 @@ pub(crate) struct Counts {
     /// Tag name (first spelling) and how many downloads have it, by name.
     pub tags: Vec<(String, usize)>,
     pub queues: HashMap<u64, usize>,
+    /// Per queue: the downloads that starting it would run (not running, not finished or failed).
+    pub queue_ready: HashMap<u64, usize>,
 }
 
 #[derive(Default)]
@@ -351,6 +353,9 @@ impl RowCache {
                 *c.categories.entry(r.category).or_default() += 1;
                 if let Some(q) = r.rec.queue_id {
                     *c.queues.entry(q).or_default() += 1;
+                    if !r.running && r.rec.status == Status::Stopped {
+                        *c.queue_ready.entry(q).or_default() += 1;
+                    }
                 }
                 for t in &r.rec.tags {
                     let id = crate::model::tag_id(t);
