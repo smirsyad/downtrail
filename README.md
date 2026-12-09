@@ -15,7 +15,7 @@ The companion browser extension (Chrome, Edge and other Chromium browsers, and F
 
 ## Screenshots
 
-<p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail main window in the dark Graphite theme: three downloads running at about 7.8 MB/s each under a 23.4 MB/s limit, with warp streaks behind the logo and the line under it naming the download that finishes next. The list shows a failed download in plain words (the file isn't on the server any more), a paused one, one waiting for the Night downloads queue (Starts 02:00) and finished ones. The sidebar has the library, categories, tags (personal, work), a saved view (Big files) and queues; the details panel shows the selected video's live speed graph with its peak and its 8 connections." width="100%"></p>
+<p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail main window in the dark Graphite theme: three downloads running at about 7.8 MB/s each under a 23.4 MB/s limit, with warp streaks behind the logo and the line under it naming the download that finishes next. The list shows a failed download in plain words (the file isn't on the server any more), a paused one, one waiting for the Night downloads queue (Starts 02:00) and finished ones. The sidebar has the library, categories, tags (personal, work), a saved view (Big files), and the usage card at the bottom (today's amount and the week's bars); the top bar has a button for the keyboard shortcuts; the details panel shows the selected video's live speed graph with its peak and its 8 connections." width="100%"></p>
 
 <table>
   <tr>
@@ -27,15 +27,15 @@ The companion browser extension (Chrome, Edge and other Chromium browsers, and F
     <td align="center">Right-click for every action, including tags and a speed limit per download</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 4.80 GB, this month 10.7 GB, a daily average and the 30-day total, a bar per day, and below it the top sites with their average speed, file types, and busiest hours (most between 19:00 and 20:00)."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with tabs for General, Network, Appearance, Integration, Rules and About, each with an icon. The General tab shows switches for notifications, desktop notifications, copied links, resuming when the connection is back, retrying failed downloads and unpacking archives; a round arrow shows there's more below. A Finished notification with Open and Show in folder buttons is in the corner."></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 4.80 GB, this month 10.9 GB, a daily average and the 30-day total, a bar per day, and below it the top sites with their average speed, file types, and busiest hours (most between 08:00 and 09:00)."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with tabs for General, Network, Appearance, Integration, Rules and About, each with an icon. The General tab shows switches for notifications, desktop notifications, copied links, resuming when the connection is back, retrying failed downloads and unpacking archives; a round arrow shows there's more below. A notification in the corner says 2 downloads finished, with a Show button."></td>
   </tr>
   <tr>
     <td align="center">How much you downloaded, from where, of what, and when</td>
     <td align="center">Resumes after the network drops and retries failed downloads; site rules have their own tab</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: two downloads running at about 11 MB/s, one finished; the details panel shows the selected ISO at 46% with its speed graph and connection map, and the status bar notes a new best speed."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: two downloads running at about 12 MB/s, one finished; the details panel shows the selected ISO at 90% with its speed graph and connection map."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 themes, light and dark; here Daylight</td>

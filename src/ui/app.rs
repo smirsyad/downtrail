@@ -227,7 +227,7 @@ pub struct App {
     /// Total speed, sampled twice a second over the last 30 s (brand sparkline), and when the
     /// last sample was taken.
     /// The warp starfield behind the brand: (direction in radians, distance 0..1, size).
-    pub(crate) stars: Vec<(f32, f32, f32)>,
+    pub(crate) stars: Vec<super::widgets::Star>,
     pub(crate) star_seed: u64,
     /// The zoom last applied to egui (keyboard zoom changes it; Settings sets it).
     applied_zoom: f32,
@@ -754,12 +754,16 @@ impl App {
                     let error = super::widgets::friendly_error(&error);
                     self.brand_fail = Some((id, name.clone(), now + 4.0));
                     if self.settings.notify {
-                        let msg = trf("toast.failed", &[("name", &name), ("error", &error)]);
+                        // The name on top, what went wrong underneath (it wraps), so neither
+                        // is cut off.
+                        let msg = trf("toast.failed", &[("name", &name)]);
                         let actions = vec![(tr("menu.log").to_string(), ToastAction::ShowLog(id))];
                         self.toasts.push_with(msg, ToastKind::Error, now, actions);
-                        if let Some(m) = retry_minutes {
-                            self.toasts.set_detail(trf("toast.retry_in", &[("n", &m)]));
-                        }
+                        let detail = match retry_minutes {
+                            Some(m) => format!("{error} · {}", trf("toast.retry_in", &[("n", &m)])),
+                            None => error.clone(),
+                        };
+                        self.toasts.set_detail(detail);
                     }
                     if desktop {
                         crate::notify::show(tr("notif.failed").into(), format!("{name}
@@ -774,7 +778,8 @@ impl App {
                     self.extracted.insert(id, folder);
                 }
                 Event::ExtractFailed { name, error } => {
-                    self.toasts.push(trf("toast.extract_failed", &[("name", &name), ("error", &error)]), ToastKind::Error, now);
+                    self.toasts.push(trf("toast.extract_failed", &[("name", &name)]), ToastKind::Error, now);
+                    self.toasts.set_detail(error);
                 }
                 Event::QueueFinished(name) => {
                     if self.settings.celebrate {

@@ -15,7 +15,7 @@ L'extension de navigateur (Chrome, Edge et autres navigateurs Chromium, et Firef
 
 ## Captures d'écran
 
-<p align="center"><img src="docs/screenshots/main-dark.png" alt="Fenêtre principale de Downtrail avec le thème sombre Graphite : trois téléchargements à environ 7,8 Mo/s chacun, la liste avec des téléchargements en échec, en pause, en attente et terminés, la barre latérale avec bibliothèque, catégories, étiquettes, vues enregistrées et files, et le panneau de détails avec le graphique de vitesse et 8 connexions." width="100%"></p>
+<p align="center"><img src="docs/screenshots/main-dark.png" alt="Fenêtre principale de Downtrail avec le thème sombre Graphite : trois téléchargements à environ 7,8 Mo/s chacun, la liste avec des téléchargements en échec, en pause, en attente et terminés, la barre latérale avec bibliothèque, catégories, étiquettes, vues enregistrées et la carte d'utilisation, et le panneau de détails avec le graphique de vitesse et 8 connexions." width="100%"></p>
 
 <table>
   <tr>

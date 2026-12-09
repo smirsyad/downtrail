@@ -312,6 +312,10 @@ impl App {
         if std::mem::take(&mut self.focus_search) {
             ui.ctx().memory_mut(|m| m.request_focus(id));
         }
+        // In a narrow box the placeholder gets shorter ("Search"), or goes (the magnifier says
+        // it), rather than being cut mid-word.
+        let fits = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), pal.text).size().x) <= edit_rect.width();
+        let hint = [tr("search.hint"), tr("search.hint_short")].into_iter().find(|h| fits(h)).unwrap_or("");
         widgets::named(ui.put(
             edit_rect,
             TextEdit::singleline(&mut self.search)
@@ -319,7 +323,7 @@ impl App {
                 .frame(false)
                 .font(font)
                 .margin(egui::Margin::ZERO)
-                .hint_text(tr("search.hint"))
+                .hint_text(hint)
                 .desired_width(edit_rect.width()),
         ), tr("search.hint"));
         if let Some(g) = count {

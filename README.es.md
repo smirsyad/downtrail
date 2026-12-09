@@ -15,7 +15,7 @@ La extensión de navegador (Chrome, Edge y otros navegadores Chromium, y Firefox
 
 ## Capturas de pantalla
 
-<p align="center"><img src="docs/screenshots/main-dark.png" alt="Ventana principal de Downtrail con el tema oscuro Graphite: tres descargas a unos 7,8 MB/s cada una, la lista con descargas fallidas, en pausa, en cola y terminadas, la barra lateral con biblioteca, categorías, etiquetas, vistas guardadas y colas, y el panel de detalles con la gráfica de velocidad y 8 conexiones." width="100%"></p>
+<p align="center"><img src="docs/screenshots/main-dark.png" alt="Ventana principal de Downtrail con el tema oscuro Graphite: tres descargas a unos 7,8 MB/s cada una, la lista con descargas fallidas, en pausa, en cola y terminadas, la barra lateral con biblioteca, categorías, etiquetas, vistas guardadas y la tarjeta de uso, y el panel de detalles con la gráfica de velocidad y 8 conexiones." width="100%"></p>
 
 <table>
   <tr>

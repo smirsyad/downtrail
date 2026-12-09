@@ -1774,6 +1774,13 @@ fn is_server_error(e: &anyhow::Error) -> bool {
         || text.contains("server responded 5")
 }
 
+/// Whether the server gave a final answer (a 4xx other than 408 and 429: missing file, refused
+/// login, expired link) that asking again a moment later won't change.
+fn is_final_reply(e: &anyhow::Error) -> bool {
+    let text = format!("{e:#}");
+    text.contains("server responded 4") && !text.contains("server responded 408") && !text.contains("server responded 429")
+}
+
 /// Whether a download failed because its drive is full.
 fn is_disk_full(e: &anyhow::Error) -> bool {
     e.chain().any(|c| {
@@ -2688,7 +2695,7 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
                 Ok(found) => break found,
                 Err(e) => {
                     attempt += 1;
-                    if attempt > max_retries {
+                    if attempt > max_retries || is_final_reply(&e) {
                         return Err(e);
                     }
                     let delay = Duration::from_millis(400 * (1u64 << attempt.min(5)));
@@ -2907,7 +2914,7 @@ async fn worker(
                     attempt = 0; // made progress: the connection is flaky, not dead
                 }
                 attempt += 1;
-                if !resumable || attempt > max_retries {
+                if !resumable || attempt > max_retries || is_final_reply(&e) {
                     return Err(e);
                 }
                 if !token.is_cancelled() {

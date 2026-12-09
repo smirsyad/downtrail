@@ -95,6 +95,19 @@ impl RowData {
         matches!(self.rec.status, Status::Failed(_))
     }
 
+    /// The key (under `prefix`, "det" or "menu") for what starting it does: Retry after a
+    /// failure, Start if it has nothing yet, otherwise Resume.
+    pub fn start_key(&self, prefix: &str) -> String {
+        let what = if self.is_failed() {
+            "retry"
+        } else if self.downloaded == 0 {
+            "start"
+        } else {
+            "resume"
+        };
+        format!("{prefix}.{what}")
+    }
+
     pub fn status_text(&self) -> &'static str {
         tr(match &self.rec.status {
             Status::Completed => "st.completed",

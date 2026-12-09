@@ -1,6 +1,5 @@
 use super::anim::{self, fade, lerp_color};
 use super::theme::Palette;
-use super::widgets::paint_text;
 use egui::{pos2, vec2, Align2, Area, Context, CursorIcon, FontId, Id, LayerId, Order, Rect, Sense, Stroke, StrokeKind};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,10 +39,21 @@ struct Toast {
     /// A smaller second line, up to two rows (wrapped).
     detail: Option<String>,
     kind: ToastKind,
+    /// When it appeared: drives the slide-in and fade-in.
     born: f64,
+    /// Time spent under the pointer, which doesn't count toward `life`. Kept apart from
+    /// `born`, so hovering a toast while it slides in doesn't freeze it half-way.
+    paused: f64,
     life: f64,
     dismissed: Option<f64>,
     actions: Vec<(String, ToastAction)>,
+}
+
+impl Toast {
+    /// How long it has counted down (time on screen, not counting time under the pointer).
+    fn elapsed(&self, now: f64) -> f64 {
+        now - self.born - self.paused
+    }
 }
 
 #[derive(Default)]
@@ -60,8 +70,6 @@ const W: f32 = 350.0;
 const H: f32 = 58.0;
 /// Height with a row of buttons under the text.
 const H_ACTIONS: f32 = 92.0;
-/// Extra height for a two-row detail line.
-const DETAIL_H: f32 = 30.0;
 
 impl Toasts {
     pub fn push(&mut self, text: impl Into<String>, kind: ToastKind, now: f64) {
@@ -72,7 +80,7 @@ impl Toasts {
     pub fn push_with(&mut self, text: impl Into<String>, kind: ToastKind, now: f64, actions: Vec<(String, ToastAction)>) {
         self.next += 1;
         let life = if actions.is_empty() { LIFE } else { ACTION_LIFE };
-        self.list.push(Toast { id: self.next, text: text.into(), detail: None, kind, born: now, life, dismissed: None, actions, group: None, count: 1 });
+        self.list.push(Toast { id: self.next, text: text.into(), detail: None, kind, born: now, paused: 0.0, life, dismissed: None, actions, group: None, count: 1 });
         let live = self.list.iter().filter(|t| t.dismissed.is_none()).count();
         if live > 4 {
             if let Some(t) = self.list.iter_mut().find(|t| t.dismissed.is_none()) {
@@ -96,11 +104,11 @@ impl Toasts {
         many: impl Fn(usize) -> String,
         many_actions: Vec<(String, ToastAction)>,
     ) {
-        if let Some(t) = self.list.iter_mut().find(|t| t.dismissed.is_none() && t.group == Some(group) && now - t.born < 6.0) {
+        if let Some(t) = self.list.iter_mut().find(|t| t.dismissed.is_none() && t.group == Some(group) && t.elapsed(now) < 6.0) {
             t.count += 1;
             t.text = many(t.count);
             t.actions = many_actions;
-            t.life = (now - t.born) + ACTION_LIFE;
+            t.life = t.elapsed(now) + ACTION_LIFE;
             return;
         }
         self.push_with(text, kind, now, actions);
@@ -125,7 +133,7 @@ impl Toasts {
     pub fn show(&mut self, ctx: &Context, pal: &Palette, now: f64) {
         let dt = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.1) as f64;
         for t in &mut self.list {
-            if t.dismissed.is_none() && now - t.born > t.life {
+            if t.dismissed.is_none() && t.elapsed(now) > t.life {
                 t.dismissed = Some(now);
             }
         }
@@ -147,8 +155,26 @@ impl Toasts {
         let screen = ctx.screen_rect();
         let mut y = screen.bottom() - 44.0;
 
+        let one_row = painter.layout_no_wrap("Ag".into(), FontId::proportional(14.0), pal.text).size().y;
         for t in self.list.iter_mut().rev() {
-            let h = if t.actions.is_empty() { H } else { H_ACTIONS } + if t.detail.is_some() { DETAIL_H } else { 0.0 };
+            // The message wraps to a second line rather than losing its end (often the file
+            // name), and the toast grows to fit.
+            let mut job = egui::text::LayoutJob::single_section(t.text.clone(), egui::TextFormat::simple(FontId::proportional(14.0), pal.text));
+            job.wrap = egui::text::TextWrapping { max_width: W - 70.0, max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
+            let title = painter.layout_job(job);
+            let extra = (title.size().y - one_row).max(0.0);
+            let title_h = title.size().y;
+            // The reason under the message (one or two lines); the toast is as tall as its text.
+            let detail = t.detail.as_ref().map(|d| {
+                let mut job = egui::text::LayoutJob::single_section(d.clone(), egui::TextFormat::simple(FontId::proportional(12.0), pal.text_dim));
+                job.wrap = egui::text::TextWrapping { max_width: W - 70.0, max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
+                painter.layout_job(job)
+            });
+            let base = if t.actions.is_empty() { H } else { H_ACTIONS };
+            let h = match &detail {
+                Some(g) => base.max(24.0 + extra / 2.0 + title_h / 2.0 + 3.0 + g.size().y + if t.actions.is_empty() { 16.0 } else { 46.0 }),
+                None => base + extra,
+            };
             let inn = anim::ease_out_back(anim::progress(now, t.born, 0.5));
             let out = t.dismissed.map_or(0.0, |d| anim::ease_in_out(anim::progress(now, d, 0.35)));
             let target = y - h;
@@ -210,7 +236,7 @@ impl Toasts {
                 }
                 // Hovering pauses the countdown, so a toast doesn't vanish under the pointer.
                 if hovered && t.dismissed.is_none() {
-                    t.born = (t.born + dt).min(now);
+                    t.paused += dt;
                 }
             }
 
@@ -227,16 +253,14 @@ impl Toasts {
             painter.rect_filled(rect.translate(vec2(0.0, 6.0)).expand(2.0), 14.0, fade(pal.shadow, 0.5 * alpha));
             painter.rect_filled(rect, 12.0, fade(pal.surface, alpha));
             painter.rect_stroke(rect, 12.0, Stroke::new(1.0f32, fade(pal.border, alpha)), StrokeKind::Inside);
-            let text_y = rect.top() + if t.detail.is_some() { 24.0 } else { H / 2.0 };
+            // The middle of the message (one or two lines).
+            let text_y = rect.top() + if t.detail.is_some() { 24.0 } else { H / 2.0 } + extra / 2.0;
             let ic = pos2(rect.left() + 28.0, text_y);
             super::widgets::dot(&painter, ic, 15.0, fade(col, 0.18 * alpha));
             painter.text(ic, Align2::CENTER_CENTER, icon, FontId::proportional(14.0), fade(col, alpha));
-            paint_text(&painter, pos2(rect.left() + 54.0, text_y), Align2::LEFT_CENTER, &t.text, 14.0, fade(pal.text, alpha), W - 70.0);
-            if let Some(d) = &t.detail {
-                let mut job = egui::text::LayoutJob::single_section(d.clone(), egui::TextFormat::simple(FontId::proportional(12.0), fade(pal.text_dim, alpha)));
-                job.wrap = egui::text::TextWrapping { max_width: W - 70.0, max_rows: 2, break_anywhere: false, overflow_character: Some('…') };
-                let galley = painter.layout_job(job);
-                painter.galley(pos2(rect.left() + 54.0, text_y + 12.0), galley, fade(pal.text_dim, alpha));
+            painter.galley_with_override_text_color(pos2(rect.left() + 54.0, text_y - title_h / 2.0), title, fade(pal.text, alpha));
+            if let Some(g) = detail {
+                painter.galley_with_override_text_color(pos2(rect.left() + 54.0, text_y + title_h / 2.0 + 3.0), g, fade(pal.text_dim, alpha));
             }
 
             for (i, (label, _)) in t.actions.iter().enumerate() {
@@ -248,7 +272,7 @@ impl Toasts {
             }
 
             if t.dismissed.is_none() {
-                let life = (1.0 - (now - t.born) / t.life).clamp(0.0, 1.0) as f32;
+                let life = (1.0 - t.elapsed(now) / t.life).clamp(0.0, 1.0) as f32;
                 let bar = Rect::from_min_size(pos2(rect.left() + 14.0, rect.bottom() - 5.0), vec2((W - 28.0) * life, 2.0));
                 painter.rect_filled(bar, 1.0, fade(col, 0.6 * alpha));
             }

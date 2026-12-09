@@ -15,7 +15,7 @@ Ekstensi peramban pendamping (Chrome, Edge, peramban Chromium lainnya, dan Firef
 
 ## Tangkapan layar
 
-<p align="center"><img src="docs/screenshots/main-dark.png" alt="Jendela utama Downtrail dalam tema gelap Graphite: tiga unduhan berjalan sekitar 7,8 MB/s masing-masing, daftar dengan unduhan yang gagal, dijeda, menunggu antrean dan selesai, bilah sisi dengan pustaka, kategori, tag, tampilan tersimpan dan antrean, serta panel detail dengan grafik kecepatan dan 8 koneksi." width="100%"></p>
+<p align="center"><img src="docs/screenshots/main-dark.png" alt="Jendela utama Downtrail dalam tema gelap Graphite: tiga unduhan berjalan sekitar 7,8 MB/s masing-masing, daftar dengan unduhan yang gagal, dijeda, menunggu antrean dan selesai, bilah sisi dengan pustaka, kategori, tag, tampilan tersimpan dan kartu penggunaan, serta panel detail dengan grafik kecepatan dan 8 koneksi." width="100%"></p>
 
 <table>
   <tr>

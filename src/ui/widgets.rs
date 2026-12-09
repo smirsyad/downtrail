@@ -260,6 +260,20 @@ pub fn small_button_width(ui: &Ui, icon: Option<Icon>, text: &str) -> f32 {
     text_width(ui, text, &FontId::proportional(13.0)) + 26.0 + if icon.is_some() { 20.0 } else { 0.0 }
 }
 
+/// A square button with only an icon, styled like `icon_text_button` (`kind`), for a row of
+/// such buttons that is short of room. `name` is what it does: shown on hover and given to
+/// screen readers.
+pub fn icon_square_button(ui: &mut Ui, pal: &Palette, icon: Icon, name: &str, kind: Kind, enabled: bool) -> Response {
+    let resp = button_sized(ui, pal, Some(icon), "", kind, enabled, 34.0, 14.0);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
+    resp.on_hover_text(name)
+}
+
+/// The width `button` / `icon_text_button` will take for `text` (and an icon).
+pub fn button_width(ui: &Ui, icon: Option<Icon>, text: &str) -> f32 {
+    text_width(ui, text, &FontId::proportional(14.0)) + 30.0 + if icon.is_some() { 22.0 } else { 0.0 }
+}
+
 fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
     ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE).size().x)
 }
@@ -271,7 +285,9 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
     let small = height < 34.0;
     let icon_w: f32 = if small { 20.0 } else { 22.0 };
     let pad = if small { 26.0 } else { 30.0 };
-    let size = vec2(width + pad + if icon.is_some() { icon_w } else { 0.0 }, height);
+    // No text: a square button with just the icon (see `icon_square_button`).
+    let square = text.is_empty() && icon.is_some();
+    let size = if square { vec2(height, height) } else { vec2(width + pad + if icon.is_some() { icon_w } else { 0.0 }, height) };
     let (rect, resp) =
         ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     // Screen readers (Narrator, NVDA) get the button's name.
@@ -322,10 +338,12 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
     let col = fade(txt, alpha);
     let text_c = r.center() + vec2(if icon.is_some() { icon_w / 2.0 } else { 0.0 }, text_center_dy(ui.ctx(), font_size));
     if let Some(icon) = icon {
-        let ic = pos2(text_c.x - width / 2.0 - icon_w / 2.0 - 1.0, r.center().y);
+        let ic = if square { r.center() } else { pos2(text_c.x - width / 2.0 - icon_w / 2.0 - 1.0, r.center().y) };
         paint_icon_anim(painter, ic, font_size * press_pop(ui.ctx(), &resp), icon, col, hover, 0.0);
     }
-    painter.text(text_c, Align2::CENTER_CENTER, text, font, col);
+    if !square {
+        painter.text(text_c, Align2::CENTER_CENTER, text, font, col);
+    }
     if enabled {
         resp.on_hover_cursor(CursorIcon::PointingHand)
     } else {
@@ -540,11 +558,15 @@ pub fn reveal<R>(ui: &mut Ui, id: Id, show: bool, add: impl FnOnce(&mut Ui) -> R
     Some(r)
 }
 
-/// One star of a warp field: direction (radians), distance out (0..1 of the field), size.
-pub type Star = (f32, f32, f32);
+/// One star of a warp field: direction (radians), distance out (0..1 of the field), size,
+/// depth (0 far .. 1 near).
+pub type Star = (f32, f32, f32, f32);
 
 /// A warp starfield in `field`: stars fly out of `vp` (mostly rightward, the fields are wide
 /// and short), faster and stretching into streaks further out and as `warp` (0..1) rises.
+/// Each star has a depth: far ones are small, dim, cooler and slow with short streaks; near
+/// ones are bigger, brighter and faster, grow as they come closer and have a soft glow. Near
+/// stars are drawn over far ones, so the streaks pass in front of each other.
 /// Keeps `target` stars going; with 0 the last ones fly off and the field empties. Used behind
 /// the top bar's logo while downloading, and by the About logo's easter egg.
 #[allow(clippy::too_many_arguments)]
@@ -564,7 +586,10 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut
     let mut new_star = |near: bool| {
         let a = (rnd() - 0.5) * 1.3;
         let d = if near { 0.02 + rnd() * 0.08 } else { 0.05 + rnd() * 0.7 };
-        (a, d, 0.6 + rnd() * 0.8)
+        let size = 0.8 + rnd() * 0.4;
+        // More far stars than near ones, as in a real field.
+        let z = rnd().powf(1.3);
+        (a, d, size, z)
     };
     if stars.len() < target {
         // The first ones spread along the way, so the field doesn't start empty.
@@ -576,12 +601,16 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut
     }
     let reach = (field.right() - vp.x).max(40.0);
     let clip = p.with_clip_rect(field.intersect(p.clip_rect()));
+    // Far stars fade toward a cool grey, like distance haze.
+    let haze = Color32::from_rgb(150, 160, 190);
     let mut keep = Vec::with_capacity(stars.len());
-    for &(a, d0, size) in stars.iter() {
+    let mut draws: Vec<(f32, Shape)> = Vec::with_capacity(stars.len() * 2);
+    for &(a, d0, size, z) in stars.iter() {
         let mut d = d0;
         if moving {
-            // Faster further out, like perspective; at least a slow drift.
-            d += (0.12 + 1.6 * warp) * dt * (0.25 + d) * size;
+            // Faster further out, like perspective, and faster the nearer the star; at least
+            // a slow drift.
+            d += (0.12 + 1.6 * warp) * dt * (0.25 + d) * size * (0.35 + 1.3 * z);
         }
         let dir = vec2(a.cos(), a.sin());
         let head = vp + dir * (d * reach);
@@ -592,19 +621,35 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut
             }
             continue;
         }
-        let len = if moving { (2.0 + 26.0 * warp) * d * size } else { 0.0 };
+        let len = if moving { (2.0 + 26.0 * warp) * d * size * (0.35 + 1.15 * z) } else { 0.0 };
         let tail = head - dir * len;
         let x = ((head.x - field.left()) / field.width()).clamp(0.0, 1.0);
-        let col = brand_palette(0.15 + 0.75 * x);
-        // Faint near the source, fuller further out; never loud behind the text.
-        let alpha = (d * 2.5).min(1.0) * 0.42;
-        if len < 1.0 {
-            clip.circle_filled(head, 0.9 * size, fade(col, alpha));
-        } else {
-            clip.line_segment([tail, head], Stroke::new(1.1 * size, fade(col, alpha)));
+        let col = lerp_color(brand_palette(0.15 + 0.75 * x), haze, 0.45 * (1.0 - z));
+        // Faint near the source, fuller further out and nearer; never loud behind the text.
+        let alpha = (d * 2.5).min(1.0) * (0.2 + 0.42 * z);
+        // Thicker the nearer it is, and growing as it comes closer.
+        let width = (0.5 + 1.4 * z) * size * (0.7 + 0.6 * d);
+        let glow = ((z - 0.6) / 0.4).clamp(0.0, 1.0);
+        if glow > 0.0 {
+            let soft = fade(col, alpha * 0.3 * glow);
+            let shape = if len < 1.0 {
+                Shape::circle_filled(head, width * 1.8, soft)
+            } else {
+                Shape::line_segment([tail, head], Stroke::new(width * 3.0, soft))
+            };
+            draws.push((z, shape));
         }
-        keep.push((a, d, size));
+        let shape = if len < 1.0 {
+            Shape::circle_filled(head, 0.8 * width, fade(col, alpha))
+        } else {
+            Shape::line_segment([tail, head], Stroke::new(width, fade(col, alpha)))
+        };
+        draws.push((z, shape));
+        keep.push((a, d, size, z));
     }
+    // Far first, so near streaks pass over them. (A stable sort keeps each glow under its star.)
+    draws.sort_by(|a, b| a.0.total_cmp(&b.0));
+    clip.extend(draws.into_iter().map(|(_, s)| s));
     *stars = keep;
     if moving && !stars.is_empty() {
         anim::request_live_frame(ctx);
@@ -835,9 +880,13 @@ pub fn paint_progress(
             let w = (rect.width() * f).max(rect.height());
             let fill = Rect::from_min_size(rect.min, vec2(w, rect.height()));
             if active {
-                // Running: the brand gradient, laid over the whole bar and revealed as it fills.
-                let clip = painter.with_clip_rect(fill.intersect(painter.clip_rect()));
-                paint_brand_gradient(&clip, rect, alpha);
+                // Running: the brand gradient, laid over the whole bar and revealed as it fills,
+                // with the same rounded ends as a finished bar (a textured rounded rect, so
+                // egui anti-aliases the corners).
+                let u = (fill.width() / rect.width()).clamp(0.0, 1.0);
+                let shape = egui::epaint::RectShape::filled(fill, rad, fade(Color32::WHITE, alpha))
+                    .with_texture(brand_gradient_texture(ctx), Rect::from_min_max(pos2(0.0, 0.0), pos2(u, 1.0)));
+                painter.add(shape);
             } else {
                 painter.rect_filled(fill, rad, fade(color, alpha));
             }
@@ -846,7 +895,8 @@ pub fn paint_progress(
                 let phase = ((time % period) / period) as f32;
                 let band = 50.0;
                 let x = fill.left() - band + (fill.width() + band) * phase;
-                let clip = painter.with_clip_rect(fill.intersect(painter.clip_rect()));
+                // Kept off the rounded ends, so the shine never squares off the corners.
+                let clip = painter.with_clip_rect(fill.shrink2(vec2(rad, 0.0)).intersect(painter.clip_rect()));
                 h_band(
                     &clip,
                     Rect::from_min_max(pos2(x, fill.top()), pos2(x + band, fill.bottom())),
@@ -990,6 +1040,14 @@ pub fn take_scroll_jump(ctx: &Context, id: Id) -> Option<f32> {
 /// `at_right` puts the arrow at the right edge (for tables, where the middle holds a column).
 #[allow(clippy::too_many_arguments)]
 pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, at_right: bool) {
+    scroll_cue_ex(ui, pal, id, view, offset_y, content_h, bg, gutter, at_right, 28.0);
+}
+
+/// `scroll_cue` with the height of the faded edge: a taller fade (as in the sidebar, where a
+/// section heading can sit right at the edge) keeps what's behind the arrow from showing
+/// through around it.
+#[allow(clippy::too_many_arguments)]
+pub fn scroll_cue_ex(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, at_right: bool, fade_h: f32) {
     let ctx = ui.ctx().clone();
     let more_up = anim::smooth(&ctx, id.with("up"), if offset_y > 1.0 { 1.0 } else { 0.0 }, 12.0);
     let more_down = anim::smooth(&ctx, id.with("down"), if offset_y + view.height() < content_h - 1.0 { 1.0 } else { 0.0 }, 12.0);
@@ -999,7 +1057,7 @@ pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, con
         if k < 0.01 {
             continue;
         }
-        let h = 28.0f32.min(view.height() * 0.3);
+        let h = fade_h.min(view.height() * 0.3);
         let band = if top {
             Rect::from_min_size(view.min, vec2(band_w, h))
         } else {
@@ -1888,6 +1946,27 @@ pub fn rolling_text(painter: &Painter, ctx: &Context, id: Id, pos: Pos2, text: &
 }
 
 /// Fills `rect` with the logo's violet -> blue -> cyan gradient, left to right.
+/// The brand gradient (left to right, the same stops as [`paint_brand_gradient`]) as a small
+/// texture, made once. For gradient fills that need egui's rounded, anti-aliased shapes.
+fn brand_gradient_texture(ctx: &Context) -> egui::TextureId {
+    use super::theme::{BRAND_A, BRAND_B, BRAND_MID};
+    let key = Id::new("brand_gradient_tex");
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
+        return tex.id();
+    }
+    let w = 256usize;
+    let pixels = (0..w)
+        .map(|i| {
+            let t = i as f32 / (w - 1) as f32;
+            if t < 0.5 { lerp_color(BRAND_A, BRAND_MID, t * 2.0) } else { lerp_color(BRAND_MID, BRAND_B, (t - 0.5) * 2.0) }
+        })
+        .collect();
+    let tex = ctx.load_texture("brand_gradient", egui::ColorImage { size: [w, 1], pixels }, egui::TextureOptions::LINEAR);
+    let id = tex.id();
+    ctx.data_mut(|d| d.insert_temp(key, tex));
+    id
+}
+
 pub fn paint_brand_gradient(painter: &Painter, rect: Rect, alpha: f32) {
     use super::theme::{BRAND_A, BRAND_B, BRAND_MID};
     let mut mesh = egui::Mesh::default();

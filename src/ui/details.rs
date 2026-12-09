@@ -175,7 +175,27 @@ impl App {
             }
         }
 
-        let btn_rect = Rect::from_min_size(pos2(area.left(), y0 + 58.0), vec2(left_w + 120.0, 36.0));
+        // The buttons stay in the left column (up to the gap before Info). When they don't all
+        // fit as words, Folder and Copy link become icon buttons, named on hover.
+        let btn_rect = Rect::from_min_size(pos2(area.left(), y0 + 58.0), vec2(left_w + 16.0, 36.0));
+        let refresh = matches!(&row.rec.status, Status::Failed(e) if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone")));
+        let compact = {
+            let first = if row.running {
+                widgets::button_width(ui, Some(Icon::Pause), tr("det.pause"))
+            } else if !completed {
+                widgets::button_width(ui, Some(Icon::Play), tr(&row.start_key("det")))
+            } else {
+                widgets::button_width(ui, None, tr("det.open"))
+            };
+            let mut ws = vec![first];
+            if refresh {
+                ws.push(widgets::button_width(ui, Some(Icon::Edit), tr("menu.refresh")));
+            }
+            ws.push(widgets::button_width(ui, Some(Icon::Folder), tr("det.folder")));
+            ws.push(widgets::button_width(ui, Some(Icon::Link), tr("det.copy")));
+            let total: f32 = ws.iter().sum::<f32>() + 6.0 * (ws.len() - 1) as f32;
+            total > btn_rect.width()
+        };
         ui.scope_builder(UiBuilder::new().max_rect(btn_rect).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             if row.running {
@@ -183,7 +203,7 @@ impl App {
                     self.actions.push(Action::Pause(vec![row.id]));
                 }
             } else if !completed {
-                let label = tr(if row.is_failed() { "det.retry" } else { "det.resume" });
+                let label = tr(&row.start_key("det"));
                 if widgets::icon_text_button(ui, pal, Icon::Play, label, Kind::Primary, true).clicked() {
                     self.actions.push(Action::Start(vec![row.id]));
                 }
@@ -191,17 +211,23 @@ impl App {
                 self.actions.push(Action::OpenFile(row.id));
             }
             // A refused or missing file usually needs a fresh link from the site.
-            if let Status::Failed(e) = &row.rec.status {
-                if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone"))
-                    && widgets::icon_text_button(ui, pal, Icon::Edit, tr("menu.refresh"), Kind::Secondary, true).clicked()
-                {
-                    self.actions.push(Action::RefreshLink(row.id));
-                }
+            if refresh && widgets::icon_text_button(ui, pal, Icon::Edit, tr("menu.refresh"), Kind::Secondary, true).clicked() {
+                self.actions.push(Action::RefreshLink(row.id));
             }
-            if widgets::icon_text_button(ui, pal, Icon::Folder, tr("det.folder"), Kind::Secondary, true).clicked() {
+            let folder = if compact {
+                widgets::icon_square_button(ui, pal, Icon::Folder, tr("det.folder"), Kind::Secondary, true)
+            } else {
+                widgets::icon_text_button(ui, pal, Icon::Folder, tr("det.folder"), Kind::Secondary, true)
+            };
+            if folder.clicked() {
                 self.actions.push(Action::OpenFolder(row.id));
             }
-            if widgets::icon_text_button(ui, pal, Icon::Link, tr("det.copy"), Kind::Secondary, true).clicked() {
+            let copy = if compact {
+                widgets::icon_square_button(ui, pal, Icon::Link, tr("det.copy"), Kind::Secondary, true)
+            } else {
+                widgets::icon_text_button(ui, pal, Icon::Link, tr("det.copy"), Kind::Secondary, true)
+            };
+            if copy.clicked() {
                 self.actions.push(Action::CopyLink(vec![row.id]));
             }
         });
@@ -288,6 +314,22 @@ impl App {
                 let when = row.rec.completed_at.map(short_datetime).unwrap_or_default();
                 let text = trf("det.finished_at", &[("when", &when)]);
                 paint_text(&painter, pos2(c.x, c.y + 14.0), Align2::CENTER_CENTER, &text, 12.0, pal.text_dim, graph.width() - 16.0);
+            } else if let Some((icon, note)) = (!row.running && history.len() < 2).then(|| wait_note(row, &self.queues)).flatten() {
+                // Not started, or waiting: why, and what starts it, instead of dashes and an
+                // empty graph.
+                painter.rect_filled(graph, 10.0, pal.surface2);
+                // Wrapped and centred as a block (icon over text), so a longer hint isn't cut off.
+                let mut job = egui::text::LayoutJob::single_section(note.clone(), egui::TextFormat::simple(FontId::proportional(12.0), pal.text_dim));
+                job.halign = egui::Align::Center;
+                job.wrap = egui::text::TextWrapping { max_width: (graph.width() - 32.0).max(40.0), max_rows: 3, break_anywhere: false, overflow_character: Some('…') };
+                let galley = painter.layout_job(job);
+                let c = graph.center();
+                let top = c.y - (18.0 + 8.0 + galley.size().y) / 2.0;
+                widgets::paint_icon(&painter, pos2(c.x, top + 9.0), 18.0, icon, pal.text_dim);
+                let pos = pos2(c.x - galley.rect.center().x, top + 26.0 - galley.rect.min.y);
+                let r = galley.rect.translate(pos.to_vec2());
+                painter.galley(pos, galley, pal.text_dim);
+                widgets::a11y_label(ui, r, Id::new(("a11y_wait", row.id)), note.clone());
             } else {
                 widgets::paint_graph(&painter, &ctx, Id::new(("graph", row.id)), graph, history, since_sample, pal, row.running, now);
             }
@@ -369,6 +411,50 @@ fn short_datetime(ts: i64) -> String {
 }
 
 /// One line beside the status badge: size and finish time, or progress so far.
+/// Why a download that isn't running is waiting, and what starts it (for the details panel):
+/// waiting for a free slot in a running queue, in a queue that starts at a set time, in a
+/// queue that isn't running, not started yet, or paused part-way; for a failed one, what to
+/// do next. None while it's running or once it's finished.
+fn wait_note(row: &RowData, queues: &[crate::model::Queue]) -> Option<(Icon, String)> {
+    if row.running {
+        return None;
+    }
+    // Failed: what to do about it (what went wrong is already in red on the left).
+    if let Status::Failed(e) = &row.rec.status {
+        return Some(if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone")) {
+            (Icon::Edit, tr("det.fail_refresh").to_string())
+        } else if row.retry_at.is_some() {
+            (Icon::Refresh, tr("det.fail_auto").to_string())
+        } else if row.downloaded > 0 {
+            (Icon::Refresh, tr("det.fail_retry_resume").to_string())
+        } else {
+            (Icon::Refresh, tr("det.fail_retry").to_string())
+        });
+    }
+    if row.rec.status != Status::Stopped {
+        return None;
+    }
+    let queue = row.rec.queue_id.and_then(|id| queues.iter().find(|q| q.id == id));
+    if let Some(q) = queue {
+        let name = q.display_name();
+        if row.waiting {
+            return Some((Icon::NavQueue, trf("det.wait_slot", &[("queue", &name)])));
+        }
+        if q.schedule.enabled && !q.active && row.downloaded == 0 {
+            let time = format!("{:02}:{:02}", q.schedule.start_h, q.schedule.start_m);
+            return Some((Icon::Calendar, trf("det.wait_sched", &[("queue", &name), ("time", &time)])));
+        }
+    }
+    if row.downloaded > 0 {
+        let pct = row.progress().map(|f| format!("{:.0}%", f * 100.0)).unwrap_or_else(|| util::format_size(row.downloaded));
+        return Some((Icon::Pause, trf("det.wait_paused", &[("done", &pct)])));
+    }
+    Some(match queue {
+        Some(q) => (Icon::NavQueue, trf("det.wait_queue", &[("queue", &q.display_name())])),
+        None => (Icon::Play, tr("det.wait_start").to_string()),
+    })
+}
+
 fn header_summary(row: &RowData) -> String {
     let size = row.rec.total_size.map(util::format_size);
     if row.rec.status == Status::Completed {

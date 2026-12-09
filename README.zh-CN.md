@@ -15,7 +15,7 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 ## 截图
 
-<p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail 主窗口，深色 Graphite 主题：三个下载各约 7.8 MB/s；列表中有失败、暂停、排队和已完成的下载；侧边栏包含资料库、分类、标签、已保存视图和队列；详情面板显示速度图表和 8 个连接。" width="100%"></p>
+<p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail 主窗口，深色 Graphite 主题：三个下载各约 7.8 MB/s；列表中有失败、暂停、排队和已完成的下载；侧边栏包含资料库、分类、标签、已保存视图和用量卡片；详情面板显示速度图表和 8 个连接。" width="100%"></p>
 
 <table>
   <tr>

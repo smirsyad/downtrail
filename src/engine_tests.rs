@@ -1002,6 +1002,30 @@ fn wait_failed(e: &Env, id: u64) -> Arc<Item> {
 }
 
 #[test]
+fn a_missing_file_fails_at_once_instead_of_retrying() {
+    assert!(is_final_reply(&anyhow::anyhow!("server responded 404 Not Found")));
+    assert!(is_final_reply(&anyhow::anyhow!("server responded 403 Forbidden")));
+    assert!(!is_final_reply(&anyhow::anyhow!("server responded 429 Too Many Requests")));
+    assert!(!is_final_reply(&anyhow::anyhow!("server responded 408 Request Timeout")));
+    assert!(!is_final_reply(&anyhow::anyhow!("server responded 503 Service Unavailable")));
+    assert!(!is_final_reply(&anyhow::anyhow!("connection failed")));
+
+    // With the default 5 retries, a 404 used to sit on "Connecting" for ~25 s of back-off.
+    let e = env("finalreply");
+    let mut st = e.engine.settings();
+    st.max_retries = 5;
+    e.engine.update_settings(st);
+    let mut routes = Routes::new();
+    routes.insert("/gone.zip".into(), (404, "text/plain", String::new(), Vec::new()));
+    let port = e.rt.block_on(serve_paths(Arc::new(routes), false, Arc::new(Default::default())));
+    let gone = add_to(&e, format!("http://127.0.0.1:{port}/gone.zip"), None);
+    let t0 = std::time::Instant::now();
+    e.engine.start(gone);
+    wait_failed(&e, gone);
+    assert!(t0.elapsed() < Duration::from_secs(3), "took {:?}", t0.elapsed());
+}
+
+#[test]
 fn server_errors_are_retried_later_and_client_errors_are_not() {
     assert!(is_server_error(&anyhow::anyhow!("server responded 503 Service Unavailable")));
     assert!(is_server_error(&anyhow::anyhow!("server keeps refusing connections (rate limited)")));

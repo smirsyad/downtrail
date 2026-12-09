@@ -75,10 +75,17 @@ impl App {
             if total > 0 { got as f32 / total as f32 } else { 0.0 }
         });
 
-        let out = ScrollArea::vertical()
+        // More items than fit (queues below the fold): the edge fades and a round arrow
+        // scrolls to them, as in Settings.
+        let cue_id = Id::new("nav_cue");
+        let mut area = ScrollArea::vertical()
             .drag_to_scroll(false)
             .auto_shrink([false, false])
-            .max_height((ui.available_height() - card_h).max(80.0))
+            .max_height((ui.available_height() - card_h).max(80.0));
+        if let Some(y) = widgets::take_scroll_jump(&ctx, cue_id) {
+            area = area.vertical_scroll_offset(y);
+        }
+        let out = area
             .show(ui, |ui| {
                 ui.add_space(6.0);
                 let origin = ui.min_rect().top();
@@ -207,6 +214,7 @@ impl App {
                 }
             });
         self.nav_content_h = out.content_size.y;
+        widgets::scroll_cue_ex(ui, pal, cue_id, out.inner_rect, out.state.offset.y, out.content_size.y, pal.sidebar, 0.0, false, 52.0);
         self.usage_card(ui, pal, card_h, card_full);
     }
 

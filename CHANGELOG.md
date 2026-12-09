@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.2 (2026-12-09)
+
+Polish where things were cut off, stuck or unclear: the details panel says why a download isn't running and what to do when it failed, notifications keep their whole message, and a missing file fails at once instead of hanging on "Connecting".
+
+- The warp starfield behind the logo has depth: far stars are small, dim and slow, near ones are bigger, brighter and faster, with a soft glow, and they pass in front of the far ones.
+- A download's progress bar has rounded ends while it's running too, like a finished one, instead of square ones.
+- Notifications no longer get stuck half-way in (and see-through) when the pointer is in the corner as they slide in; hovering one still keeps it on screen. A long message wraps to a second line instead of losing its end, such as the file name, and a failed download's notification keeps the reason on a line of its own under the name.
+- The details panel's buttons no longer run into the numbers beside them: when they don't all fit (Retry and Refresh link… on a failed download), Folder and Copy link become square icon buttons in the same style, named on hover.
+- A download that isn't running says why in the details panel, where its speed graph would be: waiting for a free slot, starting at a set time with its queue, waiting for its queue to be started, paused part-way, or not started yet. A failed one says what to do about it instead: get a fresh link from the site, retry (and whether it picks up where it stopped), or wait for the automatic retry.
+- A download that has never started offers Start rather than Resume, in the details panel, the list's menu and its tooltip.
+- Retrying a download whose file is gone (404) or whose link is refused (403) fails right away, instead of sitting on "Connecting" for about 25 seconds while it asked again; a link that stops working part-way through isn't asked five more times either.
+- When the sidebar has more than fits (queues below the bottom), its edge fades and a round arrow scrolls to them, as in Settings.
+- In a narrow window the search box says "Search" instead of a cut-off "Search dc…".
+
 ## 0.3.1 (2026-12-09)
 
 Smoother all round: things fold, slide and fade instead of jumping, and a few controls show up only when they can do something.

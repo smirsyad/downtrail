@@ -813,7 +813,7 @@ impl App {
             } else if row.running {
                 buttons.push((Icon::PlayPause, tr("menu.pause"), Action::Pause(vec![row.id]), pp));
             } else {
-                let tip = tr(if row.is_failed() { "menu.retry" } else { "menu.resume" });
+                let tip = tr(&row.start_key("menu"));
                 buttons.push((Icon::PlayPause, tip, Action::Start(vec![row.id]), pp));
             }
             buttons.push((Icon::Folder, tr("menu.folder"), Action::OpenFolder(row.id), 0.0));
@@ -1002,7 +1002,7 @@ impl App {
                 self.actions.push(Action::Pause(ids.clone()));
                 ui.close_menu();
             }
-        } else if !completed && item(ui, true, Icon::Play, tr(if row.is_failed() { "menu.retry" } else { "menu.resume" }), "Space") {
+        } else if !completed && item(ui, true, Icon::Play, tr(&row.start_key("menu")), "Space") {
             self.actions.push(Action::Start(ids.clone()));
             ui.close_menu();
         }
