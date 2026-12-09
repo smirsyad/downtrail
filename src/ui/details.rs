@@ -262,14 +262,14 @@ impl App {
             (tr("det.size"), row.rec.total_size.map(util::format_size).unwrap_or_else(|| tr("list.unknown").into())),
             (tr("det.downloaded"), util::format_size(dl)),
             if completed {
-                (tr("det.finished"), row.rec.completed_at.map(short_datetime).unwrap_or_else(|| "—".into()))
+                (tr("det.finished"), row.rec.completed_at.map(short_datetime).unwrap_or_else(|| util::NO_VALUE.into()))
             } else {
-                (tr("det.speed"), if row.running { util::format_speed(row.speed) } else { "—".into() })
+                (tr("det.speed"), if row.running { util::format_speed(row.speed) } else { util::NO_VALUE.into() })
             },
             if completed {
                 (tr("col.added"), short_datetime(row.rec.added_at))
             } else {
-                (tr("det.time_left"), row.eta().map(util::format_eta).unwrap_or_else(|| "—".into()))
+                (tr("det.time_left"), row.eta().map(util::format_eta).unwrap_or_else(|| util::NO_VALUE.into()))
             },
             (
                 tr("det.connections"),
@@ -379,13 +379,13 @@ impl App {
         let bar = Rect::from_min_max(pos2(area.left(), seg_top + 20.0), pos2(area.right(), seg_top + 36.0));
         if completed {
             // Finished downloads no longer keep their part map: show a full bar.
-            painter.rect_filled(bar, 4.0, pal.success);
+            painter.rect_filled(bar, 4.0, pal.success_bar);
             paint_text(&painter, pos2(area.right(), seg_top), Align2::RIGHT_TOP, "100%", 12.0, pal.text_dim, 260.0);
         } else if row.rec.segments.is_empty() && !row.running {
             painter.rect_filled(bar, 4.0, pal.track);
             painter.text(bar.center(), Align2::CENTER_CENTER, tr("det.map_empty"), egui::FontId::proportional(11.0), pal.text_faint);
         } else {
-            let pct = row.progress().map(|p| format!("{:.1}%", p * 100.0)).unwrap_or_else(|| "—".into());
+            let pct = row.progress().map(|p| format!("{:.1}%", p * 100.0)).unwrap_or_else(|| util::NO_VALUE.into());
             let summary = trf("det.parts", &[("pct", &pct), ("n", &row.rec.segments.len())]);
             paint_text(&painter, pos2(area.right(), seg_top), Align2::RIGHT_TOP, &summary, 12.0, pal.text_dim, 260.0);
             widgets::paint_segments(&painter, &ctx, Id::new(("segs", row.id)), bar, &row.rec.segments, row.rec.total_size, pal, row.running, now);
@@ -622,5 +622,6 @@ fn log_text(pal: &Palette, e: &LogEntry) -> (String, Color32) {
         LogEntry::ExtractFailed(e) => (trf("log.extract_failed", &[("error", e)]), pal.danger),
         LogEntry::ExtractSkipped => (tr("log.extract_skipped").into(), pal.warning),
         LogEntry::ArchiveDeleted => (tr("log.archive_deleted").into(), pal.text_dim),
+        LogEntry::ServerFileChanged => (tr("log.server_changed").into(), pal.warning),
     }
 }

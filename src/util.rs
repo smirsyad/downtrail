@@ -31,9 +31,12 @@ pub fn format_speed(bytes_per_sec: f64) -> String {
     format!("{}/s", format_size(bytes_per_sec.max(0.0) as u64))
 }
 
+/// Shown in a cell or field that has no value yet (no speed, no time left).
+pub const NO_VALUE: &str = "–";
+
 pub fn format_eta(secs: f64) -> String {
     if !secs.is_finite() || secs <= 0.0 {
-        return "—".into();
+        return NO_VALUE.into();
     }
     let s = secs.round() as u64;
     if s >= 86_400 {
@@ -379,6 +382,56 @@ pub fn delete_file(path: &Path, permanently: bool) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         r => r,
+    }
+}
+
+/// The Mark of the Web for a file downloaded from `url`, as browsers write it: Windows
+/// SmartScreen and Office's Protected View then treat the file as coming from the internet.
+/// Sign-in details in the links are left out.
+pub fn web_mark(url: &str, referrer: Option<&str>) -> Vec<u8> {
+    let clean = |u: &str| {
+        let mut u = url::Url::parse(u).ok()?;
+        let _ = u.set_username("");
+        let _ = u.set_password(None);
+        Some(u.to_string())
+    };
+    let mut mark = String::from("[ZoneTransfer]\r\nZoneId=3\r\n");
+    if let Some(r) = referrer.and_then(clean) {
+        mark += &format!("ReferrerUrl={r}\r\n");
+    }
+    if let Some(u) = clean(url) {
+        mark += &format!("HostUrl={u}\r\n");
+    }
+    mark.into_bytes()
+}
+
+/// The file's Mark of the Web (its Zone.Identifier stream), if it has one.
+pub fn read_mark(path: &Path) -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        std::fs::read(stream).ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Gives the file a Mark of the Web. Drives that can't hold one (FAT32, some network shares)
+/// are left as they are.
+pub fn write_mark(path: &Path, mark: &[u8]) {
+    #[cfg(windows)]
+    {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        let _ = std::fs::write(stream, mark);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, mark);
     }
 }
 

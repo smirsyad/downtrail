@@ -307,9 +307,7 @@ mod imp {
     }
 
 
-    // ---------------------------------------------------------------------------------------
     // Taskbar preview buttons (Pause all / Resume all) and the jump list (right-click menu)
-    // ---------------------------------------------------------------------------------------
 
     /// Commands from the jump list or the preview buttons (`Command::*` as numbers).
     pub mod command {
@@ -1275,6 +1273,68 @@ mod imp {
         (unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) } != 0).then_some(avail)
     }
 
+    /// Windows' "Animation effects" is off (Settings > Accessibility > Visual effects), the
+    /// desktop's reduced-motion preference. False when unknown.
+    pub fn animations_off() -> bool {
+        const SPI_GETCLIENTAREAANIMATION: u32 = 0x1042;
+        #[link(name = "user32")]
+        extern "system" {
+            fn SystemParametersInfoW(action: u32, param: u32, out: *mut core::ffi::c_void, win_ini: u32) -> i32;
+        }
+        let mut on: i32 = 1;
+        unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut on as *mut i32 as *mut _, 0) != 0 && on == 0 }
+    }
+
+    /// Keeps Windows from sleeping on its own (the display may still turn off), or lets it again.
+    /// A power request, so `powercfg /requests` names Downtrail, and Windows drops it when the app exits.
+    pub fn keep_awake(on: bool) {
+        static REQUEST: AtomicIsize = AtomicIsize::new(0);
+        static HELD: AtomicBool = AtomicBool::new(false);
+        const POWER_REQUEST_SYSTEM_REQUIRED: i32 = 1;
+        const POWER_REQUEST_CONTEXT_SIMPLE_STRING: u32 = 1;
+        #[repr(C)]
+        struct ReasonContext {
+            version: u32,
+            flags: u32,
+            reason: *const u16,
+            // The rest of the union (the detailed, localized form).
+            _detailed: [usize; 2],
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn PowerCreateRequest(context: *const ReasonContext) -> isize;
+            fn PowerSetRequest(request: isize, kind: i32) -> i32;
+            fn PowerClearRequest(request: isize, kind: i32) -> i32;
+        }
+        if HELD.load(Ordering::Relaxed) == on {
+            return;
+        }
+        let mut request = REQUEST.load(Ordering::Relaxed);
+        if request == 0 {
+            if !on {
+                return;
+            }
+            let reason: Vec<u16> = "Downtrail is downloading".encode_utf16().chain([0]).collect();
+            let context = ReasonContext { version: 0, flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, reason: reason.as_ptr(), _detailed: [0; 2] };
+            request = unsafe { PowerCreateRequest(&context) };
+            // INVALID_HANDLE_VALUE (-1) or null: no request, nothing to hold.
+            if request == 0 || request == -1 {
+                return;
+            }
+            REQUEST.store(request, Ordering::Relaxed);
+        }
+        let done = unsafe {
+            if on {
+                PowerSetRequest(request, POWER_REQUEST_SYSTEM_REQUIRED)
+            } else {
+                PowerClearRequest(request, POWER_REQUEST_SYSTEM_REQUIRED)
+            }
+        };
+        if done != 0 {
+            HELD.store(on, Ordering::Relaxed);
+        }
+    }
+
     /// Running on battery power (a laptop unplugged). False on desktops and when unknown.
     pub fn on_battery() -> bool {
         #[repr(C)]
@@ -1374,6 +1434,10 @@ mod imp {
         None
     }
     pub fn set_taskbar_badge(_n: usize) {}
+    pub fn animations_off() -> bool {
+        false
+    }
+    pub fn keep_awake(_on: bool) {}
     pub fn on_battery() -> bool {
         false
     }

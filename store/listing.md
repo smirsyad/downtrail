@@ -9,7 +9,7 @@ All links are filled in; the text below is ready to paste.
 |---|---|---|---|---|
 | Chrome Web Store | `dist/byterush-extension-chrome-0.1.1.zip` | `assets/chrome-store-icon-128.png` | `assets/screenshot-1…5-*-1280x800.png` | Small `assets/promo-small-440x280.png` (required), marquee `assets/promo-marquee-1400x560.png` (optional) |
 | Edge Add-ons | `dist/byterush-extension-chrome-0.1.1.zip` | `assets/edge-logo-300.png` | same 5 screenshots | Small `promo-small-440x280.png`, large `promo-marquee-1400x560.png` (both optional) |
-| Firefox AMO | `dist/byterush-extension-firefox-0.1.1.zip` | taken from the package | same 5 screenshots | — |
+| Firefox AMO | `dist/byterush-extension-firefox-0.1.1.zip` | taken from the package | same 5 screenshots | none |
 
 Rebuild the images with `scripts\render-store-assets.ps1` and the packages with `scripts\package-extension.ps1`.
 

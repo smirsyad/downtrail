@@ -865,14 +865,14 @@ impl App {
         };
         if let Some((text, a)) = self.sb_fade(&ctx, "limit", limit_text) {
             x += 10.0 * a;
-            let g = galley(text, fade(pal.accent, a));
+            let g = galley(text, fade(pal.accent_text, a));
             let r = Rect::from_min_size(pos2(x, top), g.size());
             if hit(ui, "limit", r, tr("sb.speed_tip")).clicked() {
                 ui.memory_mut(|m| m.toggle_popup(popup_id));
             }
             painter.rect_filled(r.expand2(vec2(6.0, 3.0)), 6.0, fade(pal.accent_soft, a));
             let w = g.size().x;
-            painter.galley(r.min, g, pal.accent);
+            painter.galley(r.min, g, pal.accent_text);
             // The counts after it slide over as it fades in or out.
             x += w * a;
         }
@@ -889,14 +889,14 @@ impl App {
         };
         if let Some((text, a)) = self.sb_fade(&ctx, "qlimit", queue_text) {
             x += 10.0 * a;
-            let g = galley(text, fade(pal.accent, a));
+            let g = galley(text, fade(pal.accent_text, a));
             let r = Rect::from_min_size(pos2(x, top), g.size());
             if hit(ui, "qlimit", r, tr("sb.queue_limit_tip")).clicked() {
                 self.actions.push(Action::OpenQueues);
             }
             painter.rect_filled(r.expand2(vec2(6.0, 3.0)), 6.0, fade(pal.accent_soft, a));
             let w = g.size().x;
-            painter.galley(r.min, g, pal.accent);
+            painter.galley(r.min, g, pal.accent_text);
             x += w * a;
         }
         #[allow(deprecated)]
@@ -975,7 +975,7 @@ impl App {
     }
 }
 
-/// The primary "Add" pill: plus icon and label, with hover glow and press feedback.
+/// The primary "Add" pill: plus icon and label, with hover and press feedback.
 /// The queue button: its icon and, with room, the queue's name ("▶ Main queue").
 /// `appear` (0..1) scales its width while it fades in or out.
 #[allow(clippy::too_many_arguments)]
@@ -1020,10 +1020,7 @@ fn add_button(ui: &mut Ui, pal: &Palette) -> egui::Response {
     let press = anim::bool_anim(ctx, id.with("p"), resp.is_pointer_button_down_on(), 30.0);
     let r = rect.shrink(press * 1.5);
     let painter = ui.painter();
-    if hover > 0.01 {
-        painter.rect_filled(r.translate(vec2(0.0, 3.0)).expand(1.0), 12.0, fade(pal.accent, 0.3 * hover));
-    }
-    painter.rect_filled(r, 10.0, lerp_color(pal.accent, Color32::WHITE, 0.12 * hover));
+    painter.rect_filled(r, 10.0, lerp_color(pal.accent_fill, pal.accent_fill_hover(), hover));
     if resp.has_focus() {
         widgets::focus_ring(painter, r, 10.0, pal);
     }

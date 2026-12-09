@@ -409,7 +409,7 @@ impl App {
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &tip));
                 let bh = anim::bool_anim(&ctx, id.with("qbtn_h"), b.hovered(), 20.0);
                 let a = toggle_a * alpha;
-                painter.circle_filled(c, 12.0 * (0.85 + 0.15 * toggle_a), fade(lerp_color(pal.surface2, pal.accent, bh), a));
+                painter.circle_filled(c, 12.0 * (0.85 + 0.15 * toggle_a), fade(lerp_color(pal.surface2, pal.accent_fill, bh), a));
                 painter.circle_stroke(c, 12.0, egui::Stroke::new(1.0f32, fade(lerp_color(pal.border, pal.accent, bh), a)));
                 let icon = if running { Icon::QueueStop } else { Icon::QueuePlay };
                 widgets::paint_icon_anim(&painter, c, 13.0, icon, fade(lerp_color(pal.text, pal.on_accent, bh), a), bh, 0.0);

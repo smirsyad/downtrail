@@ -92,6 +92,20 @@ pub fn enabled() -> bool {
     speed() > 0.01
 }
 
+/// Windows' "Animation effects" is off, read at most once a second.
+pub fn os_motion_off(ctx: &Context) -> bool {
+    let now = ctx.input(|i| i.time);
+    let id = Id::new("os_motion_off");
+    if let Some((t, off)) = ctx.data(|d| d.get_temp::<(f64, bool)>(id)) {
+        if now - t < 1.0 {
+            return off;
+        }
+    }
+    let off = crate::win32::animations_off();
+    ctx.data_mut(|d| d.insert_temp(id, (now, off)));
+    off
+}
+
 /// Frame-rate independent exponential approach towards `target`.
 /// `rate` is roughly "1 / time constant" in seconds. Keeps repainting until settled, at the
 /// display's refresh rate (see `set_frame_interval`).

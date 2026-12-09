@@ -53,7 +53,7 @@ textarea {
   color: inherit;
 }
 
-/* ---------- Entrance ---------- */
+/* Entrance */
 .anim {
   opacity: 0;
   transform: translateY(10px);
@@ -68,7 +68,7 @@ textarea {
   }
 }
 
-/* ---------- Brand ---------- */
+/* Brand */
 .hero {
   display: flex;
   align-items: center;
@@ -132,7 +132,7 @@ textarea {
   font-size: 11.5px;
 }
 
-/* ---------- Status pill ---------- */
+/* Status pill */
 .status {
   margin-left: auto;
   display: inline-flex;
@@ -203,7 +203,7 @@ textarea {
   }
 }
 
-/* ---------- Cards & rows ---------- */
+/* Cards and rows */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -231,7 +231,7 @@ textarea {
   font-size: 12px;
 }
 
-/* ---------- Switch ---------- */
+/* Switch */
 .switch {
   flex: none;
   position: relative;
@@ -272,7 +272,7 @@ textarea {
   transform: translateX(14px);
 }
 
-/* ---------- Inputs ---------- */
+/* Inputs */
 .field {
   width: 100%;
   padding: 9px 12px;
@@ -308,7 +308,7 @@ textarea.field {
   }
 }
 
-/* ---------- Buttons ---------- */
+/* Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -398,7 +398,7 @@ textarea.field {
   }
 }
 
-/* ---------- Toast ---------- */
+/* Toast */
 .toast {
   position: fixed;
   left: 50%;

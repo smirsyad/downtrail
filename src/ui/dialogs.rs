@@ -16,9 +16,7 @@ use parking_lot::Mutex;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-// ---------------------------------------------------------------------------
-// Modal shell: dimmed backdrop + dialog that fades, slides and scales in/out
-// ---------------------------------------------------------------------------
+// Modal shell: dimmed backdrop, and a dialog that fades in while growing from where it was opened
 
 pub struct ModalOut {
     pub visible: bool,
@@ -41,7 +39,7 @@ pub fn modal(
         return ModalOut { visible: false, backdrop_clicked: false };
     }
     // Opened by a click (the Add button, the gear…): it grows out of that spot and shrinks back
-    // into it. Opened from the keyboard: from the centre, as before.
+    // into it. Opened from the keyboard: from the centre.
     let clicked_at = d_last_click(ctx).filter(|(_, at)| ctx.input(|i| i.time) - at < 0.6).map(|(p, _)| p);
     let origin: Option<egui::Pos2> = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(origin_id, || clicked_at));
     let screen = ctx.screen_rect();
@@ -59,7 +57,7 @@ pub fn modal(
     let ease = anim::ease_out_cubic(t);
     let area = egui::Area::new(id)
         .order(Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, if origin.is_some() { 0.0 } else { (1.0 - ease) * 28.0 }))
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
             ui.multiply_opacity(t);
             Frame::default()
@@ -269,7 +267,7 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
 /// Accent-coloured text that underlines on hover and acts like a link.
 fn link(ui: &mut Ui, pal: &Palette, text: &str) -> Response {
     let hovered = ui.ctx().memory(|m| m.data.get_temp::<bool>(Id::new(("link_h", text))).unwrap_or(false));
-    let mut rt = RichText::new(text).color(pal.accent);
+    let mut rt = RichText::new(text).color(pal.accent_text);
     if hovered {
         rt = rt.underline();
     }
@@ -321,9 +319,7 @@ fn close_requested(ctx: &Context, open: bool, out: &ModalOut) -> bool {
     out.backdrop_clicked || (open && ctx.input(|i| i.key_pressed(Key::Escape)))
 }
 
-// ---------------------------------------------------------------------------
 // Add download
-// ---------------------------------------------------------------------------
 
 pub struct AddRequest {
     pub urls: Vec<String>,
@@ -737,8 +733,8 @@ impl AddDialog {
                 let mut undo = false;
                 widgets::reveal(ui, Id::new("add_rule_line"), rule_site.is_some(), |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(trf("add.rule", &[("site", &site)])).size(12.0).color(pal.accent));
-                        if link(ui, pal, tr("add.rule_off")).clicked() {
+                        ui.label(RichText::new(trf("add.rule", &[("site", &site)])).size(12.0).color(pal.accent_text));
+if link(ui, pal, tr("add.rule_off")).clicked() {
                             undo = true;
                         }
                     });
@@ -976,9 +972,7 @@ impl AddDialog {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Settings
-// ---------------------------------------------------------------------------
 
 pub struct SettingsDialog {
     pub open: bool,
@@ -1137,7 +1131,7 @@ impl SettingsDialog {
                         egui::DragValue::new(&mut r.limit_kbps)
                             .range(0..=10_000_000)
                             .speed(16.0)
-                            .custom_formatter(|v, _| if v < 1.0 { "—".into() } else { kbps_text(v) })
+                            .custom_formatter(|v, _| if v < 1.0 { tr("menu.limit_none").to_string() } else { kbps_text(v) })
                             .custom_parser(|t| kbps_parse(t).or(Some(0.0))),
                     );
                     ui.add_space(12.0);
@@ -1308,6 +1302,8 @@ impl SettingsDialog {
         toggle_row(ui, pal, tr("set.clipboard"), tr("set.clipboard_sub"), &mut self.s.clipboard_watch);
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.auto_resume"), tr("set.auto_resume_sub"), &mut self.s.auto_resume);
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.keep_awake"), tr("set.keep_awake_sub"), &mut self.s.keep_awake);
         ui.add_space(6.0);
         let sub = trf("set.retry_sub", &[("n", &self.s.retry_max)]);
         toggle_row(ui, pal, tr("set.retry"), &sub, &mut self.s.retry_failed);
@@ -1541,10 +1537,16 @@ impl SettingsDialog {
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.celebrate"), tr("set.celebrate_sub"), &mut self.s.celebrate);
         ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.reduce"), tr("set.reduce_sub"), &mut self.s.reduce_motion);
+        // Windows' own "Animation effects" switch wins: shown on, and changed there.
+        let os_off = anim::os_motion_off(ui.ctx());
+        if os_off {
+            ui.add_enabled_ui(false, |ui| toggle_row(ui, pal, tr("set.reduce"), tr("set.reduce_os"), &mut true));
+        } else {
+            toggle_row(ui, pal, tr("set.reduce"), tr("set.reduce_sub"), &mut self.s.reduce_motion);
+        }
         ui.add_space(6.0);
         field_label(ui, pal, tr("set.anim_speed"));
-        ui.add_enabled_ui(!self.s.reduce_motion, |ui| {
+        ui.add_enabled_ui(!self.s.reduce_motion && !os_off, |ui| {
             ui.horizontal(|ui| {
                 widgets::named_slider(ui, &mut self.s.anim_speed, 0.25..=2.5, tr("set.anim_speed"), |s| s, |d| d.suffix("×").fixed_decimals(2).speed(0.01))
             })
@@ -1646,9 +1648,7 @@ fn theme_card(ui: &mut Ui, pal: &Palette, id: ThemeId, selected: bool, accent: C
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-// ---------------------------------------------------------------------------
 // Queues & scheduler
-// ---------------------------------------------------------------------------
 
 pub struct QueueDialog {
     pub open: bool,
@@ -1746,7 +1746,7 @@ impl QueueDialog {
                             egui::DragValue::new(&mut kbps)
                                 .range(0..=10_000_000)
                                 .speed(16.0)
-                                .custom_formatter(|v, _| if v < 1.0 { "—".into() } else { kbps_text(v) })
+                                .custom_formatter(|v, _| if v < 1.0 { tr("menu.limit_none").to_string() } else { kbps_text(v) })
                                 .custom_parser(|t| kbps_parse(t).or(Some(0.0))),
                         );
                         let r = widgets::named(r, tr("q.limit"));
@@ -1835,9 +1835,7 @@ fn time_edit(ui: &mut Ui, h: &mut u8, m: &mut u8, what: &str) {
     widgets::named(r, &trf("a11y.minutes", &[("what", &what)]));
 }
 
-// ---------------------------------------------------------------------------
 // Delete confirmation
-// ---------------------------------------------------------------------------
 
 pub struct DeleteDialog {
     pub open: bool,
@@ -1888,9 +1886,7 @@ impl DeleteDialog {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Refresh link
-// ---------------------------------------------------------------------------
 
 /// What the refresh dialog ended with.
 pub enum RefreshOutcome {
@@ -1996,9 +1992,7 @@ impl RefreshDialog {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Close: minimize to tray or quit
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CloseChoice {
@@ -2057,9 +2051,7 @@ impl CloseDialog {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Download usage (opened from the line under the logo)
-// ---------------------------------------------------------------------------
 
 /// Three columns under the usage chart: top sites, file types, busiest hours.
 fn breakdown_section(ui: &mut Ui, pal: &Palette, b: &Breakdown) {
@@ -2428,7 +2420,7 @@ fn release_notes(ui: &mut Ui, pal: &Palette, state: &ReleasesState) {
                 ui.label(RichText::new(format!("Downtrail {}", note.version)).size(15.0).color(pal.text));
                 ui.label(RichText::new(&note.date).size(12.0).color(pal.text_faint));
                 if current {
-                    ui.label(RichText::new(tr("about.changelog_current")).size(12.0).color(pal.accent));
+                    ui.label(RichText::new(tr("about.changelog_current")).size(12.0).color(pal.accent_text));
                 }
             });
             for (kind, text) in release_lines(&note.body) {
@@ -2523,9 +2515,7 @@ mod release_notes_tests {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Keyboard shortcuts (Ctrl+/ or ?)
-// ---------------------------------------------------------------------------
 
 pub struct ShortcutsDialog {
     pub open: bool,

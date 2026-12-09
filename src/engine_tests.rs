@@ -197,6 +197,18 @@ fn multi_connection_download_is_byte_exact() {
     assert!(rec.segments.is_empty());
     assert_eq!(rec.downloaded(), data.len() as u64);
     assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+    // Marked as coming from the internet, with the link it came from.
+    if cfg!(windows) {
+        let mark = String::from_utf8(util::read_mark(&rec.path()).expect("a Mark of the Web")).unwrap();
+        assert!(mark.starts_with("[ZoneTransfer]\r\nZoneId=3\r\n"), "{mark}");
+        assert!(mark.contains(&format!("HostUrl=http://127.0.0.1:{port}/files/data.bin")), "{mark}");
+    }
+}
+
+#[test]
+fn the_mark_of_the_web_leaves_out_sign_in_details() {
+    let mark = String::from_utf8(util::web_mark("https://user:secret@example.com/a.zip?x=1", Some("https://example.com/page"))).unwrap();
+    assert_eq!(mark, "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://example.com/page\r\nHostUrl=https://example.com/a.zip?x=1\r\n");
 }
 
 #[test]
@@ -217,6 +229,106 @@ fn pause_then_resume_completes_correctly() {
     let rec = wait(&e, id, 40, |i| i.rec.lock().status == Status::Completed);
     assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
     assert_eq!(rec.downloaded(), data.len() as u64);
+}
+
+/// The file a versioned test server hands out, and its ETag (none: no ETag header).
+type Version = Arc<parking_lot::Mutex<(Arc<Vec<u8>>, Option<&'static str>)>>;
+
+/// A ranged file server whose file can be swapped between requests, about 3 MB/s per connection.
+async fn serve_versioned(version: Version) -> u16 {
+    let l = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else { return };
+            let version = version.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let mut req = Vec::new();
+                loop {
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    req.extend_from_slice(&buf[..n]);
+                    if req.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                let text = String::from_utf8_lossy(&req).to_lowercase();
+                let (data, etag) = version.lock().clone();
+                let total = data.len();
+                let (status, start, end) = match text.lines().find_map(|l| l.strip_prefix("range: bytes=")) {
+                    Some(r) => {
+                        let (a, b) = r.trim().split_once('-').unwrap();
+                        let b = if b.is_empty() { total - 1 } else { b.parse::<usize>().unwrap().min(total - 1) };
+                        (206, a.parse::<usize>().unwrap(), b + 1)
+                    }
+                    None => (200, 0, total),
+                };
+                let mut head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n", end - start);
+                if status == 206 {
+                    head += &format!("Content-Range: bytes {}-{}/{}\r\n", start, end - 1, total);
+                }
+                if let Some(tag) = etag {
+                    head += &format!("ETag: \"{tag}\"\r\n");
+                }
+                head += "\r\n";
+                if s.write_all(head.as_bytes()).await.is_err() {
+                    return;
+                }
+                for chunk in data[start..end].chunks(16 * 1024) {
+                    if s.write_all(chunk).await.is_err() {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+        }
+    });
+    port
+}
+
+/// Pauses a download partway, swaps the server's file, resumes, and returns the finished
+/// record and whether the log says it started over.
+fn resume_after_swap(name: &str, before: (Vec<u8>, Option<&'static str>), after: (Vec<u8>, Option<&'static str>)) -> (DownloadRecord, bool) {
+    let e = env(name);
+    let version: Version = Arc::new(parking_lot::Mutex::new((Arc::new(before.0), before.1)));
+    let port = e.rt.block_on(serve_versioned(version.clone()));
+    let id = add(&e, port, 4);
+    wait(&e, id, 10, |i| i.rec.lock().downloaded() > 512 * 1024);
+    e.engine.pause(id);
+    let paused = wait(&e, id, 10, |i| !i.is_running());
+    assert!(paused.downloaded() < paused.total_size.unwrap(), "finished before the pause");
+    *version.lock() = (Arc::new(after.0), after.1);
+    e.engine.start(id);
+    let rec = wait(&e, id, 40, |i| i.rec.lock().status == Status::Completed);
+    let item = e.engine.items().into_iter().find(|i| i.id == id).unwrap();
+    let restarted = item.log_entries().iter().any(|(_, l)| matches!(l, LogEntry::ServerFileChanged));
+    (rec, restarted)
+}
+
+#[test]
+fn resume_starts_over_when_the_server_file_changed() {
+    let old = pattern(8 * 1024 * 1024);
+    let new: Vec<u8> = old.iter().map(|b| b ^ 0x5a).collect();
+    // A new ETag tells it apart.
+    let (rec, restarted) = resume_after_swap("swap-etag", (old.clone(), Some("v1")), (new.clone(), Some("v2")));
+    assert!(restarted);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), new);
+    // No ETag at all: the downloaded pieces are compared with the server's.
+    let (rec, restarted) = resume_after_swap("swap-bytes", (old, None), (new.clone(), None));
+    assert!(restarted);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), new);
+}
+
+#[test]
+fn resume_keeps_progress_when_only_the_etag_changed() {
+    // Servers behind a load balancer can give one file different ETags.
+    let data = pattern(8 * 1024 * 1024);
+    let (rec, restarted) = resume_after_swap("swap-tag-only", (data.clone(), Some("node-a")), (data.clone(), Some("node-b")));
+    assert!(!restarted);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), data);
 }
 
 #[test]
@@ -681,9 +793,7 @@ fn defender_scan() {
     let _ = std::fs::remove_file(&p);
 }
 
-// ---------------------------------------------------------------------------
 // Finding published checksums
-// ---------------------------------------------------------------------------
 
 type Routes = std::collections::HashMap<String, (u16, &'static str, String, Vec<u8>)>;
 
@@ -968,9 +1078,7 @@ fn portable_marker_moves_the_data_folder() {
     assert_eq!(portable_dir(), None);
 }
 
-// ---------------------------------------------------------------------------
-// 0.2.4: automatic retries, queue speed limit, log kept across restarts
-// ---------------------------------------------------------------------------
+// Automatic retries, queue speed limit, log kept across restarts
 
 fn add_to(e: &Env, url: String, queue_id: Option<u64>) -> u64 {
     e.engine.add(AddOptions {
@@ -1191,9 +1299,18 @@ fn zip_is_unpacked_into_its_own_folder_and_never_outside_it() {
     assert_eq!(std::fs::read(folder.join("a.txt")).unwrap(), b"hello");
     assert_eq!(std::fs::read(folder.join("sub").join("b.txt")).unwrap(), b"world");
     assert!(!e.dir.join("escaped.txt").exists());
-    // Unpacking again doesn't mix into the first folder.
+    // An archive without a Mark of the Web gives files without one.
+    assert_eq!(util::read_mark(&folder.join("a.txt")), None);
+    // Unpacking again doesn't mix into the first folder. The archive now has a mark (as one
+    // downloaded from the internet does), and every unpacked file gets it.
+    let mark = util::web_mark("https://example.com/photos.zip", None);
+    util::write_mark(&zip_path, &mark);
     let (again, _) = extract_archive(&zip_path).unwrap();
     assert_eq!(again, e.dir.join("photos (2)"));
+    if cfg!(windows) {
+        assert_eq!(util::read_mark(&again.join("a.txt")).as_deref(), Some(mark.as_slice()));
+        assert_eq!(util::read_mark(&again.join("sub").join("b.txt")).as_deref(), Some(mark.as_slice()));
+    }
     // Not a zip: an error, and no folder left behind.
     let bad = e.dir.join("bad.zip");
     std::fs::write(&bad, b"not a zip").unwrap();
@@ -1281,9 +1398,7 @@ fn walk(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-// ---------------------------------------------------------------------------
 // FTP
-// ---------------------------------------------------------------------------
 
 /// A small FTP server: anonymous login, SIZE, REST (unless `no_rest`), EPSV/PASV, RETR of
 /// `/files/data.bin`. Each data transfer streams from the REST offset.

@@ -35,7 +35,7 @@ Die Browser-Erweiterung (Chrome, Edge und andere Chromium-Browser sowie Firefox)
     <td align="center">Setzt nach Netzabbrüchen fort und wiederholt fehlgeschlagene Downloads; Seitenregeln haben einen eigenen Reiter</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Hauptfenster im hellen Design Daylight mit zwei laufenden Downloads und dem Detailbereich."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Hauptfenster im hellen Design Daylight mit drei laufenden Downloads und dem Detailbereich."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 helle und dunkle Designs; hier Daylight</td>
@@ -66,12 +66,13 @@ cargo run --example gen_icons --features icons
 | Downloads mit mehreren Verbindungen | Teilt eine Datei in bis zu 32 Teile, die parallel über getrennte HTTP/1.1-Verbindungen geladen werden (HTTP/2 würde sie in eine einzige zwängen), und schreibt sie direkt an ihre Position in einer vorab dimensionierten Sparse-Datei, sodass ein großer Download nicht auf die Festplatte wartet |
 | Dynamisches Aufteilen | Ist eine Verbindung fertig, übernimmt sie die Hälfte des größten verbleibenden Teils, sodass gegen Ende keine Verbindung untätig bleibt |
 | Rücksicht auf Limits | Bei `429`/`503` reduziert die App die Zahl der Verbindungen, statt abzubrechen; der abgelehnte Teil wird von einer freien Verbindung übernommen |
-| Pausieren / Fortsetzen | Der Fortschritt wird pro Teil gespeichert; jeder Teil macht dort weiter, wo er aufgehört hat, auch nach einem Neustart der App |
+| Pausieren / Fortsetzen | Der Fortschritt wird pro Teil gespeichert; jeder Teil macht dort weiter, wo er aufgehört hat, auch nach einem Neustart der App. Hat sich die Datei auf dem Server inzwischen geändert, beginnt der Download neu, statt zwei Versionen zu mischen |
 | Wiederholungen | Exponentielles Warten pro Verbindung; eine Verbindung, die weiter vorankommt, setzt ihren Zähler zurück |
 | Fortsetzen, wenn das Netz zurück ist | Downloads, die wegen eines Netzausfalls gestoppt sind, laufen von selbst weiter, sobald es wieder da ist (standardmäßig an) |
 | Fehlgeschlagene Downloads wiederholen | Ein durch einen Serverfehler (5xx, Ratenlimit) gestoppter Download wird nach 2, 5 und 10 Minuten erneut versucht, bis zu 3-mal, auch über einen Neustart hinweg (standardmäßig an). Die Liste zeigt, wann, und die Statusleiste zählt sie |
 | Schutz bei voller Festplatte | Hat ein Laufwerk nur noch 300 MB frei, pausieren Downloads mit einer Benachrichtigung, statt mittendrin abzubrechen |
 | Getaktete Verbindungen und Akku | Einstellungen → Allgemein: weiterlaufen, auf 1 MB/s drosseln oder pausieren; pausierte Downloads laufen weiter, sobald du wieder im unbegrenzten WLAN oder am Netzteil bist. Die Statusleiste zeigt, wann das gilt |
+| PC wach halten | Solange ein Download läuft, wechselt Windows nicht von selbst in den Energiesparmodus; der Bildschirm schaltet sich trotzdem ab (Einstellungen → Allgemein, standardmäßig an) |
 | Server ohne Range-Unterstützung | Werden automatisch erkannt; dann wird über eine einzige Verbindung geladen |
 | FTP | `ftp://`-Links (anonym oder mit Anmeldung im Link): Größe und Fortsetzbarkeit werden zuerst geprüft, und die Datei kommt über mehrere Verbindungen, wenn der Server es erlaubt |
 | Browser-Sitzungen | Von der Erweiterung gesendete Downloads nutzen Cookies, Referrer und User-Agent der Seite; lehnt ein Server diese Header ab, versucht die App es nur mit dem Cookie erneut |
@@ -84,6 +85,7 @@ cargo run --example gen_icons --features icons
 | Löschen | „Mit Datei löschen“ verschiebt Dateien in den Papierkorb (Einstellungen → Allgemein kann endgültig löschen); das Entfernen aus der Liste lässt sich rückgängig machen |
 | Prüfsummen | Downtrail findet die Prüfsumme, die die Seite eines Downloads veröffentlicht (Server-Header, Dateien im Stil von `SHA256SUMS` neben dem Download, das SHA-256 pro Asset bei GitHub oder den Hash, den die Downloadseite neben dem Link zeigt, gelesen von der Erweiterung), oder nimmt eine eingefügte, und prüft die fertige Datei. Liste, Detailbereich und eine Benachrichtigung zeigen das Ergebnis und die Herkunft; bei Abweichung gibt es erneutes Herunterladen oder Löschen; per Rechtsklick erneut prüfen oder die Prüfsumme kopieren. Schaltbar unter Einstellungen → Allgemein |
 | Virenscan | Optional: Microsoft Defender scannt jede fertige Datei, und Downtrail warnt bei einem Fund. Der Scan läuft auf deinem PC |
+| Mark of the Web | Fertige Dateien werden wie im Browser als aus dem Internet stammend markiert, sodass SmartScreen und die geschützte Ansicht von Office sie prüfen, bevor sie laufen oder sich öffnen. Aus einem markierten Archiv entpackte Dateien bekommen die Markierung auch |
 | Archive entpacken | Optional (Einstellungen → Allgemein): eine fertige `.zip`, `.7z`, `.tar` oder `.tar.gz` wird in einen gleichnamigen Ordner entpackt und auf Wunsch danach gelöscht; ein Archiv mit falscher Prüfsumme wird nicht entpackt, und nichts wird außerhalb des neuen Ordners geschrieben |
 | **Downloads hinzufügen** | |
 | Dateiinfos vorab | Der Dialog „Neuer Download“ holt Name, Größe und Fortsetzbarkeit vor dem Start und warnt vor Duplikaten |
@@ -113,7 +115,7 @@ cargo run --example gen_icons --features icons
 | Updates | Einstellungen → Über zeigt, wenn eine neuere Version auf GitHub ist (beim Start und einmal täglich, abschaltbar). **Jetzt aktualisieren** lädt den Installer, prüft ihn, installiert ihn und startet Downtrail neu; **Änderungen** zeigt die Versionshinweise |
 | Kompakte Titelleiste | Optional: Die Titelleiste des Systems wird durch eine eigene mit Minimieren/Maximieren/Schließen ersetzt, Ziehen zum Verschieben, Doppelklick zum Maximieren und Ränder zum Ändern der Größe |
 
-Bewegung zeigt Ursache und Wirkung: Sterne strömen hinter dem Logo, während du lädst, Dialoge wachsen aus der Stelle, an der du geklickt hast, eine Karte fliegt von **Herunterladen** in die neue Zeile, entfernte Zeilen fliegen in den Papierkorb, Abspielen und Pause gehen ineinander über, ein Prüfsummenergebnis erscheint wie ein Stempel, ein neues Höchsttempo bekommt ein „Neuer Rekord“-Glitzern, und Symbole reagieren leicht auf Zeiger und Klicks. Jede Animation läuft über [src/ui/anim.rs](src/ui/anim.rs), daher steuert **Einstellungen → Darstellung → Animationstempo / Bewegung reduzieren** alle.
+Bewegung zeigt Ursache und Wirkung: Sterne strömen hinter dem Logo, während du lädst, Dialoge wachsen aus der Stelle, an der du geklickt hast, eine Karte fliegt von **Herunterladen** in die neue Zeile, entfernte Zeilen fliegen in den Papierkorb, Abspielen und Pause gehen ineinander über, ein Prüfsummenergebnis erscheint wie ein Stempel, ein neues Höchsttempo bekommt ein „Neuer Rekord“-Glitzern, und Symbole reagieren leicht auf Zeiger und Klicks. Jede Animation läuft über [src/ui/anim.rs](src/ui/anim.rs), daher steuert **Einstellungen → Darstellung → Animationstempo / Bewegung reduzieren** alle. Sind die Animationseffekte in Windows ausgeschaltet, ist „Bewegung reduzieren“ von selbst an.
 
 <a id="browser-extension"></a>
 ## Browser-Erweiterung

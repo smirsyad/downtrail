@@ -202,9 +202,7 @@ pub fn paint_text_marked(
     rect
 }
 
-// ---------------------------------------------------------------------------
 // Buttons
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -229,7 +227,7 @@ pub fn set_keyboard_nav(on: bool) {
 /// Accent outline around a keyboard-focused control.
 pub fn focus_ring(painter: &Painter, rect: Rect, radius: f32, pal: &Palette) {
     if keyboard_nav() {
-        painter.rect_stroke(rect.expand(2.0), radius + 2.0, Stroke::new(2.0f32, pal.accent), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(2.0), radius + 2.0, Stroke::new(2.0f32, pal.accent_text), StrokeKind::Outside);
     }
 }
 
@@ -300,8 +298,11 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
     let r = rect.shrink(press * 1.5);
 
     let (base, hov, txt, stroke) = match kind {
-        Kind::Primary => (pal.accent, lerp_color(pal.accent, Color32::WHITE, 0.14), pal.on_accent, None),
-        Kind::Danger => (pal.danger, lerp_color(pal.danger, Color32::WHITE, 0.14), Color32::WHITE, None),
+        Kind::Primary => (pal.accent_fill, pal.accent_fill_hover(), pal.on_accent, None),
+        Kind::Danger => {
+            let fill = super::theme::fill_under(pal.danger, Color32::WHITE);
+            (fill, super::theme::fill_hover(fill, Color32::WHITE), Color32::WHITE, None)
+        }
         Kind::Secondary => (
             pal.surface2,
             lerp_color(pal.surface2, pal.accent, 0.16),
@@ -316,13 +317,6 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
         ),
     };
     let painter = ui.painter();
-    if matches!(kind, Kind::Primary | Kind::Danger) && hover > 0.01 {
-        painter.rect_filled(
-            r.translate(vec2(0.0, 3.0)).expand(1.0),
-            10.0,
-            fade(base, 0.28 * hover * alpha),
-        );
-    }
     painter.rect_filled(r, 8.0, fade(lerp_color(base, hov, hover), alpha));
     if resp.has_focus() {
         focus_ring(painter, r, 8.0, pal);
@@ -456,7 +450,7 @@ fn segmented_with(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], icons: O
     painter.rect_filled(rect, 9.0, pal.input);
     painter.rect_stroke(rect, 9.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
     let ind = Rect::from_min_size(pos2(ind_l, rect.top()), vec2(ind_w, h)).shrink(3.0);
-    painter.rect_filled(ind, 7.0, pal.accent);
+    painter.rect_filled(ind, 7.0, pal.accent_fill);
     let mut changed = false;
     for (i, opt) in options.iter().enumerate() {
         let r = Rect::from_min_size(pos2(lefts[i], rect.top()), vec2(widths[i], h));
@@ -502,7 +496,7 @@ pub fn chip(ui: &mut Ui, pal: &Palette, id: Id, text: &str, selected: bool) -> R
     let s = anim::bool_anim(ctx, id.with("s"), selected, 14.0);
     let h = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
     let painter = ui.painter();
-    let fill = lerp_color(lerp_color(pal.surface2, pal.row_hover, h), pal.accent, s);
+    let fill = lerp_color(lerp_color(pal.surface2, pal.row_hover, h), pal.accent_fill, s);
     painter.rect_filled(rect, 7.0, fill);
     if resp.has_focus() {
         focus_ring(&painter, rect, 7.0, pal);
@@ -835,9 +829,7 @@ pub fn pill_field(ui: &mut Ui, pal: &Palette, id: Id, icon: Option<Icon>, text: 
     resp
 }
 
-// ---------------------------------------------------------------------------
 // Painters
-// ---------------------------------------------------------------------------
 
 /// Horizontal gradient band: transparent -> color -> transparent.
 pub fn h_band(painter: &Painter, rect: Rect, color: Color32) {
@@ -1085,6 +1077,9 @@ pub fn scroll_cue_ex(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, 
     let hover = anim::bool_anim(&ctx, r.id.with("h"), r.hovered(), 16.0);
     painter.circle_filled(c, 11.0, fade(lerp_color(pal.surface2, pal.accent, 0.18 + 0.22 * hover), more_down));
     painter.circle_stroke(c, 11.0, Stroke::new(1.0f32, fade(pal.border, more_down)));
+    if r.has_focus() {
+        focus_ring(&painter, Rect::from_center_size(c, vec2(22.0, 22.0)), 11.0, pal);
+    }
     let st = Stroke::new(1.6f32, fade(lerp_color(pal.text_dim, pal.text, hover), more_down));
     let k = 4.0;
     painter.line_segment([pos2(c.x - k, c.y - k * 0.4), pos2(c.x, c.y + k * 0.6)], st);
@@ -1275,9 +1270,7 @@ pub fn icon_disc(painter: &Painter, center: Pos2, radius: f32, icon: &str, color
     );
 }
 
-// ---------------------------------------------------------------------------
 // Brand
-// ---------------------------------------------------------------------------
 
 /// Position (0..1) of a logo-space point along the brand gradient's axis.
 fn brand_t(x: f32, y: f32) -> f32 {
@@ -1484,9 +1477,7 @@ pub fn paint_wordmark_tinted(painter: &Painter, left_top: Pos2, size: f32, text_
     Rect::from_min_max(left_top, pos2(x, left_top.y + h))
 }
 
-// ---------------------------------------------------------------------------
 // Vector icons
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {

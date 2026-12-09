@@ -35,7 +35,7 @@ Ekstensi peramban pendamping (Chrome, Edge, peramban Chromium lainnya, dan Firef
     <td align="center">Melanjutkan setelah jaringan terputus dan mencoba ulang unduhan yang gagal; aturan situs memiliki tab sendiri</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Jendela utama dalam tema terang Daylight dengan dua unduhan berjalan dan panel detail."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Jendela utama dalam tema terang Daylight dengan tiga unduhan berjalan dan panel detail."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 tema terang dan gelap; di sini Daylight</td>
@@ -66,12 +66,13 @@ cargo run --example gen_icons --features icons
 | Unduhan multi-koneksi | Membagi berkas menjadi hingga 32 bagian yang diunduh paralel melalui koneksi HTTP/1.1 terpisah (HTTP/2 akan menyatukannya menjadi satu), ditulis langsung ke posisinya di berkas sparse yang sudah diberi ukuran, sehingga unduhan besar tidak menunggu disk |
 | Pembagian segmen dinamis | Saat sebuah koneksi selesai, ia mengambil alih separuh dari bagian terbesar yang tersisa, sehingga tidak ada koneksi yang menganggur di akhir |
 | Peka batas laju | Saat menerima `429`/`503`, aplikasi mengurangi jumlah koneksi alih-alih gagal; bagian yang ditolak diambil oleh koneksi yang kosong |
-| Jeda / lanjutkan | Progres disimpan per bagian; melanjutkan dari titik berhenti setiap bagian, bahkan setelah aplikasi dimulai ulang |
+| Jeda / lanjutkan | Progres disimpan per bagian; melanjutkan dari titik berhenti setiap bagian, bahkan setelah aplikasi dimulai ulang. Jika file di server berubah sementara itu, unduhan dimulai ulang alih-alih mencampur dua versi |
 | Percobaan ulang | Jeda eksponensial per koneksi; koneksi yang terus mengalami kemajuan mengatur ulang hitungan percobaannya |
 | Lanjutkan saat koneksi kembali | Unduhan yang berhenti karena jaringan hilang berlanjut sendiri saat jaringan kembali (aktif secara bawaan) |
 | Coba ulang unduhan yang gagal | Unduhan yang dihentikan galat server (5xx, dibatasi laju) dicoba lagi setelah 2, 5 dan 10 menit, hingga 3 kali, bahkan setelah dimulai ulang (aktif secara bawaan). Daftar menunjukkan waktunya, dan bilah status menghitungnya |
 | Pelindung disk penuh | Saat sisa ruang drive tinggal 300 MB, unduhan dijeda dengan notifikasi alih-alih gagal di tengah jalan |
 | Koneksi berkuota dan baterai | Pengaturan → Umum: tetap berjalan, melambat ke 1 MB/s, atau dijeda; unduhan yang dijeda berlanjut saat kembali ke Wi-Fi tanpa kuota atau tersambung ke listrik. Bilah status menunjukkan saat ini berlaku |
+| Jaga PC tetap menyala | Selama unduhan berjalan, Windows tidak masuk mode tidur sendiri; layar tetap bisa mati (Pengaturan → Umum, aktif secara bawaan) |
 | Server tanpa dukungan range | Terdeteksi otomatis; beralih ke satu aliran |
 | FTP | Tautan `ftp://` (anonim, atau dengan login di tautan): ukuran dan kemampuan melanjutkan diperiksa lebih dulu, dan berkas diunduh lewat beberapa koneksi jika server mengizinkan |
 | Sesi peramban | Unduhan dari ekstensi memakai cookie, referrer dan user agent halaman; jika server menolak header peramban, aplikasi mencoba lagi hanya dengan cookie |
@@ -84,6 +85,7 @@ cargo run --example gen_icons --features icons
 | Menghapus | "Hapus beserta berkas" memindahkan berkas ke Recycle Bin (Pengaturan → Umum dapat menghapus permanen); menghapus dari daftar dapat dibatalkan |
 | Checksum | Downtrail menemukan checksum yang diterbitkan situs unduhan (header server, berkas bergaya `SHA256SUMS` di samping unduhan, SHA-256 per aset GitHub, atau hash yang ditampilkan halaman unduhan di samping tautan, dibaca oleh ekstensi peramban) atau menerima yang Anda tempelkan, lalu memeriksa berkas yang selesai. Daftar, panel detail dan notifikasi menunjukkan hasil dan asal checksum; jika tidak cocok, tersedia pilihan unduh ulang atau hapus berkas; klik kanan untuk memeriksa ulang atau menyalin checksum. Dapat diatur di Pengaturan → Umum |
 | Pemindaian virus | Opsional: Microsoft Defender memindai setiap berkas yang selesai dan Downtrail memperingatkan jika ditemukan ancaman. Pemindaian berjalan di PC Anda |
+| Mark of the Web | Berkas yang selesai ditandai berasal dari internet, seperti yang dilakukan peramban, sehingga SmartScreen dan Tampilan Terproteksi Office memeriksanya sebelum dijalankan atau dibuka. Berkas yang diekstrak dari arsip bertanda juga mendapat tanda itu |
 | Ekstrak arsip | Opsional (Pengaturan → Umum): `.zip`, `.7z`, `.tar` atau `.tar.gz` yang selesai diekstrak ke folder bernama sama, lalu dapat dihapus; arsip yang checksum-nya tidak cocok tidak diekstrak, dan tidak ada yang ditulis di luar folder baru |
 | **Menambah unduhan** | |
 | Pemeriksaan info berkas | Dialog Unduhan baru mengambil nama, ukuran dan dukungan pelanjutan sebelum dimulai, dan memperingatkan duplikat |
@@ -113,7 +115,7 @@ cargo run --example gen_icons --features icons
 | Pembaruan | Pengaturan → Tentang memberi tahu jika ada rilis lebih baru di GitHub (saat mulai dan sekali sehari, dapat dimatikan). **Perbarui sekarang** mengunduh penginstal, memeriksanya, memasangnya dan memulai ulang Downtrail; **Catatan perubahan** menampilkan catatan rilis |
 | Bilah judul ringkas | Opsional: bilah judul sistem diganti bilah milik aplikasi dengan minimalkan/maksimalkan/tutup, seret untuk memindahkan, klik ganda untuk memaksimalkan dan tepi untuk mengubah ukuran |
 
-Animasi dipakai untuk menunjukkan sebab dan akibat: bintang mengalir di belakang logo saat mengunduh, dialog membesar dari titik yang diklik, kartu melayang dari **Unduh** ke baris baru, baris yang dihapus terbang ke tempat sampah, tombol putar dan jeda saling berubah bentuk, hasil checksum muncul seperti stempel, kecepatan tertinggi baru mendapat kilau "Rekor baru", dan ikon sedikit bereaksi terhadap kursor dan klik. Semua animasi melewati [src/ui/anim.rs](src/ui/anim.rs), sehingga **Pengaturan → Tampilan → Kecepatan animasi / Kurangi gerakan** mengatur semuanya.
+Animasi dipakai untuk menunjukkan sebab dan akibat: bintang mengalir di belakang logo saat mengunduh, dialog membesar dari titik yang diklik, kartu melayang dari **Unduh** ke baris baru, baris yang dihapus terbang ke tempat sampah, tombol putar dan jeda saling berubah bentuk, hasil checksum muncul seperti stempel, kecepatan tertinggi baru mendapat kilau "Rekor baru", dan ikon sedikit bereaksi terhadap kursor dan klik. Semua animasi melewati [src/ui/anim.rs](src/ui/anim.rs), sehingga **Pengaturan → Tampilan → Kecepatan animasi / Kurangi gerakan** mengatur semuanya. Jika efek animasi dimatikan di Windows, Kurangi gerakan aktif dengan sendirinya.
 
 <a id="browser-extension"></a>
 ## Ekstensi peramban

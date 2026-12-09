@@ -9,7 +9,7 @@ use crate::util;
 use anyhow::{anyhow, bail, Context as _, Result};
 use futures_util::StreamExt;
 use parking_lot::{Mutex, RwLock};
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, RANGE};
+use reqwest::header::{CONTENT_DISPOSITION, CONTENT_RANGE, ETAG, LAST_MODIFIED, RANGE};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -109,6 +109,8 @@ pub enum LogEntry {
     ExtractSkipped,
     /// The archive was deleted after unpacking (Settings).
     ArchiveDeleted,
+    /// On resuming, the server had a different file under the link: started over.
+    ServerFileChanged,
 }
 
 /// Log lines kept per download.
@@ -179,6 +181,8 @@ pub struct ProbeInfo {
     pub file_name: Option<String>,
     /// A checksum the server states in its headers.
     pub checksum: Option<String>,
+    /// The file's version: a strong ETag, else its Last-Modified date.
+    pub validator: Option<String>,
 }
 
 /// Looking for a new link's published checksum (`Engine::probe`), for the New download dialog.
@@ -247,9 +251,7 @@ fn with_headers(mut req: reqwest::RequestBuilder, headers: &Headers, url: &str) 
     req
 }
 
-// ---------------------------------------------------------------------------
 // Speed limiter (token bucket that allows short debt)
-// ---------------------------------------------------------------------------
 
 pub struct Limiter {
     rate: AtomicU64,
@@ -293,9 +295,7 @@ impl Limiter {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Items
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 pub struct Stats {
@@ -405,9 +405,7 @@ impl Item {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Engine
-// ---------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -897,7 +895,6 @@ impl Engine {
         self.0.mark_dirty();
     }
 
-    /// Pauses every running download.
     pub fn pause_all(&self) {
         let ids: Vec<u64> = self.0.items.read().iter().filter(|i| i.is_running()).map(|i| i.rec.lock().id).collect();
         for id in ids {
@@ -1219,6 +1216,7 @@ impl Engine {
             speed_limit_kbps: 0,
             queue_id: o.queue_id,
             headers: o.headers,
+            validator: None,
             checksum_lookup: o.checksum.is_none() && o.find_checksum && inner.settings.read().find_checksums && web,
             checksum: o.checksum,
             checksum_ok: None,
@@ -2161,6 +2159,9 @@ async fn tick_loop(inner: Arc<Inner>) {
         crate::perf::time("engine.tick_stats", || inner.tick_stats(now.duration_since(last).as_secs_f64()));
         last = now;
         crate::perf::time("engine.tick_queues", || inner.tick_queues());
+        // No sleep in the middle of a download (Settings: Keep the PC awake).
+        let running = inner.items.read().iter().any(|i| i.is_running());
+        crate::win32::keep_awake(running && inner.settings.read().keep_awake);
         n += 1;
         // Automatic cleanup of old finished downloads: shortly after start, then every minute.
         if n % 120 == 6 {
@@ -2202,9 +2203,7 @@ async fn tick_loop(inner: Arc<Inner>) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Networking
-// ---------------------------------------------------------------------------
 
 /// Probes with the browser's headers. Some servers reject a browser user-agent or referer
 /// coming from a non-browser client, so on failure it retries with only the cookie and
@@ -2233,7 +2232,7 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
     if crate::ftp::is_ftp(url) {
         let u = crate::ftp::parse(url)?;
         let (size, resumable) = crate::ftp::probe(&u).await?;
-        return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None });
+        return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None, validator: None });
     }
     let resp = with_headers(client.get(url), headers, url)
         .header(RANGE, "bytes=0-0")
@@ -2260,12 +2259,67 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
     } else {
         (resp.content_length(), false)
     };
+    // Weak ETags (W/"…") only promise "equivalent", not the same bytes, so they don't count.
+    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).filter(|e| !e.starts_with("W/")).map(|e| format!("etag {e}"));
+    let modified = headers.get(LAST_MODIFIED).and_then(|v| v.to_str().ok()).map(|d| format!("date {d}"));
     Ok(ProbeInfo {
         size,
         resumable,
         file_name: cd_name.or(url_name).map(|n| util::sanitize_filename(&n)),
         checksum: checksum::from_headers(headers),
+        validator: etag.or(modified),
     })
+}
+
+/// Whether the server's file changed since these parts were fetched. Without a matching tag
+/// (load balancers can differ), a few downloaded pieces are compared, so a false alarm keeps progress.
+async fn server_file_changed(client: &reqwest::Client, rec: &DownloadRecord, info: &ProbeInfo) -> bool {
+    if let (Some(old), Some(new)) = (rec.total_size, info.size) {
+        if old != new {
+            return true;
+        }
+    }
+    if rec.validator.is_some() && rec.validator == info.validator {
+        return false;
+    }
+    const PIECE: u64 = 16 * 1024;
+    // Up to three pieces: the start of the file, and the end of the two longest downloaded runs.
+    let mut runs: Vec<(u64, u64)> = rec.segments.iter().filter(|s| s.downloaded > 0).map(|s| (s.start, s.pos())).collect();
+    runs.sort_by_key(|(a, b)| std::cmp::Reverse(b - a));
+    let mut pieces: Vec<(u64, u64)> = Vec::new();
+    if let Some(first) = rec.segments.iter().find(|s| s.start == 0 && s.downloaded > 0) {
+        pieces.push((0, first.pos().min(PIECE)));
+    }
+    for (a, b) in runs.into_iter().take(2) {
+        pieces.push((b.saturating_sub(PIECE).max(a), b));
+    }
+    pieces.retain(|(a, b)| b > a);
+    pieces.dedup();
+    let Ok(file) = std::fs::File::open(rec.path()) else { return false };
+    for (a, b) in pieces {
+        let mut local = vec![0u8; (b - a) as usize];
+        if read_at(&file, &mut local, a).is_err() {
+            return false;
+        }
+        let req = with_headers(client.get(&rec.url), &rec.headers, &rec.url).header(RANGE, format!("bytes={a}-{}", b - 1));
+        let Ok(resp) = req.send().await else { return false };
+        if resp.status() != StatusCode::PARTIAL_CONTENT {
+            return false;
+        }
+        let Ok(remote) = resp.bytes().await else { return false };
+        if remote.as_ref() != local.as_slice() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Reads exactly `buf.len()` bytes at `offset`.
+fn read_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = file;
+    f.seek(SeekFrom::Start(offset))?;
+    f.read_exact(buf)
 }
 
 /// Running downloads' parts between full saves, next to the state file.
@@ -2387,20 +2441,25 @@ fn inside(folder: &std::path::Path, entry: &str) -> Option<PathBuf> {
     any.then_some(out)
 }
 
-/// Writes one archive entry's bytes to `out`, making its folders.
-fn write_entry(out: &std::path::Path, data: &mut dyn std::io::Read) -> Result<()> {
+/// Writes one archive entry's bytes to `out`, making its folders, with the archive's Mark of
+/// the Web if it had one.
+fn write_entry(out: &std::path::Path, data: &mut dyn std::io::Read, mark: Option<&[u8]>) -> Result<()> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut w = std::fs::File::create(out).with_context(|| format!("cannot create {}", out.display()))?;
     std::io::copy(data, &mut w).with_context(|| format!("cannot unpack {}", out.display()))?;
+    if let Some(mark) = mark {
+        util::write_mark(out, mark);
+    }
     Ok(())
 }
 
 /// Unpacks a .zip, .tar, .tar.gz/.tgz or .7z into a new folder beside it, named after it
 /// ("photos.zip" → "photos", or "photos (2)" if that exists). Entries that would land outside
-/// the folder are skipped, and so are links (tar). Returns the folder and how many files it
-/// wrote. On failure the half-made folder goes.
+/// the folder are skipped, and so are links (tar). The archive's Mark of the Web carries over
+/// to the files, as when Windows unpacks it. Returns the folder and how many files it wrote.
+/// On failure the half-made folder goes.
 pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)> {
     const MAX_ENTRIES: usize = 200_000;
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -2437,6 +2496,8 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
         .find(|p| !p.exists())
         .ok_or_else(|| anyhow!("no free folder name for {stem}"))?;
     std::fs::create_dir_all(&folder).with_context(|| format!("cannot create {}", folder.display()))?;
+    let mark = util::read_mark(path);
+    let mark = mark.as_deref();
     let result = (|| -> Result<usize> {
         let mut files = 0;
         match kind {
@@ -2448,7 +2509,7 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
                     if entry.is_dir() {
                         std::fs::create_dir_all(&out)?;
                     } else {
-                        write_entry(&out, &mut entry)?;
+                        write_entry(&out, &mut entry, mark)?;
                         files += 1;
                     }
                 }
@@ -2468,7 +2529,7 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
                     match entry.header().entry_type() {
                         tar::EntryType::Directory => std::fs::create_dir_all(&out)?,
                         tar::EntryType::Regular | tar::EntryType::Continuous => {
-                            write_entry(&out, &mut entry)?;
+                            write_entry(&out, &mut entry, mark)?;
                             files += 1;
                         }
                         // Links and devices are left out: they could point outside the folder.
@@ -2486,7 +2547,7 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
                     };
                     if entry.is_directory() {
                         std::fs::create_dir_all(&out)?;
-                    } else if let Err(e) = write_entry(&out, data) {
+                    } else if let Err(e) = write_entry(&out, data, mark) {
                         failure = Some(e);
                         return Ok(false);
                     } else {
@@ -2575,6 +2636,8 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
                 if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&path) {
                     util::set_sparse(&f, false);
                 }
+                let referrer = rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str());
+                util::write_mark(&path, &util::web_mark(&rec.url, referrer));
                 Some(Event::Completed { id: item.id, name, path })
             }
             Err(_) if token.is_cancelled() => {
@@ -2683,6 +2746,29 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         )
     };
 
+    let mut has_segments = has_segments;
+    // Resuming: the server must still have the same file, or the parts would mix two versions.
+    if has_segments && resumable && path.exists() && !crate::ftp::is_ftp(&url) {
+        let probed = tokio::select! {
+            r = probe(&inner.client, &url, &headers) => r,
+            _ = token.cancelled() => bail!("cancelled"),
+        };
+        if let Ok(info) = probed {
+            let rec = item.rec.lock().clone();
+            let changed = tokio::select! {
+                c = server_file_changed(&inner.client, &rec, &info) => c,
+                _ = token.cancelled() => bail!("cancelled"),
+            };
+            if changed {
+                item.log(LogEntry::ServerFileChanged);
+                item.rec.lock().segments.clear();
+                has_segments = false;
+            } else if info.validator.is_some() {
+                item.rec.lock().validator = info.validator;
+            }
+        }
+    }
+
     let max_retries = inner.settings.read().max_retries;
     if !has_segments || !resumable || !path.exists() {
         let mut attempt = 0u32;
@@ -2730,6 +2816,7 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         r.headers = working_headers;
         r.total_size = info.size;
         r.resumable = info.resumable;
+        r.validator = info.validator.clone();
         r.segments = build_segments(info.size, info.resumable, conns as u64);
         let parts = r.segments.len();
         drop(r);

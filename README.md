@@ -27,15 +27,15 @@ The companion browser extension (Chrome, Edge and other Chromium browsers, and F
     <td align="center">Right-click for every action, including tags and a speed limit per download</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 4.80 GB, this month 10.9 GB, a daily average and the 30-day total, a bar per day, and below it the top sites with their average speed, file types, and busiest hours (most between 08:00 and 09:00)."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with tabs for General, Network, Appearance, Integration, Rules and About, each with an icon. The General tab shows switches for notifications, desktop notifications, copied links, resuming when the connection is back, retrying failed downloads and unpacking archives; a round arrow shows there's more below. A notification in the corner says 2 downloads finished, with a Show button."></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 4.64 GB, this month 10.7 GB, a daily average and the 30-day total, a bar per day, and below it the top sites with their average speed, file types, and busiest hours (most between 18:00 and 19:00)."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with tabs for General, Network, Appearance, Integration, Rules and About, each with an icon. The General tab shows switches for notifications, desktop notifications, copied links, resuming when the connection is back, retrying failed downloads and unpacking archives; a round arrow shows there's more below."></td>
   </tr>
   <tr>
     <td align="center">How much you downloaded, from where, of what, and when</td>
     <td align="center">Resumes after the network drops and retries failed downloads; site rules have their own tab</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: two downloads running at about 12 MB/s, one finished; the details panel shows the selected ISO at 90% with its speed graph and connection map."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: three downloads running at about 7.8 MB/s each; the details panel shows the selected ISO at 13% with its speed graph and connection map."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 themes, light and dark; here Daylight</td>
@@ -66,12 +66,13 @@ cargo run --example gen_icons --features icons
 | Multi-connection downloads | Splits a file into up to 32 parts downloaded in parallel over separate HTTP/1.1 connections (HTTP/2 would squeeze them into one), written straight to their offsets in a pre-sized sparse file, so starting a large download doesn't wait for the disk |
 | Dynamic segment splitting | When a connection finishes, it takes over half of the largest remaining part, so no connection sits idle near the end |
 | Rate-limit aware | On `429`/`503` the app reduces its connection count instead of failing; the refused part is picked up by a free connection |
-| Pause / resume | Progress is saved per part; resuming continues where each part stopped, even after restarting the app |
+| Pause / resume | Progress is saved per part; resuming continues where each part stopped, even after restarting the app. If the server's file changed in the meantime, the download starts over instead of mixing two versions |
 | Retries | Exponential backoff per connection; a connection that keeps making progress resets its retry count |
 | Resume when the connection is back | Downloads that stopped because the network went away continue on their own once it returns (on by default) |
 | Retry failed downloads | A download stopped by a server error (5xx, rate limited) tries again after 2, 5 and 10 minutes, up to 3 times, even across a restart (on by default). The list says when, and the status bar counts them |
 | Disk-full guard | When a drive gets down to its last 300 MB, downloads pause with a notification instead of failing halfway |
 | Metered connections and battery | Settings → General: keep going, slow down to 1 MB/s, or pause; paused downloads continue once you're back on unmetered Wi-Fi or plugged in. The status bar shows when this is in effect |
+| Keep the PC awake | While a download runs, Windows doesn't go to sleep on its own; the screen still turns off (Settings → General, on by default) |
 | Servers without range support | Detected automatically; falls back to a single stream |
 | FTP | `ftp://` links (anonymous, or with a login in the link): size and resume are checked first, and the file comes over several connections when the server allows it |
 | Browser sessions | Downloads sent from the extension use the page's cookies, referrer and user agent; if a server rejects the browser headers, the app retries with only the cookie |
@@ -84,6 +85,7 @@ cargo run --example gen_icons --features icons
 | Deleting | "Delete with file" moves files to the Recycle Bin (Settings → General can delete for good instead); removing from the list has Undo |
 | Checksums | Downtrail finds the checksum a download's site publishes (server headers, `SHA256SUMS`-style files next to the download, GitHub's per-asset SHA-256, or the hash the download page shows next to the link, read by the browser extension) or takes one you paste, and checks the finished file against it. The list, the details panel and a notification show the result and where the checksum came from; a mismatch offers to download again or delete the file; right-click to check a file again or copy its checksum. Switchable in Settings → General |
 | Virus scan | Optional: Microsoft Defender scans each finished file and Downtrail warns you if it finds a threat. The scan runs on your PC |
+| Mark of the Web | Finished files are marked as coming from the internet, as browsers do, so SmartScreen and Office's Protected View check them before they run or open. Files unpacked from a marked archive get the mark too |
 | Unpack archives | Optional (Settings → General): a finished `.zip`, `.7z`, `.tar` or `.tar.gz` is unpacked into a folder named after it, and optionally deleted afterwards; an archive whose checksum doesn't match isn't unpacked, and nothing is written outside the new folder |
 | **Adding downloads** | |
 | File info probing | The New download dialog fetches name, size and resume support before you start, and warns about duplicates |
@@ -113,7 +115,7 @@ cargo run --example gen_icons --features icons
 | Updates | Settings → About tells you when a newer release is on GitHub (at start and once a day, switchable). **Update now** downloads the installer, checks it, installs it and restarts Downtrail; **Changelog** shows the release notes |
 | Compact title bar | Optional: the OS title bar is replaced by the app’s own bar with minimize/maximize/close, drag to move, double-click to maximize and resize edges |
 
-Motion is there to show cause and effect: stars stream behind the logo while you download, dialogs grow from where you clicked, a card flies from **Download** into the new row, removed rows fly into the bin, play and pause morph into each other, a checksum result stamps in, a new top speed gets a "New best" glint, and icons react a little to hover and clicks. Every animation goes through [src/ui/anim.rs](src/ui/anim.rs), so **Settings → Appearance → Animation speed / Reduce motion** controls all of them.
+Motion is there to show cause and effect: stars stream behind the logo while you download, dialogs grow from where you clicked, a card flies from **Download** into the new row, removed rows fly into the bin, play and pause morph into each other, a checksum result stamps in, a new top speed gets a "New best" glint, and icons react a little to hover and clicks. Every animation goes through [src/ui/anim.rs](src/ui/anim.rs), so **Settings → Appearance → Animation speed / Reduce motion** controls all of them. Reduce motion is on by itself when animation effects are off in Windows.
 
 ## Browser extension
 

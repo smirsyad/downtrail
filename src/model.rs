@@ -152,6 +152,10 @@ pub struct DownloadRecord {
     pub queue_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Headers,
+    /// The server's version of the file when it was first probed (a strong ETag, else its
+    /// Last-Modified date), so a resume can tell whether the file changed in between.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validator: Option<String>,
     /// Checksum the user expects (lower-case hex), checked when the download finishes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksum: Option<String>,
@@ -519,6 +523,8 @@ pub struct Settings {
     pub name_template: String,
     pub on_metered: PowerAction,
     pub on_battery: PowerAction,
+    /// The PC doesn't go to sleep on its own while a download is running (the screen still turns off).
+    pub keep_awake: bool,
     /// When a new download's file already exists: replace it (else keep both, renaming).
     pub replace_existing: bool,
     /// Scan finished downloads with Microsoft Defender.
@@ -647,6 +653,7 @@ impl Default for Settings {
             name_template: String::new(),
             on_metered: PowerAction::Continue,
             on_battery: PowerAction::Continue,
+            keep_awake: true,
             replace_existing: false,
             scan_downloads: false,
             find_checksums: true,

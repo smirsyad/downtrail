@@ -61,9 +61,7 @@ async function handoff(urls, { name, referrer, tabId } = {}) {
   return res;
 }
 
-// ---------------------------------------------------------------------------
 // Download capture
-// ---------------------------------------------------------------------------
 
 const handled = new Set();
 
@@ -120,9 +118,7 @@ if (chrome.downloads.onDeterminingFilename) {
   });
 }
 
-// ---------------------------------------------------------------------------
 // Context menus
-// ---------------------------------------------------------------------------
 
 // onInstalled and onStartup can both fire in one start (Helium and some other Chromium builds
 // do), and two overlapping rebuilds would each clear the menu and then both create the items:
@@ -172,9 +168,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
-// ---------------------------------------------------------------------------
 // Checksums shown on the download page
-// ---------------------------------------------------------------------------
 
 /** The tab showing `pageUrl` (a captured download's referrer), if one is open. */
 async function tabFor(pageUrl) {
@@ -275,9 +269,7 @@ async function pageChecksums(tabId, linkUrls, fileName) {
   return found && typeof found === "object" ? found : {};
 }
 
-// ---------------------------------------------------------------------------
 // Videos the page plays (popup)
-// ---------------------------------------------------------------------------
 
 /**
  * The video files the page in `tabId` plays or has loaded, in every frame: <video> and
@@ -327,9 +319,7 @@ async function pageVideos(tabId) {
   return { videos: [...videos].slice(0, 20).map(([url, title]) => ({ url, title })), streamed };
 }
 
-// ---------------------------------------------------------------------------
 // Page link collection (used by the context menu and the popup)
-// ---------------------------------------------------------------------------
 
 async function grabLinks(tabId) {
   const s = await BR.settings();

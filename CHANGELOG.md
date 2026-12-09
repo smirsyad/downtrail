@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.3 (2026-12-09)
+
+Safer long downloads and easier reading: the PC stays awake until downloads finish, a resume notices when the server's file changed, finished files carry Windows' "from the internet" mark, and text and buttons are readable in every theme.
+
+- Easier to read in every theme and accent colour: status pills (Failed, Paused, Downloading), the grey and red text on a selected or hovered row, links and other accent-coloured text, and the labels on blue and red buttons now all reach at least 4.5:1 contrast. Some of these colours are a shade deeper or lighter than before.
+- If animation effects are off in Windows (Settings → Accessibility → Visual effects), Downtrail turns Reduce motion on by itself, and Settings says why.
+- Notifications can be reached from the keyboard (Shift+Tab), with a visible focus ring, and one that has focus doesn't time out. The sidebar's "more below" arrow shows a focus ring too.
+- Empty values (no speed, no time left) show a short faint dash, and an unset speed limit in a queue or site rule says "No limit".
+- Calmer motion: notifications slide in without overshooting, dialogs opened from the keyboard fade in place instead of also sliding up, and buttons no longer glow when you hover them.
+- The PC doesn't go to sleep on its own while a download is running, so a long download left overnight finishes. The screen still turns off. Turn it off in Settings → General → Keep the PC awake while downloading.
+- Resuming checks that the server still has the same file. If it changed while the download was stopped (a new version under the same link), the download starts over instead of mixing parts of both into a broken file, and its log says so. A server that only reports a different version tag for the same bytes keeps your progress.
+- Finished downloads are marked as coming from the internet, as browsers do, so Windows SmartScreen and Office's Protected View check them before they run or open. Files unpacked from a marked archive get the mark too.
+
 ## 0.3.2 (2026-12-09)
 
 Polish where things were cut off, stuck or unclear: the details panel says why a download isn't running and what to do when it failed, notifications keep their whole message, and a missing file fails at once instead of hanging on "Connecting".

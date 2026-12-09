@@ -175,7 +175,7 @@ impl Toasts {
                 Some(g) => base.max(24.0 + extra / 2.0 + title_h / 2.0 + 3.0 + g.size().y + if t.actions.is_empty() { 16.0 } else { 46.0 }),
                 None => base + extra,
             };
-            let inn = anim::ease_out_back(anim::progress(now, t.born, 0.5));
+            let inn = anim::ease_out_cubic(anim::progress(now, t.born, 0.4));
             let out = t.dismissed.map_or(0.0, |d| anim::ease_in_out(anim::progress(now, d, 0.35)));
             let target = y - h;
             y -= (h + 10.0) * (1.0 - out);
@@ -189,6 +189,7 @@ impl Toasts {
             let live = t.dismissed.is_none();
             let mut body_clicked = false;
             let mut hovered = false;
+            let mut focused: Option<Option<usize>> = None;
             let mut button_rects = Vec::new();
             if live {
                 let mut bx = rect.right() - 14.0;
@@ -216,11 +217,17 @@ impl Toasts {
                         node.set_live(if urgent { Live::Assertive } else { Live::Polite });
                     });
                     hovered = body.hovered();
+                    if body.has_focus() {
+                        focused = Some(None);
+                    }
                     for (i, br) in button_rects.iter().enumerate() {
                         let b = ui.interact(*br, Id::new(("toast_btn", t.id, i)), Sense::click());
                         let label = t.actions[i].0.clone();
                         b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
                         hovered |= b.hovered();
+                        if b.has_focus() {
+                            focused = Some(Some(i));
+                        }
                         if b.hovered() {
                             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                         }
@@ -234,8 +241,9 @@ impl Toasts {
                 if body_clicked && t.dismissed.is_none() {
                     t.dismissed = Some(now);
                 }
-                // Hovering pauses the countdown, so a toast doesn't vanish under the pointer.
-                if hovered && t.dismissed.is_none() {
+                // Hovering or keyboard focus pauses the countdown, so a toast doesn't vanish
+                // while someone is reading or about to press its button.
+                if (hovered || focused.is_some()) && t.dismissed.is_none() {
                     t.paused += dt;
                 }
             }
@@ -269,6 +277,12 @@ impl Toasts {
                 let fill = lerp_color(pal.surface2, lerp_color(pal.surface2, col, 0.25), hover);
                 painter.rect_filled(*br, 8.0, fade(fill, alpha));
                 painter.text(br.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), fade(lerp_color(pal.text_dim, pal.text, hover), alpha));
+                if focused == Some(Some(i)) {
+                    super::widgets::focus_ring(&painter, *br, 8.0, pal);
+                }
+            }
+            if focused == Some(None) {
+                super::widgets::focus_ring(&painter, rect, 12.0, pal);
             }
 
             if t.dismissed.is_none() {

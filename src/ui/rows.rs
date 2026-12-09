@@ -163,10 +163,21 @@ pub(crate) fn status_color(pal: &Palette, r: &RowData) -> Color32 {
     match &r.rec.status {
         Status::Completed => pal.success,
         Status::Failed(_) => pal.danger,
-        Status::Downloading => pal.accent,
-        Status::Connecting => lerp_color(pal.accent, pal.text_dim, 0.35),
+        Status::Downloading => pal.accent_text,
+        Status::Connecting => lerp_color(pal.accent_text, pal.text_dim, 0.35),
         Status::Stopped if r.waiting || r.running => pal.text_dim,
         Status::Stopped if r.downloaded > 0 => pal.warning,
+        Status::Stopped => pal.text_dim,
+    }
+}
+
+/// `status_color` for a progress bar: the brighter shape versions of the status colours.
+pub(crate) fn status_bar_color(pal: &Palette, r: &RowData) -> Color32 {
+    match &r.rec.status {
+        Status::Completed => pal.success_bar,
+        Status::Failed(_) => pal.danger_bar,
+        Status::Downloading | Status::Connecting => pal.accent,
+        Status::Stopped if r.downloaded > 0 && !r.waiting && !r.running => pal.warning_bar,
         Status::Stopped => pal.text_dim,
     }
 }

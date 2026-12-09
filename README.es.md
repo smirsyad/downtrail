@@ -35,7 +35,7 @@ La extensión de navegador (Chrome, Edge y otros navegadores Chromium, y Firefox
     <td align="center">Reanuda tras perder la red y reintenta las descargas fallidas; las reglas por sitio tienen su propia pestaña</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Ventana principal con el tema claro Daylight, dos descargas en curso y el panel de detalles."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Ventana principal con el tema claro Daylight, tres descargas en curso y el panel de detalles."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 temas claros y oscuros; aquí, Daylight</td>
@@ -66,12 +66,13 @@ cargo run --example gen_icons --features icons
 | Descargas multiconexión | Divide un archivo en hasta 32 partes descargadas en paralelo por conexiones HTTP/1.1 separadas (HTTP/2 las comprimiría en una sola), escritas directamente en su posición dentro de un archivo disperso con el tamaño ya reservado, así una descarga grande no espera al disco |
 | División dinámica de segmentos | Cuando una conexión termina, toma la mitad de la parte restante más grande, así ninguna conexión queda ociosa al final |
 | Respeta los límites del servidor | Ante un `429`/`503`, la aplicación reduce el número de conexiones en lugar de fallar; la parte rechazada la recoge una conexión libre |
-| Pausar / reanudar | El progreso se guarda por parte; al reanudar, cada parte sigue donde se quedó, incluso tras reiniciar la aplicación |
+| Pausar / reanudar | El progreso se guarda por parte; al reanudar, cada parte sigue donde se quedó, incluso tras reiniciar la aplicación. Si el archivo del servidor cambió entretanto, la descarga empieza de nuevo en lugar de mezclar dos versiones |
 | Reintentos | Espera exponencial por conexión; una conexión que sigue avanzando reinicia su contador de reintentos |
 | Reanudar al volver la conexión | Las descargas que se detuvieron porque se perdió la red continúan solas cuando vuelve (activado por defecto) |
 | Reintentar descargas fallidas | Una descarga detenida por un error del servidor (5xx, límite de peticiones) se reintenta a los 2, 5 y 10 minutos, hasta 3 veces, incluso tras reiniciar (activado por defecto). La lista indica cuándo y la barra de estado las cuenta |
 | Protección de disco lleno | Cuando a una unidad le quedan los últimos 300 MB, las descargas se pausan con un aviso en lugar de fallar a medias |
 | Conexiones de uso medido y batería | Configuración → General: seguir, reducir a 1 MB/s o pausar; las descargas en pausa continúan al volver a una Wi-Fi sin límite o al conectar el cargador. La barra de estado indica cuándo se aplica |
+| Mantener el PC despierto | Mientras una descarga está en curso, Windows no entra en suspensión por sí solo; la pantalla se sigue apagando (Configuración → General, activado por defecto) |
 | Servidores sin soporte de rangos | Se detectan automáticamente; se usa una sola conexión |
 | FTP | Enlaces `ftp://` (anónimos o con usuario en el enlace): se comprueban el tamaño y la reanudación, y el archivo llega por varias conexiones cuando el servidor lo permite |
 | Sesiones del navegador | Las descargas enviadas desde la extensión usan las cookies, el referer y el agente de usuario de la página; si un servidor rechaza esas cabeceras, la aplicación reintenta solo con la cookie |
@@ -84,6 +85,7 @@ cargo run --example gen_icons --features icons
 | Eliminar | "Eliminar con archivo" envía los archivos a la Papelera de reciclaje (Configuración → General puede eliminarlos definitivamente); quitar de la lista se puede deshacer |
 | Sumas de comprobación | Downtrail encuentra la suma que publica el sitio de la descarga (cabeceras del servidor, archivos tipo `SHA256SUMS` junto a la descarga, el SHA-256 por recurso de GitHub, o el hash que la página muestra junto al enlace, leído por la extensión) o acepta una que pegues, y comprueba el archivo terminado. La lista, el panel de detalles y una notificación muestran el resultado y su origen; si no coincide, se ofrece volver a descargar o eliminar el archivo; clic derecho para comprobarlo de nuevo o copiar la suma. Se activa en Configuración → General |
 | Análisis antivirus | Opcional: Microsoft Defender analiza cada archivo terminado y Downtrail avisa si encuentra una amenaza. El análisis se hace en tu PC |
+| Mark of the Web | Los archivos terminados se marcan como procedentes de internet, como hacen los navegadores, para que SmartScreen y la Vista protegida de Office los revisen antes de ejecutarse o abrirse. Los archivos descomprimidos de un archivo marcado también reciben la marca |
 | Descomprimir archivos | Opcional (Configuración → General): un `.zip`, `.7z`, `.tar` o `.tar.gz` terminado se descomprime en una carpeta con su nombre y, si quieres, se elimina después; un archivo cuya suma no coincide no se descomprime, y nada se escribe fuera de la nueva carpeta |
 | **Añadir descargas** | |
 | Información previa | El diálogo Nueva descarga obtiene el nombre, el tamaño y si se puede reanudar antes de empezar, y avisa de duplicados |
@@ -113,7 +115,7 @@ cargo run --example gen_icons --features icons
 | Actualizaciones | Configuración → Acerca de avisa cuando hay una versión nueva en GitHub (al iniciar y una vez al día, desactivable). **Actualizar ahora** descarga el instalador, lo comprueba, lo instala y reinicia Downtrail; **Novedades** muestra las notas de la versión |
 | Barra de título compacta | Opcional: la barra de título del sistema se sustituye por una propia con minimizar/maximizar/cerrar, arrastrar para mover, doble clic para maximizar y bordes para cambiar el tamaño |
 
-El movimiento sirve para mostrar causa y efecto: las estrellas fluyen tras el logotipo mientras descargas, los diálogos crecen desde donde hiciste clic, una tarjeta vuela de **Descargar** a la fila nueva, las filas eliminadas vuelan a la papelera, reproducir y pausar se transforman entre sí, el resultado de la suma aparece como un sello, una nueva velocidad máxima recibe un destello "Nuevo récord" y los iconos reaccionan un poco al cursor y a los clics. Todas las animaciones pasan por [src/ui/anim.rs](src/ui/anim.rs), así que **Configuración → Apariencia → Velocidad de animación / Reducir movimiento** las controla todas.
+El movimiento sirve para mostrar causa y efecto: las estrellas fluyen tras el logotipo mientras descargas, los diálogos crecen desde donde hiciste clic, una tarjeta vuela de **Descargar** a la fila nueva, las filas eliminadas vuelan a la papelera, reproducir y pausar se transforman entre sí, el resultado de la suma aparece como un sello, una nueva velocidad máxima recibe un destello "Nuevo récord" y los iconos reaccionan un poco al cursor y a los clics. Todas las animaciones pasan por [src/ui/anim.rs](src/ui/anim.rs), así que **Configuración → Apariencia → Velocidad de animación / Reducir movimiento** las controla todas. Si los efectos de animación están desactivados en Windows, Reducir movimiento se activa solo.
 
 <a id="browser-extension"></a>
 ## Extensión de navegador

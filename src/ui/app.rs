@@ -453,8 +453,7 @@ impl App {
     fn palette(&mut self, ctx: &Context) -> Palette {
         let system_dark = ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark);
         let accent = theme::accent_color(self.settings.accent, theme::is_dark(self.settings.theme, system_dark));
-        let mut target = Palette::for_theme(self.settings.theme, accent, system_dark);
-        target.on_accent = theme::on_accent_for(self.settings.accent, accent);
+        let target = Palette::for_theme(self.settings.theme, accent, system_dark).with_on_accent(theme::on_accent_for(self.settings.accent, accent));
         let cur = match self.pal {
             Some(prev) if anim::enabled() && prev != target => {
                 let dt = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.05);
@@ -1515,7 +1514,7 @@ impl eframe::App for App {
             self.settings = s;
         }
         self.queues = self.engine.queues();
-        let speed = if self.settings.reduce_motion { 0.0 } else { self.settings.anim_speed };
+        let speed = if self.settings.reduce_motion || anim::os_motion_off(ctx) { 0.0 } else { self.settings.anim_speed };
         anim::set_speed(speed);
         // egui's own fades (menus, dropdowns, tooltips, collapsing) follow the same setting.
         let egui_time = if speed <= 0.01 { 0.0 } else { 0.18 / speed };
@@ -1793,7 +1792,7 @@ impl App {
             let card = egui::Rect::from_center_size(p + egui::vec2((w - 30.0) / 2.0 * (1.0 - e), 0.0), egui::vec2(w, h));
             let r = egui::lerp(10.0..=15.0, e);
             painter.rect_filled(card.translate(egui::vec2(0.0, 4.0)), r, anim::fade(pal.shadow, 0.35 * (1.0 - e * 0.5)));
-            painter.rect_filled(card, r, anim::lerp_color(pal.accent, pal.surface2, e));
+            painter.rect_filled(card, r, anim::lerp_color(pal.accent_fill, pal.surface2, e));
             let icon_c = egui::pos2(card.left() + 15.0, card.center().y);
             super::widgets::icon_disc(&painter, icon_c, egui::lerp(11.0..=14.0, e), cat.icon(), super::theme::category_color(*cat), 1.0);
             let name_a = (1.0 - e * 1.8).max(0.0);

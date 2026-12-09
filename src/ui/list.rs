@@ -695,7 +695,7 @@ impl App {
                     let tx = x(c) + 44.0;
                     if compact {
                         // One line: the name (a failure shows in the status column).
-                        let nr = widgets::paint_text_marked(&painter, pos2(tx, cy), Align2::LEFT_CENTER, &row.rec.file_name, 13.5, text, c.w - 66.0, &self.search, fade(pal.accent, alpha));
+                        let nr = widgets::paint_text_marked(&painter, pos2(tx, cy), Align2::LEFT_CENTER, &row.rec.file_name, 13.5, text, c.w - 66.0, &self.search, fade(pal.accent_text, alpha));
                         let st = widgets::appear_t(&ctx, Id::new(("ck_stamp", row.id)), row.rec.checksum_ok, now);
                         if let (Status::Completed, Some(ok)) = (&row.rec.status, row.rec.checksum_ok) {
                             let col = fade(if ok { pal.success } else { pal.danger }, alpha);
@@ -706,7 +706,7 @@ impl App {
                         }
                         continue;
                     }
-                    widgets::paint_text_marked(&painter, pos2(tx, cy - 9.0), Align2::LEFT_CENTER, &row.rec.file_name, 14.0, text, c.w - 52.0, &self.search, fade(pal.accent, alpha));
+                    widgets::paint_text_marked(&painter, pos2(tx, cy - 9.0), Align2::LEFT_CENTER, &row.rec.file_name, 14.0, text, c.w - 52.0, &self.search, fade(pal.accent_text, alpha));
                     let (sub, sub_col) = match &row.rec.status {
                         // Waiting for its automatic retry: when, then why it failed.
                         Status::Failed(e) if row.retry_at.is_some() => {
@@ -767,24 +767,24 @@ impl App {
                 "col.progress" => {
                     let bar_w = c.w - 66.0;
                     let bar = Rect::from_min_size(pos2(x(c) + 6.0, cy - 3.0), vec2(bar_w, 6.0));
-                    let scol = anim::smooth_color(&ctx, id.with("pc"), status_color(pal, row), 8.0);
+                    let scol = anim::smooth_color(&ctx, id.with("pc"), super::rows::status_bar_color(pal, row), 8.0);
                     widgets::paint_progress(&painter, &ctx, id.with("p"), bar, row.progress(), scol, pal.track, row.running, now, alpha);
                     let pct = row
                         .progress()
                         .map(|p| format!("{:.0}%", anim::smooth_live(&ctx, id.with("pct"), p * 100.0, 5.0).floor()))
-                        .unwrap_or_else(|| "—".into());
+                        .unwrap_or_else(|| util::NO_VALUE.into());
                     paint_text(&painter, pos2(x(c) + c.w - 14.0, cy), Align2::RIGHT_CENTER, &pct, 12.5, dim, 50.0);
                 }
                 "col.speed" => {
                     let (s, col) = if row.running && row.speed > 0.0 {
                         (util::format_speed(anim::smooth_live(&ctx, id.with("spd"), row.speed as f32, 4.0) as f64), text)
                     } else {
-                        ("—".to_string(), faint)
+                        (util::NO_VALUE.to_string(), faint)
                     };
                     paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 14.0, col, c.w - 8.0);
                 }
                 "col.eta" => {
-                    let s = row.eta().map(util::format_eta).unwrap_or_else(|| "—".into());
+                    let s = row.eta().map(util::format_eta).unwrap_or_else(|| util::NO_VALUE.into());
                     paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 13.0, if row.eta().is_some() { text } else { faint }, c.w - 8.0);
                 }
                 "col.status" => {

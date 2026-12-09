@@ -35,7 +35,7 @@ L'extension de navigateur (Chrome, Edge et autres navigateurs Chromium, et Firef
     <td align="center">Reprend après une coupure réseau et relance les téléchargements en échec ; les règles par site ont leur propre onglet</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Fenêtre principale avec le thème clair Daylight, deux téléchargements en cours et le panneau de détails."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Fenêtre principale avec le thème clair Daylight, trois téléchargements en cours et le panneau de détails."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 thèmes clairs et sombres ; ici, Daylight</td>
@@ -66,12 +66,13 @@ cargo run --example gen_icons --features icons
 | Téléchargements multi-connexions | Découpe un fichier en jusqu'à 32 parties téléchargées en parallèle sur des connexions HTTP/1.1 distinctes (HTTP/2 les ferait passer par une seule), écrites directement à leur position dans un fichier épars déjà dimensionné, pour qu'un gros téléchargement n'attende pas le disque |
 | Découpage dynamique | Quand une connexion termine, elle reprend la moitié de la plus grande partie restante, pour qu'aucune connexion ne reste inactive à la fin |
 | Respect des limites | Face à un `429`/`503`, l'application réduit le nombre de connexions au lieu d'échouer ; la partie refusée est reprise par une connexion libre |
-| Pause / reprise | La progression est enregistrée par partie ; chaque partie reprend là où elle s'était arrêtée, même après un redémarrage de l'application |
+| Pause / reprise | La progression est enregistrée par partie ; chaque partie reprend là où elle s'était arrêtée, même après un redémarrage de l'application. Si le fichier sur le serveur a changé entre-temps, le téléchargement recommence au lieu de mélanger deux versions |
 | Nouvelles tentatives | Attente exponentielle par connexion ; une connexion qui continue à progresser remet son compteur à zéro |
 | Reprise au retour du réseau | Les téléchargements arrêtés par une perte du réseau reprennent seuls à son retour (activé par défaut) |
 | Relance des téléchargements en échec | Un téléchargement arrêté par une erreur serveur (5xx, limitation) est relancé après 2, 5 et 10 minutes, jusqu'à 3 fois, même après un redémarrage (activé par défaut). La liste indique quand et la barre d'état les compte |
 | Protection contre le disque plein | Quand il ne reste que 300 Mo sur un lecteur, les téléchargements se mettent en pause avec une notification au lieu d'échouer en cours de route |
 | Connexions limitées et batterie | Paramètres → Général : continuer, ralentir à 1 Mo/s ou mettre en pause ; les téléchargements en pause reprennent une fois de retour sur un Wi-Fi illimité ou sur secteur. La barre d'état indique quand cela s'applique |
+| Garder le PC éveillé | Tant qu'un téléchargement est en cours, Windows ne se met pas en veille de lui-même ; l'écran s'éteint quand même (Paramètres → Général, activé par défaut) |
 | Serveurs sans prise en charge des plages | Détectés automatiquement ; un seul flux est alors utilisé |
 | FTP | Liens `ftp://` (anonymes ou avec identifiants dans le lien) : la taille et la reprise sont vérifiées d'abord, et le fichier arrive par plusieurs connexions si le serveur le permet |
 | Sessions du navigateur | Les téléchargements envoyés par l'extension utilisent les cookies, le référent et l'agent utilisateur de la page ; si un serveur refuse ces en-têtes, l'application réessaie avec le cookie seul |
@@ -84,6 +85,7 @@ cargo run --example gen_icons --features icons
 | Suppression | « Supprimer avec le fichier » envoie les fichiers dans la Corbeille (Paramètres → Général permet de supprimer définitivement) ; le retrait de la liste peut être annulé |
 | Sommes de contrôle | Downtrail trouve la somme publiée par le site du téléchargement (en-têtes du serveur, fichiers de type `SHA256SUMS` à côté du téléchargement, SHA-256 par fichier sur GitHub, ou le hash affiché à côté du lien sur la page, lu par l'extension) ou accepte celle que vous collez, puis vérifie le fichier terminé. La liste, le panneau de détails et une notification indiquent le résultat et l'origine ; en cas d'écart, il est proposé de retélécharger ou de supprimer le fichier ; clic droit pour revérifier ou copier la somme. Réglable dans Paramètres → Général |
 | Analyse antivirus | Facultatif : Microsoft Defender analyse chaque fichier terminé et Downtrail vous prévient en cas de menace. L'analyse se fait sur votre PC |
+| Mark of the Web | Les fichiers terminés sont marqués comme venant d'internet, comme le font les navigateurs, pour que SmartScreen et le Mode protégé d'Office les vérifient avant de les lancer ou de les ouvrir. Les fichiers extraits d'une archive marquée reçoivent aussi la marque |
 | Décompression | Facultatif (Paramètres → Général) : un `.zip`, `.7z`, `.tar` ou `.tar.gz` terminé est extrait dans un dossier du même nom, puis éventuellement supprimé ; une archive dont la somme ne correspond pas n'est pas extraite, et rien n'est écrit hors du nouveau dossier |
 | **Ajouter des téléchargements** | |
 | Informations préalables | La fenêtre Nouveau téléchargement récupère le nom, la taille et la possibilité de reprise avant le début, et signale les doublons |
@@ -113,7 +115,7 @@ cargo run --example gen_icons --features icons
 | Mises à jour | Paramètres → À propos indique quand une version plus récente est sur GitHub (au démarrage et une fois par jour, désactivable). **Mettre à jour** télécharge l'installateur, le vérifie, l'installe et redémarre Downtrail ; **Nouveautés** affiche les notes de version |
 | Barre de titre compacte | Facultatif : la barre de titre du système est remplacée par celle de l'application, avec réduire/agrandir/fermer, glisser pour déplacer, double-clic pour agrandir et bords pour redimensionner |
 
-Le mouvement sert à montrer la cause et l'effet : des étoiles défilent derrière le logo pendant un téléchargement, les fenêtres s'ouvrent depuis l'endroit cliqué, une carte vole de **Télécharger** vers la nouvelle ligne, les lignes retirées s'envolent vers la corbeille, lecture et pause se transforment l'une en l'autre, le résultat d'une somme apparaît comme un tampon, une nouvelle vitesse record reçoit un éclat « Nouveau record », et les icônes réagissent légèrement au survol et aux clics. Toutes les animations passent par [src/ui/anim.rs](src/ui/anim.rs), donc **Paramètres → Apparence → Vitesse des animations / Réduire les animations** les règle toutes.
+Le mouvement sert à montrer la cause et l'effet : des étoiles défilent derrière le logo pendant un téléchargement, les fenêtres s'ouvrent depuis l'endroit cliqué, une carte vole de **Télécharger** vers la nouvelle ligne, les lignes retirées s'envolent vers la corbeille, lecture et pause se transforment l'une en l'autre, le résultat d'une somme apparaît comme un tampon, une nouvelle vitesse record reçoit un éclat « Nouveau record », et les icônes réagissent légèrement au survol et aux clics. Toutes les animations passent par [src/ui/anim.rs](src/ui/anim.rs), donc **Paramètres → Apparence → Vitesse des animations / Réduire les animations** les règle toutes. Si les effets d'animation sont désactivés dans Windows, Réduire les animations s'active tout seul.
 
 <a id="browser-extension"></a>
 ## Extension de navigateur

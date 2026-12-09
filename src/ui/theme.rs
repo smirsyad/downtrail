@@ -15,11 +15,22 @@ pub struct Palette {
     pub text_dim: Color32,
     pub text_faint: Color32,
     pub accent: Color32,
+    /// The accent where it is text (links, the Downloading pill, search matches): moved just
+    /// far enough from the accent to read at 4.5:1 on every surface and row.
+    pub accent_text: Color32,
+    /// The accent behind `on_accent` text (primary buttons, the selected segment): deepened
+    /// just enough for that text to read at 4.5:1, hovered or not.
+    pub accent_fill: Color32,
     pub accent_soft: Color32,
     pub on_accent: Color32,
     pub success: Color32,
     pub warning: Color32,
     pub danger: Color32,
+    /// Status colours for bars and other shapes (not text): only 3:1 against the track and
+    /// surfaces, so they stay bright where the text versions have to be deeper.
+    pub success_bar: Color32,
+    pub warning_bar: Color32,
+    pub danger_bar: Color32,
     pub row_hover: Color32,
     pub row_sel: Color32,
     pub track: Color32,
@@ -125,7 +136,8 @@ pub fn accent_color(index: usize, dark: bool) -> Color32 {
 macro_rules! for_fields {
     ($m:ident) => {
         $m!(bg, sidebar, surface, surface2, input, border, text, text_dim, text_faint, accent,
-            accent_soft, on_accent, success, warning, danger, row_hover, row_sel, track, shadow)
+            accent_text, accent_fill, accent_soft, on_accent, success, warning, danger, success_bar,
+            warning_bar, danger_bar, row_hover, row_sel, track, shadow)
     };
 }
 
@@ -184,10 +196,38 @@ impl Palette {
         let b = base(id);
         let (bg, surface, text) = (rgb(b.bg), rgb(b.surface), rgb(b.text));
         let contrast = id == ThemeId::Contrast;
-        // Text and status colours must stay readable on every surface they're drawn on:
-        // secondary text 5.5:1, faint text and status colours 4.5:1 (WCAG AA for small text).
-        let backs = [bg, rgb(b.sidebar), surface, rgb(b.surface2)];
-        let fit = |c: Color32, target: f32| ensure_contrast(c, &backs, target, b.dark);
+        let row_hover = lerp_color(bg, text, if contrast { 0.12 } else if b.dark { 0.05 } else { 0.04 });
+        let row_sel = lerp_color(bg, accent, if contrast { 0.3 } else if b.dark { 0.16 } else { 0.13 });
+        let accent_soft = lerp_color(surface, accent, if b.dark { 0.22 } else { 0.14 });
+        // Text and status colours must stay readable on every surface and row they're drawn
+        // on (secondary text 5.5:1, the rest 4.5:1, WCAG AA for small text), and in a status
+        // pill, whose fill is a 15% tint of the text's own colour over the row.
+        let backs = [bg, rgb(b.sidebar), surface, rgb(b.surface2), row_hover, row_sel];
+        let fit = |c: Color32, target: f32| {
+            let mut x = ensure_contrast(c, &backs, target, b.dark);
+            for _ in 0..4 {
+                let mut all = backs.to_vec();
+                all.extend([bg, row_hover, row_sel].map(|r| lerp_color(r, x, 0.15)));
+                x = ensure_contrast(x, &all, 4.5, b.dark);
+            }
+            x
+        };
+        let accent_text = {
+            let mut x = accent;
+            for _ in 0..4 {
+                let mut all = backs.to_vec();
+                all.push(accent_soft);
+                all.extend([bg, row_hover, row_sel].map(|r| lerp_color(r, x, 0.2)));
+                x = ensure_contrast(x, &all, 4.5, b.dark);
+            }
+            x
+        };
+        let (success, warning, danger) = if b.dark {
+            (rgb(0x22C55E), rgb(0xEAB308), rgb(0xEF4444))
+        } else {
+            (rgb(0x16A34A), rgb(0xCA8A04), rgb(0xDC2626))
+        };
+        let bar = |c: Color32| ensure_contrast(c, &[rgb(b.track), bg, surface, row_hover, row_sel], 3.0, b.dark);
         Self {
             bg,
             sidebar: rgb(b.sidebar),
@@ -199,17 +239,56 @@ impl Palette {
             text_dim: fit(rgb(b.dim), 5.5),
             text_faint: fit(rgb(b.faint), 4.5),
             accent,
-            accent_soft: lerp_color(surface, accent, if b.dark { 0.22 } else { 0.14 }),
+            accent_text,
+            accent_fill: accent,
+            accent_soft,
             on_accent: Color32::WHITE,
-            success: fit(if b.dark { rgb(0x22C55E) } else { rgb(0x16A34A) }, 4.5),
-            warning: fit(if b.dark { rgb(0xEAB308) } else { rgb(0xCA8A04) }, 4.5),
-            danger: fit(if b.dark { rgb(0xEF4444) } else { rgb(0xDC2626) }, 4.5),
-            row_hover: lerp_color(bg, text, if contrast { 0.12 } else if b.dark { 0.05 } else { 0.04 }),
-            row_sel: lerp_color(bg, accent, if contrast { 0.3 } else if b.dark { 0.16 } else { 0.13 }),
+            success: fit(success, 4.5),
+            warning: fit(warning, 4.5),
+            danger: fit(danger, 4.5),
+            success_bar: bar(success),
+            warning_bar: bar(warning),
+            danger_bar: bar(danger),
+            row_hover,
+            row_sel,
             track: rgb(b.track),
             shadow: Color32::from_black_alpha(if b.dark { 140 } else { 45 }),
         }
+        .with_on_accent(Color32::WHITE)
     }
+
+    /// Sets the text colour on accent fills, and deepens (or, under dark text, lightens) the
+    /// fill until that text reads at 4.5:1, including on hover.
+    pub fn with_on_accent(mut self, on: Color32) -> Self {
+        self.on_accent = on;
+        self.accent_fill = fill_under(self.accent, on);
+        self
+    }
+
+    /// A primary button's fill under the pointer: further from its text colour, so hovering
+    /// never makes the label harder to read.
+    pub fn accent_fill_hover(&self) -> Color32 {
+        fill_hover(self.accent_fill, self.on_accent)
+    }
+}
+
+/// `fill` deepened (under light text) or lightened (under dark text) just enough for `text`
+/// on it to read at 4.5:1.
+pub fn fill_under(fill: Color32, text: Color32) -> Color32 {
+    let toward = if luminance(text) > 0.5 { Color32::BLACK } else { Color32::WHITE };
+    (0..=50)
+        .map(|i| lerp_color(fill, toward, i as f32 / 50.0))
+        .find(|f| contrast(text, *f) >= 4.5)
+        .unwrap_or(toward)
+}
+
+/// A filled button under the pointer: moved away from its text colour, never towards it.
+pub fn fill_hover(fill: Color32, text: Color32) -> Color32 {
+    let toward = if luminance(text) > 0.5 { Color32::BLACK } else { Color32::WHITE };
+    lerp_color(fill, toward, 0.12)
+}
+
+impl Palette {
 
     pub fn is_dark(&self) -> bool {
         let [r, g, b, _] = self.bg.to_array();
@@ -330,5 +409,53 @@ mod contrast_tests {
                 }
             }
         }
+    }
+
+    /// Text on rows (hovered, selected), in status pills, accent-coloured text, and labels on
+    /// accent fills, for every theme and built-in accent.
+    #[test]
+    fn rows_pills_and_accents_are_readable() {
+        let themes = [
+            ThemeId::Graphite, ThemeId::Midnight, ThemeId::Abyss, ThemeId::Ember, ThemeId::Contrast,
+            ThemeId::Daylight, ThemeId::Paper, ThemeId::Frost,
+        ];
+        let mut fails = Vec::new();
+        for id in themes {
+            for (ai, (aname, accent)) in ACCENTS.iter().enumerate() {
+                let p = Palette::for_theme(id, *accent, true).with_on_accent(on_accent_for(ai, *accent));
+                let connecting = lerp_color(p.accent_text, p.text_dim, 0.35);
+                let rows = [("bg", p.bg), ("row_hover", p.row_hover), ("row_sel", p.row_sel)];
+                let mut check = |what: String, c: Color32, bg: Color32, min: f32| {
+                    let r = contrast(c, bg);
+                    if r < min - 0.01 {
+                        fails.push(format!("{id:?}/{aname}: {what} {r:.2}:1 < {min}"));
+                    }
+                };
+                for (rn, rb) in rows {
+                    for (cn, c) in [("success", p.success), ("warning", p.warning), ("danger", p.danger), ("text_dim", p.text_dim), ("accent_text", p.accent_text), ("connecting", connecting)] {
+                        check(format!("pill {cn} on {rn}"), c, lerp_color(rb, c, 0.15), 4.5);
+                    }
+                    check(format!("search match on {rn}"), p.accent_text, lerp_color(rb, p.accent_text, 0.2), 4.5);
+                    for (cn, c) in [("text_dim", p.text_dim), ("text_faint", p.text_faint), ("danger", p.danger)] {
+                        check(format!("{cn} on {rn}"), c, rb, 4.5);
+                    }
+                }
+                for (bn, b) in [("bg", p.bg), ("sidebar", p.sidebar), ("surface", p.surface), ("surface2", p.surface2), ("accent_soft", p.accent_soft)] {
+                    check(format!("accent_text on {bn}"), p.accent_text, b, 4.5);
+                }
+                for (cn, c) in [("success_bar", p.success_bar), ("warning_bar", p.warning_bar), ("danger_bar", p.danger_bar)] {
+                    check(format!("{cn} on track"), c, p.track, 3.0);
+                    check(format!("{cn} on row_sel"), c, p.row_sel, 3.0);
+                }
+                check("text_faint on track (empty parts map)".into(), p.text_faint, p.track, 4.5);
+                let danger_fill = fill_under(p.danger, Color32::WHITE);
+                check("white on danger button".into(), Color32::WHITE, danger_fill, 4.5);
+                check("white on hovered danger button".into(), Color32::WHITE, fill_hover(danger_fill, Color32::WHITE), 4.5);
+                check("focus ring (accent_text) on bg".into(), p.accent_text, p.bg, 3.0);
+                check("on_accent on accent_fill".into(), p.on_accent, p.accent_fill, 4.5);
+                check("on_accent on hovered accent_fill".into(), p.on_accent, p.accent_fill_hover(), 4.5);
+            }
+        }
+        assert!(fails.is_empty(), "{} pairs below WCAG AA:\n{}", fails.len(), fails.join("\n"));
     }
 }
