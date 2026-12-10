@@ -240,6 +240,8 @@ pub struct App {
     pub(crate) nav_narrow: f32,
     /// Details panel height while its edge is being dragged (saved when released).
     pub(crate) details_drag: Option<f32>,
+    /// The details panel's height on screen this frame; notifications stay above it.
+    pub(crate) details_shown: f32,
     /// Free space on the download folder's drive, and when it was last read.
     pub(crate) disk_free: (f64, Option<u64>),
     /// When rows were added (they slide in) and when downloads finished (green sweep, check).
@@ -432,6 +434,7 @@ impl App {
             nav_w: SIDEBAR_W,
             nav_narrow: 0.0,
             details_drag: None,
+            details_shown: 0.0,
             disk_free: (f64::NEG_INFINITY, None),
             arrived: HashMap::new(),
             finished_at: HashMap::new(),
@@ -1613,7 +1616,7 @@ impl eframe::App for App {
         self.confetti_overlay(ctx);
         self.ghost_overlay(ctx, &pal, now);
         self.launch_overlay(ctx, &pal, now);
-        self.toasts.show(ctx, &pal, now);
+        self.toasts.show(ctx, &pal, now, self.details_shown);
         for action in self.toasts.take_triggered() {
             match action {
                 ToastAction::Undo(batch) => {

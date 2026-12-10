@@ -27,15 +27,15 @@ The companion browser extension (Chrome, Edge and other Chromium browsers, and F
     <td align="center">Right-click for every action, including tags and a speed limit per download</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 4.64 GB, this month 10.7 GB, a daily average and the 30-day total, a bar per day, and below it the top sites with their average speed, file types, and busiest hours (most between 18:00 and 19:00)."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with tabs for General, Network, Appearance, Integration, Rules and About, each with an icon. The General tab shows switches for notifications, desktop notifications, copied links, resuming when the connection is back, retrying failed downloads and unpacking archives; a round arrow shows there's more below."></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 4.80 GB, this month 11.5 GB, a daily average and the 30-day total, a bar per day, and below it the top sites with their average speed, file types, and busiest hours (most between 20:00 and 21:00)."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with tabs for General, Network, Appearance, Integration, Rules and About, each with an icon. The General tab is grouped under headings: App, with the language, what closing the window does, and switches for starting with Windows and offering copied links, then Saving files; a round arrow at the bottom shows there's more below."></td>
   </tr>
   <tr>
     <td align="center">How much you downloaded, from where, of what, and when</td>
     <td align="center">Resumes after the network drops and retries failed downloads; site rules have their own tab</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: three downloads running at about 7.8 MB/s each; the details panel shows the selected ISO at 13% with its speed graph and connection map."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: three downloads running at about 7.8 MB/s each; the details panel shows the selected ISO at 16% with its speed graph and connection map."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 themes, light and dark; here Daylight</td>
@@ -113,7 +113,7 @@ cargo run --example gen_icons --features icons
 | Screen readers | The list, toolbar, sidebar, status bar, details panel, dialogs and settings have names and states for Narrator and NVDA, and notifications are read aloud when they appear |
 | Portable mode | Put an empty file named `portable` next to `Downtrail.exe` and all data is kept in a `data` folder beside it (for USB sticks) |
 | Updates | Settings → About tells you when a newer release is on GitHub (at start and once a day, switchable). **Update now** downloads the installer, checks it, installs it and restarts Downtrail; **Changelog** shows the release notes |
-| Compact title bar | Optional: the OS title bar is replaced by the app’s own bar with minimize/maximize/close, drag to move, double-click to maximize and resize edges |
+| Compact title bar | On by default: the OS title bar is replaced by the app’s own bar with minimize/maximize/close, drag to move, double-click to maximize and resize edges |
 
 Motion is there to show cause and effect: stars stream behind the logo while you download, dialogs grow from where you clicked, a card flies from **Download** into the new row, removed rows fly into the bin, play and pause morph into each other, a checksum result stamps in, a new top speed gets a "New best" glint, and icons react a little to hover and clicks. Every animation goes through [src/ui/anim.rs](src/ui/anim.rs), so **Settings → Appearance → Animation speed / Reduce motion** controls all of them. Reduce motion is on by itself when animation effects are off in Windows.
 

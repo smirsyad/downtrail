@@ -28,7 +28,7 @@ Die Browser-Erweiterung (Chrome, Edge und andere Chromium-Browser sowie Firefox)
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Download-Verbrauch der letzten 30 Tage: Summen, Tagesdurchschnitt, ein Balken pro Tag, die wichtigsten Seiten mit Durchschnittstempo, Dateitypen und aktivste Stunden."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Einstellungen mit den Reitern Allgemein, Netzwerk, Darstellung, Integration, Regeln und Über; der Reiter Allgemein zeigt Benachrichtigungen, automatisches Fortsetzen, Wiederholungen und Entpacken."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Einstellungen mit den Reitern Allgemein, Netzwerk, Darstellung, Integration, Regeln und Über; der Reiter Allgemein ist in Gruppen mit Überschriften geteilt: App (Sprache, Verhalten beim Schließen, Start mit Windows, kopierte Links), dann Dateien speichern."></td>
   </tr>
   <tr>
     <td align="center">Wie viel du heruntergeladen hast, woher, was und wann</td>
@@ -113,7 +113,7 @@ cargo run --example gen_icons --features icons
 | Bildschirmleser | Liste, Symbolleiste, Seitenleiste, Statusleiste, Detailbereich, Dialoge und Einstellungen haben Namen und Zustände für die Sprachausgabe und NVDA, und Benachrichtigungen werden beim Erscheinen vorgelesen |
 | Portabler Modus | Eine leere Datei namens `portable` neben `Downtrail.exe` legen, dann landen alle Daten in einem Ordner `data` daneben (für USB-Sticks) |
 | Updates | Einstellungen → Über zeigt, wenn eine neuere Version auf GitHub ist (beim Start und einmal täglich, abschaltbar). **Jetzt aktualisieren** lädt den Installer, prüft ihn, installiert ihn und startet Downtrail neu; **Änderungen** zeigt die Versionshinweise |
-| Kompakte Titelleiste | Optional: Die Titelleiste des Systems wird durch eine eigene mit Minimieren/Maximieren/Schließen ersetzt, Ziehen zum Verschieben, Doppelklick zum Maximieren und Ränder zum Ändern der Größe |
+| Kompakte Titelleiste | Standardmäßig an: Die Titelleiste des Systems wird durch eine eigene mit Minimieren/Maximieren/Schließen ersetzt, Ziehen zum Verschieben, Doppelklick zum Maximieren und Ränder zum Ändern der Größe |
 
 Bewegung zeigt Ursache und Wirkung: Sterne strömen hinter dem Logo, während du lädst, Dialoge wachsen aus der Stelle, an der du geklickt hast, eine Karte fliegt von **Herunterladen** in die neue Zeile, entfernte Zeilen fliegen in den Papierkorb, Abspielen und Pause gehen ineinander über, ein Prüfsummenergebnis erscheint wie ein Stempel, ein neues Höchsttempo bekommt ein „Neuer Rekord“-Glitzern, und Symbole reagieren leicht auf Zeiger und Klicks. Jede Animation läuft über [src/ui/anim.rs](src/ui/anim.rs), daher steuert **Einstellungen → Darstellung → Animationstempo / Bewegung reduzieren** alle. Sind die Animationseffekte in Windows ausgeschaltet, ist „Bewegung reduzieren“ von selbst an.
 

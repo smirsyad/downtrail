@@ -7,7 +7,7 @@ use crate::util;
 use crate::model::Category;
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, ScrollArea, Sense, Shape, Ui};
 
-const ITEM_H: f32 = 32.0;
+const ITEM_H: f32 = 30.0;
 /// The usage card's height (with its margins): full, and as a one-line strip.
 const USAGE_FULL_H: f32 = 64.0;
 const USAGE_SMALL_H: f32 = 44.0;
@@ -78,15 +78,20 @@ impl App {
         // More items than fit (queues below the fold): the edge fades and a round arrow
         // scrolls to them, as in Settings.
         let cue_id = Id::new("nav_cue");
+        // When they don't all fit, a strip is left under the list for that arrow.
+        let overflows = self.nav_content_h > ui.available_height() - card_h;
+        let arrow_strip = if overflows { 24.0 } else { 0.0 };
         let mut area = ScrollArea::vertical()
             .drag_to_scroll(false)
             .auto_shrink([false, false])
-            .max_height((ui.available_height() - card_h).max(80.0));
+            .max_height((ui.available_height() - card_h - arrow_strip).max(80.0));
         if let Some(y) = widgets::take_scroll_jump(&ctx, cue_id) {
             area = area.vertical_scroll_offset(y);
         }
         let out = area
             .show(ui, |ui| {
+                // Rows sit close together, so the queues at the bottom fit a small window.
+                ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add_space(6.0);
                 let origin = ui.min_rect().top();
                 let slot = ui.painter().add(Shape::Noop);
@@ -214,7 +219,7 @@ impl App {
                 }
             });
         self.nav_content_h = out.content_size.y;
-        widgets::scroll_cue_ex(ui, pal, cue_id, out.inner_rect, out.state.offset.y, out.content_size.y, pal.sidebar, 0.0, false, 52.0);
+        widgets::scroll_cue_ex(ui, pal, cue_id, out.inner_rect, out.state.offset.y, out.content_size.y, pal.sidebar, 0.0, false, 52.0, Some(out.inner_rect.bottom() + 12.0));
         self.usage_card(ui, pal, card_h, card_full);
     }
 
@@ -463,7 +468,7 @@ impl App {
 /// returns whether each was clicked. In a narrow window (`narrow` 1) the heading becomes a
 /// short divider and the buttons hide.
 fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, add_tip: Option<&str>, narrow: f32) -> (bool, bool) {
-    ui.add_space(8.0);
+    ui.add_space(6.0);
     let (r, head) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
     head.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title));
     let wide = 1.0 - narrow;

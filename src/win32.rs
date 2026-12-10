@@ -60,6 +60,38 @@ mod imp {
     /// Sends the window to the tray: no taskbar button, minimized out of sight.
     pub fn to_tray() {
         to_tray_with(|h, cmd| unsafe { ShowWindowAsync(h, cmd) });
+        // The minimize above is asynchronous: park the window once it has happened. Another
+        // thread, because frames stop while the window is minimized.
+        std::thread::spawn(|| {
+            for _ in 0..100 {
+                if !IN_TRAY.load(Ordering::Relaxed) {
+                    return;
+                }
+                if is_minimized() {
+                    park_offscreen();
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        });
+    }
+
+    /// Windows lays out a minimized window without a taskbar button as a small title bar in the
+    /// bottom-left corner of the screen, where it shows whenever the taskbar hides itself. This
+    /// moves its minimized spot off screen, where Windows puts minimized windows that have a
+    /// button. Restoring uses the window's normal position, so nothing else changes.
+    fn park_offscreen() {
+        const SWP_NOSIZE: u32 = 0x0001;
+        const SWP_NOZORDER: u32 = 0x0004;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+        #[link(name = "user32")]
+        extern "system" {
+            fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+        }
+        let Some(h) = main() else { return };
+        if is_minimized() {
+            unsafe { SetWindowPos(h, 0, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+        }
     }
 
     /// `show` runs ShowWindow or ShowWindowAsync. The UI thread must use the async one (it is
@@ -1214,6 +1246,9 @@ mod imp {
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            if IN_TRAY.load(Ordering::Relaxed) {
+                park_offscreen();
             }
             // Uncloak either way: minimized it shows nothing, and a window that somehow got
             // restored must not stay invisible.

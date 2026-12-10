@@ -28,7 +28,7 @@ L'extension de navigateur (Chrome, Edge et autres navigateurs Chromium, et Firef
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Utilisation sur les 30 derniers jours : totaux, moyenne par jour, une barre par jour, les principaux sites avec leur vitesse moyenne, les types de fichiers et les heures les plus actives."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Paramètres avec les onglets Général, Réseau, Apparence, Intégration, Règles et À propos ; l'onglet Général montre les notifications, la reprise automatique, les nouvelles tentatives et la décompression."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Paramètres avec les onglets Général, Réseau, Apparence, Intégration, Règles et À propos ; l'onglet Général est organisé sous des titres : Application (langue, fermeture de la fenêtre, démarrage avec Windows, liens copiés), puis Enregistrement des fichiers."></td>
   </tr>
   <tr>
     <td align="center">Combien vous avez téléchargé, d'où, quoi et quand</td>
@@ -113,7 +113,7 @@ cargo run --example gen_icons --features icons
 | Lecteurs d'écran | La liste, la barre d'outils, la barre latérale, la barre d'état, le panneau de détails, les fenêtres et les paramètres ont des noms et des états pour le Narrateur et NVDA, et les notifications sont lues à voix haute à leur apparition |
 | Mode portable | Placez un fichier vide nommé `portable` à côté de `Downtrail.exe` et toutes les données sont gardées dans un dossier `data` à côté (pour les clés USB) |
 | Mises à jour | Paramètres → À propos indique quand une version plus récente est sur GitHub (au démarrage et une fois par jour, désactivable). **Mettre à jour** télécharge l'installateur, le vérifie, l'installe et redémarre Downtrail ; **Nouveautés** affiche les notes de version |
-| Barre de titre compacte | Facultatif : la barre de titre du système est remplacée par celle de l'application, avec réduire/agrandir/fermer, glisser pour déplacer, double-clic pour agrandir et bords pour redimensionner |
+| Barre de titre compacte | Activée par défaut : la barre de titre du système est remplacée par celle de l'application, avec réduire/agrandir/fermer, glisser pour déplacer, double-clic pour agrandir et bords pour redimensionner |
 
 Le mouvement sert à montrer la cause et l'effet : des étoiles défilent derrière le logo pendant un téléchargement, les fenêtres s'ouvrent depuis l'endroit cliqué, une carte vole de **Télécharger** vers la nouvelle ligne, les lignes retirées s'envolent vers la corbeille, lecture et pause se transforment l'une en l'autre, le résultat d'une somme apparaît comme un tampon, une nouvelle vitesse record reçoit un éclat « Nouveau record », et les icônes réagissent légèrement au survol et aux clics. Toutes les animations passent par [src/ui/anim.rs](src/ui/anim.rs), donc **Paramètres → Apparence → Vitesse des animations / Réduire les animations** les règle toutes. Si les effets d'animation sont désactivés dans Windows, Réduire les animations s'active tout seul.
 

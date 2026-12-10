@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.4 (2026-12-10)
+
+Tidier and steadier windows: dialogs open the same way every time without text shifting, Settings is grouped under headings, and closing to the tray leaves nothing on screen.
+
+- Closing the window to the tray hides it completely. A small Downtrail title bar no longer shows in the bottom-left corner of the screen when the taskbar is set to hide itself.
+- The faded edges of scrolling areas (Settings, the sidebar, the details panel) are clean: a sharp sliver of content no longer shows past them, and text fades out smoothly. Settings' fade is a little taller.
+- The sidebar's rows sit a little closer together, so the queues at the bottom show in a small window without scrolling.
+- When New download can't read a link's file info, it says why in plain words ("Couldn't reach the server") instead of a cut-off technical message, which is now in the tooltip.
+- Notifications stay above the details panel instead of covering what it says.
+- Settings → General is in six headed groups (App, Saving files, Downloading, When a download finishes, Notifications and list, Backup), with related settings next to each other. Appearance has headings too (Colors, Layout, Motion and effects).
+- The arrow that says there's more below no longer sits on top of settings or sidebar rows: it has its own spot under them.
+- Slider handles are solid round dots, so they no longer look like empty checkboxes.
+- The last date under the Download usage chart ("Today") is no longer cut off.
+- New installs start with the compact title bar. If you already use Downtrail, your setting stays as it is; it's in Settings → Appearance.
+- A dialog grows out of the button you clicked the first time you open it, too, not only from the second time.
+- Text no longer drops a pixel or two as Settings and other dialogs open, and labels on tabs, buttons and the sidebar sit centred in their boxes instead of slightly low.
+
 ## 0.3.3 (2026-12-09)
 
 Safer long downloads and easier reading: the PC stays awake until downloads finish, a resume notices when the server's file changed, finished files carry Windows' "from the internet" mark, and text and buttons are readable in every theme.

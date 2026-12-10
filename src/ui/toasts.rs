@@ -130,7 +130,8 @@ impl Toasts {
         std::mem::take(&mut self.triggered)
     }
 
-    pub fn show(&mut self, ctx: &Context, pal: &Palette, now: f64) {
+    /// `lift`: height to keep clear above the status bar (the details panel).
+    pub fn show(&mut self, ctx: &Context, pal: &Palette, now: f64, lift: f32) {
         let dt = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.1) as f64;
         for t in &mut self.list {
             if t.dismissed.is_none() && t.elapsed(now) > t.life {
@@ -153,7 +154,7 @@ impl Toasts {
 
         let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("toasts")));
         let screen = ctx.screen_rect();
-        let mut y = screen.bottom() - 44.0;
+        let mut y = screen.bottom() - 44.0 - lift;
 
         let one_row = painter.layout_no_wrap("Ag".into(), FontId::proportional(14.0), pal.text).size().y;
         for t in self.list.iter_mut().rev() {

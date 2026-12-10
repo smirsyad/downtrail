@@ -28,7 +28,7 @@ Ekstensi peramban pendamping (Chrome, Edge, peramban Chromium lainnya, dan Firef
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Halaman penggunaan unduhan 30 hari terakhir: total, rata-rata harian, grafik per hari, situs teratas dengan kecepatan rata-rata, jenis berkas dan jam tersibuk."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Pengaturan dengan tab Umum, Jaringan, Tampilan, Integrasi, Aturan dan Tentang; tab Umum berisi sakelar notifikasi, pelanjutan otomatis, percobaan ulang dan ekstraksi arsip."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Pengaturan dengan tab Umum, Jaringan, Tampilan, Integrasi, Aturan dan Tentang; tab Umum dikelompokkan dengan judul: Aplikasi (bahasa, perilaku saat ditutup, mulai bersama Windows, tautan yang disalin), lalu Penyimpanan berkas."></td>
   </tr>
   <tr>
     <td align="center">Berapa banyak yang diunduh, dari mana, apa saja, dan kapan</td>
@@ -113,7 +113,7 @@ cargo run --example gen_icons --features icons
 | Pembaca layar | Daftar, bilah alat, bilah sisi, bilah status, panel detail, dialog dan pengaturan memiliki nama dan status untuk Narrator dan NVDA, dan notifikasi dibacakan saat muncul |
 | Mode portabel | Letakkan berkas kosong bernama `portable` di samping `Downtrail.exe` dan semua data disimpan di folder `data` di sampingnya (untuk flashdisk) |
 | Pembaruan | Pengaturan → Tentang memberi tahu jika ada rilis lebih baru di GitHub (saat mulai dan sekali sehari, dapat dimatikan). **Perbarui sekarang** mengunduh penginstal, memeriksanya, memasangnya dan memulai ulang Downtrail; **Catatan perubahan** menampilkan catatan rilis |
-| Bilah judul ringkas | Opsional: bilah judul sistem diganti bilah milik aplikasi dengan minimalkan/maksimalkan/tutup, seret untuk memindahkan, klik ganda untuk memaksimalkan dan tepi untuk mengubah ukuran |
+| Bilah judul ringkas | Aktif secara bawaan: bilah judul sistem diganti bilah milik aplikasi dengan minimalkan/maksimalkan/tutup, seret untuk memindahkan, klik ganda untuk memaksimalkan dan tepi untuk mengubah ukuran |
 
 Animasi dipakai untuk menunjukkan sebab dan akibat: bintang mengalir di belakang logo saat mengunduh, dialog membesar dari titik yang diklik, kartu melayang dari **Unduh** ke baris baru, baris yang dihapus terbang ke tempat sampah, tombol putar dan jeda saling berubah bentuk, hasil checksum muncul seperti stempel, kecepatan tertinggi baru mendapat kilau "Rekor baru", dan ikon sedikit bereaksi terhadap kursor dan klik. Semua animasi melewati [src/ui/anim.rs](src/ui/anim.rs), sehingga **Pengaturan → Tampilan → Kecepatan animasi / Kurangi gerakan** mengatur semuanya. Jika efek animasi dimatikan di Windows, Kurangi gerakan aktif dengan sendirinya.
 

@@ -28,7 +28,7 @@ La extensión de navegador (Chrome, Edge y otros navegadores Chromium, y Firefox
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Uso de descargas de los últimos 30 días: totales, media diaria, una barra por día, los sitios principales con su velocidad media, tipos de archivo y horas de más actividad."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Configuración con las pestañas General, Red, Apariencia, Integración, Reglas y Acerca de; la pestaña General muestra notificaciones, reanudación automática, reintentos y descompresión de archivos."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Configuración con las pestañas General, Red, Apariencia, Integración, Reglas y Acerca de; la pestaña General está agrupada con encabezados: Aplicación (idioma, qué hace al cerrar, inicio con Windows, enlaces copiados) y Guardado de archivos."></td>
   </tr>
   <tr>
     <td align="center">Cuánto descargaste, de dónde, qué y cuándo</td>
@@ -113,7 +113,7 @@ cargo run --example gen_icons --features icons
 | Lectores de pantalla | La lista, la barra de herramientas, la barra lateral, la barra de estado, el panel de detalles, los diálogos y la configuración tienen nombres y estados para Narrador y NVDA, y las notificaciones se leen en voz alta al aparecer |
 | Modo portable | Pon un archivo vacío llamado `portable` junto a `Downtrail.exe` y todos los datos se guardan en una carpeta `data` a su lado (para memorias USB) |
 | Actualizaciones | Configuración → Acerca de avisa cuando hay una versión nueva en GitHub (al iniciar y una vez al día, desactivable). **Actualizar ahora** descarga el instalador, lo comprueba, lo instala y reinicia Downtrail; **Novedades** muestra las notas de la versión |
-| Barra de título compacta | Opcional: la barra de título del sistema se sustituye por una propia con minimizar/maximizar/cerrar, arrastrar para mover, doble clic para maximizar y bordes para cambiar el tamaño |
+| Barra de título compacta | Activada de forma predeterminada: la barra de título del sistema se sustituye por una propia con minimizar/maximizar/cerrar, arrastrar para mover, doble clic para maximizar y bordes para cambiar el tamaño |
 
 El movimiento sirve para mostrar causa y efecto: las estrellas fluyen tras el logotipo mientras descargas, los diálogos crecen desde donde hiciste clic, una tarjeta vuela de **Descargar** a la fila nueva, las filas eliminadas vuelan a la papelera, reproducir y pausar se transforman entre sí, el resultado de la suma aparece como un sello, una nueva velocidad máxima recibe un destello "Nuevo récord" y los iconos reaccionan un poco al cursor y a los clics. Todas las animaciones pasan por [src/ui/anim.rs](src/ui/anim.rs), así que **Configuración → Apariencia → Velocidad de animación / Reducir movimiento** las controla todas. Si los efectos de animación están desactivados en Windows, Reducir movimiento se activa solo.
 

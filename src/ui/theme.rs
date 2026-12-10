@@ -352,8 +352,8 @@ pub fn apply(ctx: &Context, p: &Palette) {
     v.text_cursor.stroke = Stroke::new(2.0f32, p.accent);
 
     let r = CornerRadius::same(6);
-    // Square (rounded) slider handles instead of circles, matching the rest of the UI.
-    v.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: 1.0 };
+    // Round slider handles: something to drag, not a box to tick (see `widgets::named_slider`).
+    v.handle_shape = egui::style::HandleShape::Circle;
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = p.surface;
     w.noninteractive.weak_bg_fill = p.surface;

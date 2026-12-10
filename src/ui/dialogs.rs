@@ -32,6 +32,11 @@ pub fn modal(
     title: &str,
     add: impl FnOnce(&mut Ui),
 ) -> ModalOut {
+    // An animation starts out at its first target, and a dialog is first drawn when it opens:
+    // start it closed, or the first opening skips the grow.
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_insert_with(id.with("t"), || 0.0f32);
+    });
     let t = anim::bool_anim(ctx, id.with("t"), open, 13.0);
     let origin_id = id.with("origin");
     if !open && t <= 0.003 {
@@ -55,9 +60,11 @@ pub fn modal(
         });
 
     let ease = anim::ease_out_cubic(t);
+    let nudge_id = id.with("nudge");
+    let nudge: egui::Vec2 = ctx.data(|d| d.get_temp(nudge_id)).unwrap_or_default();
     let area = egui::Area::new(id)
         .order(Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .anchor(Align2::CENTER_CENTER, nudge)
         .show(ctx, |ui| {
             ui.multiply_opacity(t);
             Frame::default()
@@ -85,6 +92,15 @@ pub fn modal(
         area.response.layer_id,
         TSTransform::new(rect.center().to_vec2() * (1.0 - s) + shift, s),
     );
+    // Centring can leave the dialog on a half pixel, where boxes and text round different ways
+    // and a label ends up a pixel off its box. Move its anchor so it is laid out on whole pixels.
+    let ppp = ctx.pixels_per_point();
+    let centred = rect.min.to_vec2() - nudge;
+    let wanted = (centred * ppp).round() / ppp - centred;
+    if (wanted - nudge).length() > 0.01 {
+        ctx.data_mut(|d| d.insert_temp(nudge_id, wanted));
+        ctx.request_repaint();
+    }
     ModalOut { visible: true, backdrop_clicked: clicked && open }
 }
 
@@ -124,6 +140,17 @@ fn kbps_parse(t: &str) -> Option<f64> {
 
 fn help(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(pal.text_faint));
+}
+
+/// The heading of a group of settings, in the sidebar's section style.
+fn group_title(ui: &mut Ui, pal: &Palette, text: &str) {
+    ui.label(RichText::new(text.to_uppercase()).size(11.0).color(pal.text_faint));
+}
+
+/// A further group on the same page: set apart from the one above, then its heading.
+fn group(ui: &mut Ui, pal: &Palette, text: &str) {
+    ui.add_space(20.0);
+    group_title(ui, pal, text);
 }
 
 const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
@@ -656,7 +683,9 @@ impl AddDialog {
             // The fields scroll when the window is too short for all of them; the buttons below
             // stay in view.
             let body_max = (ui.ctx().screen_rect().height() - 230.0).max(160.0);
-            ScrollArea::vertical().id_salt("add_body").max_height(body_max).auto_shrink([false, true]).show(ui, |ui| {
+            // min_scrolled_height: without it a first opening is only as tall as the frame before
+            // allowed, and the dialog stretches downwards step by step.
+            ScrollArea::vertical().id_salt("add_body").max_height(body_max).min_scrolled_height(body_max).auto_shrink([false, true]).show(ui, |ui| {
             let lbl_add_links = field_label(ui, pal, tr("add.links"));
             // One link per line, never wrapped: a long one runs past the edge (scroll sideways,
             // like an address bar) instead of making the dialog taller. At most 4 lines show.
@@ -901,7 +930,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 let resume = tr(if info.resumable { "add.resumable" } else { "add.no_resume" });
                 format!("{name}, {size}, {resume}")
             }
-            (1, ProbeState::Done(u, Err(e))) if *u == urls[0] => format!("{}: {e}", tr("add.cant_read")),
+            (1, ProbeState::Done(u, Err(e))) if *u == urls[0] => format!("{}: {}", tr("add.cant_read"), widgets::friendly_error(e)),
             (1, _) => tr("add.fetching").to_string(),
             (n, _) => trf("add.links_ready", &[("n", &n)]),
         };
@@ -959,7 +988,9 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 if let ProbeState::Done(_, Err(e)) = probe {
                     widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, "⚠", pal.danger, a);
                     paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, tr("add.cant_read"), 14.0, fade(pal.text, a), maxw);
-                    paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, e, 12.0, fade(pal.danger, a), maxw);
+                    // In plain words; the technical message is in the tooltip.
+                    paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &widgets::friendly_error(e), 12.0, fade(pal.danger, a), maxw);
+                    card.clone().on_hover_text(e.as_str());
                 }
             }
             _ => {
@@ -1023,7 +1054,7 @@ impl SettingsDialog {
             ui.add_space(12.0);
             let tf = anim::smooth(ui.ctx(), Id::new("settings_tab_f"), self.tab as f32, 14.0);
             let dist = (tf - self.tab as f32).abs().min(1.0);
-            ui.allocate_ui(vec2(ui.available_width(), 400.0), |ui| {
+            let body = ui.allocate_ui(vec2(ui.available_width(), 400.0), |ui| {
                 ui.set_min_height(400.0);
                 let cue_id = Id::new(("settings_cue", self.tab));
                 let jump = widgets::take_scroll_jump(ui.ctx(), cue_id);
@@ -1053,11 +1084,10 @@ impl SettingsDialog {
                             }
                         });
                     });
-                // More above or below: the edge fades and a round arrow offers the rest.
-                widgets::scroll_cue(ui, pal, cue_id, sc.inner_rect, sc.state.offset.y, sc.content_size.y, pal.surface, 14.0, false);
+                (cue_id, sc.inner_rect, sc.state.offset.y, sc.content_size.y)
             });
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            let footer = ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
                         close = true;
@@ -1067,6 +1097,10 @@ impl SettingsDialog {
                     });
                 });
             });
+            // More above or below: the edge fades and a round arrow, in the middle of the
+            // bottom row, offers the rest.
+            let (cue_id, view, offset, content_h) = body.inner;
+            widgets::scroll_cue_ex(ui, pal, cue_id, view, offset, content_h, pal.surface, 14.0, false, 40.0, Some(footer.response.rect.center().y));
         });
         self.visible = out.visible;
         close || close_requested(ctx, self.open, &out)
@@ -1202,6 +1236,7 @@ impl SettingsDialog {
     }
 
     fn general(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
+        group_title(ui, pal, tr("set.group_app"));
         field_label(ui, pal, tr("set.language"));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -1237,7 +1272,10 @@ impl SettingsDialog {
                 });
             });
         }
-        ui.add_space(10.0);
+        ui.add_space(8.0);
+        toggle_row(ui, pal, tr("set.clipboard"), tr("set.clipboard_sub"), &mut self.s.clipboard_watch);
+
+        group(ui, pal, tr("set.group_files"));
         let lbl_set_folder = field_label(ui, pal, tr("set.folder"));
         ui.horizontal(|ui| {
             let w = ui.available_width() - 110.0;
@@ -1282,39 +1320,30 @@ impl SettingsDialog {
             });
         }
         ui.add_space(8.0);
+        field_label(ui, pal, tr("set.template"));
+        let tl = ui.add(input(&mut self.s.name_template).hint_text(tr("set.template_hint")));
+        widgets::named(tl, tr("set.template"));
+        help(ui, pal, tr("set.template_sub"));
+        ui.add_space(8.0);
+        field_label(ui, pal, tr("set.existing"));
+        let mut idx = usize::from(self.s.replace_existing);
+        if widgets::segmented(ui, pal, Id::new("set_existing"), &[tr("existing.rename"), tr("existing.replace")], &mut idx, ui.available_width()) {
+            self.s.replace_existing = idx == 1;
+        }
+        ui.add_space(8.0);
+        toggle_row(ui, pal, tr("set.delete_perm"), tr("set.delete_perm_sub"), &mut self.s.delete_permanently);
+
+        group(ui, pal, tr("set.group_download"));
         field_label(ui, pal, tr("set.connections"));
         ui.horizontal(|ui| widgets::named_slider(ui, &mut self.s.connections, 1..=32, tr("set.connections"), |s| s, |d| d));
         help(ui, pal, tr("set.connections_help"));
-        ui.add_space(10.0);
-        field_label(ui, pal, tr("set.auto_clear"));
-        let days = [0u32, 1, 7, 30];
-        let mut idx = days.iter().position(|d| *d == self.s.auto_clear_days).unwrap_or(0);
-        let labels = [tr("set.auto_never"), tr("set.auto_1"), tr("set.auto_7"), tr("set.auto_30")];
-        if widgets::segmented(ui, pal, Id::new("auto_clear"), &labels, &mut idx, ui.available_width()) {
-            self.s.auto_clear_days = days[idx];
-        }
-        help(ui, pal, tr("set.auto_clear_help"));
-        ui.add_space(12.0);
-        toggle_row(ui, pal, tr("set.notify"), tr("set.notify_sub"), &mut self.s.notify);
-        ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.desktop"), tr("set.desktop_sub"), &mut self.s.desktop_notify);
-        ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.clipboard"), tr("set.clipboard_sub"), &mut self.s.clipboard_watch);
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         toggle_row(ui, pal, tr("set.auto_resume"), tr("set.auto_resume_sub"), &mut self.s.auto_resume);
-        ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.keep_awake"), tr("set.keep_awake_sub"), &mut self.s.keep_awake);
         ui.add_space(6.0);
         let sub = trf("set.retry_sub", &[("n", &self.s.retry_max)]);
         toggle_row(ui, pal, tr("set.retry"), &sub, &mut self.s.retry_failed);
         ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.extract"), tr("set.extract_sub"), &mut self.s.auto_extract);
-        if self.s.auto_extract {
-            ui.add_space(6.0);
-            toggle_row(ui, pal, tr("set.extract_delete"), tr("set.extract_delete_sub"), &mut self.s.delete_after_extract);
-        }
-        ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.delete_perm"), tr("set.delete_perm_sub"), &mut self.s.delete_permanently);
+        toggle_row(ui, pal, tr("set.keep_awake"), tr("set.keep_awake_sub"), &mut self.s.keep_awake);
         // Metered connection and battery: keep going, slow down, or pause.
         let actions = [PowerAction::Continue, PowerAction::SlowDown, PowerAction::Pause];
         let labels = [tr("power.continue"), tr("power.slow"), tr("power.pause")];
@@ -1330,6 +1359,17 @@ impl SettingsDialog {
             }
         }
         ui.label(RichText::new(tr("set.power_sub")).size(12.0).color(pal.text_faint));
+
+        group(ui, pal, tr("set.group_finish"));
+        toggle_row(ui, pal, tr("set.scan"), tr("set.scan_sub"), &mut self.s.scan_downloads);
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.find_ck"), tr("set.find_ck_sub"), &mut self.s.find_checksums);
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.extract"), tr("set.extract_sub"), &mut self.s.auto_extract);
+        if self.s.auto_extract {
+            ui.add_space(6.0);
+            toggle_row(ui, pal, tr("set.extract_delete"), tr("set.extract_delete_sub"), &mut self.s.delete_after_extract);
+        }
         ui.add_space(8.0);
         field_label(ui, pal, tr("set.command"));
         let cl = ui.add(input(&mut self.s.after_command).hint_text("\"C:\\Tools\\scan.exe\" {file}"));
@@ -1337,24 +1377,23 @@ impl SettingsDialog {
         help(ui, pal, tr("set.command_sub"));
         ui.add_space(4.0);
         toggle_row(ui, pal, tr("set.allow_commands"), tr("set.allow_commands_sub"), &mut self.s.allow_commands);
+
+        group(ui, pal, tr("set.group_notify"));
+        toggle_row(ui, pal, tr("set.notify"), tr("set.notify_sub"), &mut self.s.notify);
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.desktop"), tr("set.desktop_sub"), &mut self.s.desktop_notify);
         ui.add_space(8.0);
-        field_label(ui, pal, tr("set.template"));
-        let tl = ui.add(input(&mut self.s.name_template).hint_text(tr("set.template_hint")));
-        widgets::named(tl, tr("set.template"));
-        help(ui, pal, tr("set.template_sub"));
-        ui.add_space(8.0);
-        field_label(ui, pal, tr("set.existing"));
-        let mut idx = usize::from(self.s.replace_existing);
-        if widgets::segmented(ui, pal, Id::new("set_existing"), &[tr("existing.rename"), tr("existing.replace")], &mut idx, ui.available_width()) {
-            self.s.replace_existing = idx == 1;
+        field_label(ui, pal, tr("set.auto_clear"));
+        let days = [0u32, 1, 7, 30];
+        let mut idx = days.iter().position(|d| *d == self.s.auto_clear_days).unwrap_or(0);
+        let labels = [tr("set.auto_never"), tr("set.auto_1"), tr("set.auto_7"), tr("set.auto_30")];
+        if widgets::segmented(ui, pal, Id::new("auto_clear"), &labels, &mut idx, ui.available_width()) {
+            self.s.auto_clear_days = days[idx];
         }
-        ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.scan"), tr("set.scan_sub"), &mut self.s.scan_downloads);
-        ui.add_space(6.0);
-        toggle_row(ui, pal, tr("set.find_ck"), tr("set.find_ck_sub"), &mut self.s.find_checksums);
+        help(ui, pal, tr("set.auto_clear_help"));
+
         // Back up / move to another PC.
-        ui.add_space(10.0);
-        field_label(ui, pal, tr("set.backup"));
+        group(ui, pal, tr("set.group_backup"));
         ui.label(RichText::new(tr("set.backup_sub")).size(12.0).color(pal.text_faint));
         ui.horizontal(|ui| {
             if widgets::button(ui, pal, tr("set.export"), Kind::Secondary, true).clicked() {
@@ -1456,6 +1495,7 @@ impl SettingsDialog {
     }
 
     fn appearance(&mut self, ui: &mut Ui, pal: &Palette) {
+        group_title(ui, pal, tr("set.group_colors"));
         field_label(ui, pal, tr("set.theme"));
         let system_dark = ui.ctx().system_theme().is_none_or(|t| t == egui::Theme::Dark);
         let accent = theme::accent_color(self.s.accent, theme::is_dark(self.s.theme, system_dark));
@@ -1520,7 +1560,7 @@ impl SettingsDialog {
                 resp.on_hover_text(tr(key));
             }
         });
-        ui.add_space(10.0);
+        group(ui, pal, tr("set.group_layout"));
         toggle_row(ui, pal, tr("set.compact"), tr("set.compact_sub"), &mut self.s.compact_titlebar);
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.compact_rows"), tr("set.compact_rows_sub"), &mut self.s.compact_rows);
@@ -1534,7 +1574,7 @@ impl SettingsDialog {
             ui.add_space(6.0);
             ui.label(RichText::new(tr("set.zoom_keys")).size(12.0).color(pal.text_faint));
         });
-        ui.add_space(6.0);
+        group(ui, pal, tr("set.group_motion"));
         toggle_row(ui, pal, tr("set.celebrate"), tr("set.celebrate_sub"), &mut self.s.celebrate);
         ui.add_space(6.0);
         // Windows' own "Animation effects" switch wins: shown on, and changed there.
@@ -2336,6 +2376,9 @@ impl UsageDialog {
                 if label_at(i) {
                     let x = chart.left() + (i as f32 + 0.5) * slot;
                     let text = if i + 1 == bars.len() && range != 2 { tr("usage.today") } else { short.as_str() };
+                    // Kept inside the chart: centred under an end bar, a word can be cut off.
+                    let half = p.layout_no_wrap(text.to_owned(), egui::FontId::proportional(11.0), pal.text_faint).size().x / 2.0;
+                    let x = x.min(rect.right() - half).max(rect.left() + half);
                     paint_text(&p, pos2(x, rect.bottom() - 8.0), Align2::CENTER_CENTER, text, 11.0, pal.text_faint, slot.max(60.0));
                 }
             }

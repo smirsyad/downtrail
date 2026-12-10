@@ -621,7 +621,7 @@ impl Default for Settings {
             integration: true,
             port: 15160,
             language: crate::i18n::Language::System,
-            compact_titlebar: false,
+            compact_titlebar: true,
             close_action: CloseAction::Ask,
             desktop_notify: true,
             start_with_windows: false,

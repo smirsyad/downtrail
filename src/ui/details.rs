@@ -21,6 +21,7 @@ impl App {
         let row = self.details_id.and_then(|id| cache.row(id));
         let open = self.details_open && self.selected.len() == 1 && row.is_some();
         let t = anim::bool_anim(ctx, Id::new("details_t"), open, 11.0);
+        self.details_shown = 0.0;
         if t < 0.003 {
             return;
         }
@@ -36,6 +37,7 @@ impl App {
         let max_h = (ctx.screen_rect().height() * 0.55).max(MIN_H + 20.0);
         let panel_h = self.details_drag.unwrap_or(self.settings.details_h).clamp(MIN_H, max_h);
 
+        self.details_shown = panel_h * ease;
         egui::TopBottomPanel::bottom("details")
             .exact_height((panel_h * ease).max(1.0))
             .resizable(false)

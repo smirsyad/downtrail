@@ -56,28 +56,41 @@ pub fn paint_text(
 /// How far to move text that is centred on a line (`Align::Center` vertically) so its letters,
 /// not its line box, sit on that line: the line box includes room for descenders below and
 /// accents above, which leaves the letters a pixel or so low beside an icon. Measured from the
-/// font's own "H" at `size`, cached per size.
+/// font's own "H" at `size` on every call (egui caches the layout). Don't cache the result: one
+/// taken before the app's fonts are in place would stay wrong. The offset puts the top of the
+/// text on a whole pixel from the line: left on a half, it rounds up or down by chance and the
+/// label shifts a pixel between frames.
 pub fn text_center_dy(ctx: &egui::Context, size: f32) -> f32 {
-    let key = Id::new("text_center_dy");
-    let k = (size * 10.0).round() as u32;
-    if let Some(v) = ctx.data(|d| d.get_temp::<std::collections::HashMap<u32, f32>>(key)).and_then(|m| m.get(&k).copied()) {
-        return v;
-    }
     let galley = ctx.fonts(|f| f.layout_no_wrap("H".into(), FontId::proportional(size), Color32::WHITE));
-    let v = galley
+    let ppp = ctx.pixels_per_point();
+    galley
         .rows
         .first()
         .and_then(|row| row.glyphs.first())
         .map(|g| {
             let top = g.pos.y + g.uv_rect.offset.y;
             let cap_center = top + g.uv_rect.size.y / 2.0;
-            (galley.size().y / 2.0 - cap_center).clamp(-3.0, 3.0)
+            // A tie (half a pixel) goes up.
+            (galley.size().y / 2.0 - (cap_center * ppp + 0.01).round() / ppp).clamp(-3.0, 3.0)
         })
-        .unwrap_or(0.0);
-    ctx.data_mut(|d| {
-        d.get_temp_mut_or_default::<std::collections::HashMap<u32, f32>>(key).insert(k, v);
-    });
-    v
+        .unwrap_or(0.0)
+}
+
+/// A solid round handle painted over egui's own, whose pale fill and white outline read as an
+/// empty checkbox. Placed as egui places a round handle on a horizontal slider.
+fn slider_handle(ui: &Ui, s: &Response, value: f64, min: f64, max: f64) {
+    // The accent is the visuals' link colour (see `theme::apply`).
+    let (accent, text) = (ui.visuals().hyperlink_color, ui.visuals().text_color());
+    let radius = s.rect.height() / 2.5;
+    let t = ((value - min) / (max - min)).clamp(0.0, 1.0) as f32;
+    let x = egui::lerp(s.rect.left() + radius..=s.rect.right() - radius, t);
+    let c = pos2(x, s.rect.center().y);
+    let hover = anim::bool_anim(ui.ctx(), s.id.with("handle"), s.hovered() || s.dragged(), 16.0);
+    let p = ui.painter();
+    p.circle_filled(c, radius + 1.0 + hover, lerp_color(accent, text, 0.2 * hover));
+    if s.has_focus() {
+        p.circle_stroke(c, radius + 4.0, Stroke::new(1.5f32, accent));
+    }
 }
 
 /// Names a widget for screen readers (a text field or number box whose visible label sits
@@ -100,6 +113,7 @@ pub fn named_slider<N: egui::emath::Numeric>(
 ) -> Response {
     let s = ui.add(slider(egui::Slider::new(value, range.clone()).show_value(false)));
     let s = named(s, name);
+    slider_handle(ui, &s, value.to_f64(), range.start().to_f64(), range.end().to_f64());
     let v = ui.add(number(egui::DragValue::new(value).range(range)));
     let v = named(v, name);
     s.union(v)
@@ -1032,37 +1046,49 @@ pub fn take_scroll_jump(ctx: &Context, id: Id) -> Option<f32> {
 /// `at_right` puts the arrow at the right edge (for tables, where the middle holds a column).
 #[allow(clippy::too_many_arguments)]
 pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, at_right: bool) {
-    scroll_cue_ex(ui, pal, id, view, offset_y, content_h, bg, gutter, at_right, 28.0);
+    scroll_cue_ex(ui, pal, id, view, offset_y, content_h, bg, gutter, at_right, 28.0, None);
 }
 
 /// `scroll_cue` with the height of the faded edge: a taller fade (as in the sidebar, where a
-/// section heading can sit right at the edge) keeps what's behind the arrow from showing
-/// through around it.
+/// section heading can sit right at the edge) hides a line that is only half in view.
+/// `arrow_y` puts the arrow in a free strip below the view, where it covers nothing; without
+/// it the arrow floats over the view's bottom edge.
 #[allow(clippy::too_many_arguments)]
-pub fn scroll_cue_ex(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, at_right: bool, fade_h: f32) {
+pub fn scroll_cue_ex(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, at_right: bool, fade_h: f32, arrow_y: Option<f32>) {
     let ctx = ui.ctx().clone();
     let more_up = anim::smooth(&ctx, id.with("up"), if offset_y > 1.0 { 1.0 } else { 0.0 }, 12.0);
     let more_down = anim::smooth(&ctx, id.with("down"), if offset_y + view.height() < content_h - 1.0 { 1.0 } else { 0.0 }, 12.0);
-    let painter = ui.painter().with_clip_rect(view.intersect(ui.clip_rect()));
-    let band_w = (view.width() - gutter).max(0.0);
+    // A scroll area draws its content a little past `view` (`clip_rect_margin`): the fade has
+    // to cover that strip too, or a sharp sliver of the content shows beyond it.
+    let spill = ui.visuals().clip_rect_margin + 1.0;
+    let painter = ui.painter().with_clip_rect(view.expand2(vec2(0.0, spill)).intersect(ui.clip_rect()));
+    // A little wider than the rows: a control's outline sits right on their edge.
+    let band_w = (view.width() - gutter + 3.0).max(0.0);
     for (top, k) in [(true, more_up), (false, more_down)] {
         if k < 0.01 {
             continue;
         }
         let h = fade_h.min(view.height() * 0.3);
-        let band = if top {
-            Rect::from_min_size(view.min, vec2(band_w, h))
-        } else {
-            Rect::from_min_size(pos2(view.left(), view.bottom() - h), vec2(band_w, h))
-        };
-        let (a, b) = if top { (fade(bg, k), fade(bg, 0.0)) } else { (fade(bg, 0.0), fade(bg, k)) };
+        // From clear at the inner side to solid at the edge, eased at both ends and solid a
+        // little before the edge, so no line shows where it starts and no ghost text where it ends.
+        const STEPS: u32 = 8;
+        let (edge, inward) = if top { (view.top(), 1.0) } else { (view.bottom(), -1.0) };
         let mut mesh = Mesh::default();
-        mesh.colored_vertex(band.left_top(), a);
-        mesh.colored_vertex(band.right_top(), a);
-        mesh.colored_vertex(band.left_bottom(), b);
-        mesh.colored_vertex(band.right_bottom(), b);
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(1, 3, 2);
+        let mut row = |y: f32, alpha: f32| {
+            mesh.colored_vertex(pos2(view.left(), y), fade(bg, k * alpha));
+            mesh.colored_vertex(pos2(view.left() + band_w, y), fade(bg, k * alpha));
+        };
+        row(edge - inward * spill, 1.0);
+        for i in 0..=STEPS {
+            let from_edge = i as f32 / STEPS as f32;
+            let t = ((1.0 - from_edge) / 0.85).min(1.0);
+            row(edge + inward * h * from_edge, t * t * (3.0 - 2.0 * t));
+        }
+        for i in 0..=STEPS {
+            let v = i * 2;
+            mesh.add_triangle(v, v + 1, v + 2);
+            mesh.add_triangle(v + 1, v + 3, v + 2);
+        }
         painter.add(Shape::mesh(mesh));
     }
     if more_down < 0.01 {
@@ -1071,7 +1097,9 @@ pub fn scroll_cue_ex(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, 
     let now = ctx.input(|i| i.time);
     let bob = if anim::enabled() { ((now * 2.4).sin() as f32) * 1.5 } else { 0.0 };
     let x = if at_right { view.left() + band_w - 16.0 } else { view.left() + band_w / 2.0 };
-    let c = pos2(x, view.bottom() - 15.0 + bob * more_down);
+    let c = pos2(x, arrow_y.unwrap_or(view.bottom() - 15.0) + bob * more_down);
+    // Outside the view the arrow must not be clipped to it.
+    let painter = if arrow_y.is_some() { ui.painter().clone() } else { painter };
     let r = ui.interact(Rect::from_center_size(c, vec2(26.0, 26.0)), id.with("btn"), Sense::click());
     let r = named(r, crate::i18n::tr("set.more_below"));
     let hover = anim::bool_anim(&ctx, r.id.with("h"), r.hovered(), 16.0);
