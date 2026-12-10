@@ -61,12 +61,51 @@ pub enum Event {
     Restriction(Restriction),
 }
 
-/// What a metered connection or battery power currently does to downloads.
+/// What a metered connection, battery power or a full-screen program currently does to
+/// downloads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Restriction {
     pub action: PowerAction,
-    /// The reason is a metered connection (else battery power).
-    pub metered: bool,
+    pub why: Reason,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Reason {
+    #[default]
+    Metered,
+    Battery,
+    /// A full-screen game, video or presentation.
+    FullScreen,
+}
+
+/// Why a finished download's file couldn't be moved or found again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileError {
+    /// Empty, or with characters a file name can't have.
+    BadName,
+    /// Not a full path to a folder.
+    BadFolder,
+    /// A file is already there; nothing is overwritten.
+    Exists,
+    /// Another download in the list uses that file.
+    InList,
+    /// The download's file (or the chosen one) isn't there.
+    Missing,
+    /// Locate: the chosen file isn't the download's size.
+    WrongSize,
+    /// It's being downloaded or checked right now.
+    Busy,
+    Other(String),
+}
+
+/// Progress of a rename or move (it can take a while to another drive).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum MoveState {
+    #[default]
+    Idle,
+    Moving,
+    Done,
+    Failed(FileError),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -325,8 +364,10 @@ pub struct Item {
     user_paused: AtomicBool,
     /// Failed because the network went away: resumes once it's back (if enabled).
     net_failed: AtomicBool,
-    /// Paused because of a metered connection or battery: resumes when that ends.
+    /// Paused because of a metered connection, battery or full screen: resumes when that ends.
     policy_paused: AtomicBool,
+    /// Finished, but the file is no longer where it was saved (see `check_files`).
+    missing: AtomicBool,
     /// Mirrors `task.is_some()` so the UI can check it every frame without locking.
     running: AtomicBool,
     /// Bumped whenever the record changes in a way the UI should pick up.
@@ -351,6 +392,7 @@ impl Item {
             user_paused: AtomicBool::new(false),
             net_failed: AtomicBool::new(false),
             policy_paused: AtomicBool::new(false),
+            missing: AtomicBool::new(false),
             running: AtomicBool::new(false),
             version: AtomicU64::new(0),
             log: Mutex::new(std::collections::VecDeque::new()),
@@ -389,6 +431,10 @@ impl Item {
 
     pub fn is_running(&self) -> bool {
         self.running.load(Relaxed)
+    }
+
+    pub fn is_missing(&self) -> bool {
+        self.missing.load(Relaxed)
     }
 
     pub fn version(&self) -> u64 {
@@ -459,6 +505,8 @@ pub struct Inner {
     net_probe: AtomicBool,
     /// The timed speed limit (Settings → Network) applies right now.
     timed_on: AtomicBool,
+    /// A check for moved or deleted files is under way.
+    checking_files: AtomicBool,
     data_file: PathBuf,
     integration: Mutex<IntegrationState>,
     integration_token: Mutex<Option<CancellationToken>>,
@@ -694,6 +742,7 @@ impl Engine {
             generation: AtomicU64::new(0),
             index: Mutex::new((u64::MAX, std::collections::HashMap::new())),
             timed_on: AtomicBool::new(false),
+            checking_files: AtomicBool::new(false),
             ctx: OnceLock::new(),
             attention: OnceLock::new(),
             status: OnceLock::new(),
@@ -863,9 +912,70 @@ impl Engine {
         Ok(summary)
     }
 
-    /// What a metered connection or battery power currently does to downloads.
+    /// What a metered connection, battery power or full screen currently does to downloads.
     pub fn restriction(&self) -> Restriction {
         *self.0.restriction.lock()
+    }
+
+    /// Looks again, off this thread, whether finished files are still there.
+    pub fn check_files(&self) {
+        self.0.tick_files();
+    }
+
+    /// Renames and/or moves a finished download's file, off this thread (to another drive it
+    /// is copied, which takes as long as the file is big). `state` follows along.
+    pub fn move_file(&self, id: u64, name: String, dir: std::path::PathBuf, state: Arc<Mutex<MoveState>>) {
+        let inner = self.0.clone();
+        *state.lock() = MoveState::Moving;
+        self.0.rt.spawn_blocking(move || {
+            let result = inner.move_file_now(id, &name, &dir);
+            *state.lock() = match result {
+                Ok(()) => MoveState::Done,
+                Err(e) => MoveState::Failed(e),
+            };
+            inner.repaint();
+        });
+    }
+
+    /// Points a finished download at its file again, after it was moved or renamed outside
+    /// Downtrail. The file itself isn't touched.
+    pub fn locate_file(&self, id: u64, path: &std::path::Path) -> Result<(), FileError> {
+        let inner = &self.0;
+        let item = inner.find(id).ok_or(FileError::Missing)?;
+        let (completed, total, has_checksum) = {
+            let r = item.rec.lock();
+            (r.status == Status::Completed, r.total_size, r.checksum.is_some())
+        };
+        if !completed || item.is_running() {
+            return Err(FileError::Busy);
+        }
+        let meta = std::fs::metadata(path).map_err(|_| FileError::Missing)?;
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+            return Err(FileError::BadName);
+        };
+        if !meta.is_file() {
+            return Err(FileError::Missing);
+        }
+        if total.is_some_and(|t| t != meta.len()) {
+            return Err(FileError::WrongSize);
+        }
+        if inner.path_in_list(path, id) {
+            return Err(FileError::InList);
+        }
+        {
+            let mut r = item.rec.lock();
+            r.save_dir = dir.to_path_buf();
+            r.file_name = name.to_string();
+        }
+        item.missing.store(false, Relaxed);
+        item.touch();
+        inner.mark_dirty();
+        // The same size isn't proof it's the same file; the checksum is.
+        if has_checksum {
+            self.verify_again(id);
+        }
+        inner.repaint();
+        Ok(())
     }
 
     /// Hashes a finished download again and compares it with its expected checksum (for example
@@ -1281,6 +1391,7 @@ impl Engine {
             r.completed_at = None;
             r.checksum_ok = None;
         }
+        item.missing.store(false, Relaxed);
         item.touch();
         self.0.start(id);
     }
@@ -1583,14 +1694,24 @@ impl Inner {
         });
     }
 
-    /// Metered connection / battery: works out what applies now and acts on a change.
+    /// Metered connection / battery / full screen: works out what applies now and acts on a
+    /// change.
     fn tick_restriction(self: &Arc<Self>) {
         let s = self.settings.read().clone();
-        let metered = s.on_metered != PowerAction::Continue && crate::win32::is_metered();
-        let battery = s.on_battery != PowerAction::Continue && crate::win32::on_battery();
-        let m = if metered { s.on_metered } else { PowerAction::Continue };
-        let b = if battery { s.on_battery } else { PowerAction::Continue };
-        let now = Restriction { action: m.max(b), metered: m >= b && metered };
+        let when = |set: PowerAction, is: fn() -> bool| if set != PowerAction::Continue && is() { set } else { PowerAction::Continue };
+        let mut now = Restriction { action: when(s.on_metered, crate::win32::is_metered), why: Reason::Metered };
+        // The strongest wins; between equals, the earlier one is named.
+        for (action, why) in [
+            (when(s.on_battery, crate::win32::on_battery), Reason::Battery),
+            (when(s.on_fullscreen, crate::win32::is_fullscreen), Reason::FullScreen),
+        ] {
+            if action > now.action {
+                now = Restriction { action, why };
+            }
+        }
+        if now.action == PowerAction::Continue {
+            now.why = Reason::default();
+        }
         let before = std::mem::replace(&mut *self.restriction.lock(), now);
         if before == now {
             return;
@@ -1610,6 +1731,101 @@ impl Inner {
             }
         }
         self.push_event(Event::Restriction(now));
+    }
+
+    /// Checks off the tick loop whether finished files are still there: a network drive can
+    /// take seconds to answer. One check at a time.
+    fn tick_files(self: &Arc<Self>) {
+        if self.checking_files.swap(true, Relaxed) {
+            return;
+        }
+        let inner = self.clone();
+        self.rt.spawn_blocking(move || {
+            inner.check_files_now();
+            inner.checking_files.store(false, Relaxed);
+        });
+    }
+
+    fn check_files_now(&self) {
+        let items: Vec<Arc<Item>> = self.items.read().clone();
+        let mut changed = false;
+        for item in items {
+            let finished = {
+                let r = item.rec.lock();
+                (r.status == Status::Completed).then(|| r.path())
+            };
+            // Only a clear "no such file" counts; a drive that can't be asked doesn't.
+            let gone = finished.as_ref().is_some_and(|p| matches!(p.try_exists(), Ok(false)));
+            // It may have been moved or restarted while we looked.
+            let r = item.rec.lock();
+            if finished.is_some_and(|p| p != r.path()) {
+                continue;
+            }
+            drop(r);
+            if item.missing.swap(gone, Relaxed) != gone {
+                item.touch();
+                changed = true;
+            }
+        }
+        if changed {
+            self.repaint();
+        }
+    }
+
+    /// Whether a download other than `except` uses this file.
+    fn path_in_list(&self, path: &std::path::Path, except: u64) -> bool {
+        let wanted = path.to_string_lossy().to_lowercase();
+        self.items.read().iter().any(|i| i.id != except && i.rec.lock().path().to_string_lossy().to_lowercase() == wanted)
+    }
+
+    fn move_file_now(&self, id: u64, name: &str, dir: &std::path::Path) -> Result<(), FileError> {
+        let item = self.find(id).ok_or(FileError::Missing)?;
+        let (old, ready) = {
+            let r = item.rec.lock();
+            (r.path(), r.status == Status::Completed && !r.checksum_checking)
+        };
+        if !ready || item.is_running() {
+            return Err(FileError::Busy);
+        }
+        if name.trim().is_empty() || util::sanitize_filename(name) != name {
+            return Err(FileError::BadName);
+        }
+        if !dir.is_absolute() {
+            return Err(FileError::BadFolder);
+        }
+        let new = dir.join(name);
+        if new == old {
+            return Ok(());
+        }
+        if self.path_in_list(&new, id) {
+            return Err(FileError::InList);
+        }
+        if !old.is_file() {
+            item.missing.store(true, Relaxed);
+            item.touch();
+            return Err(FileError::Missing);
+        }
+        std::fs::create_dir_all(dir).map_err(|e| FileError::Other(e.to_string()))?;
+        let mark = util::read_mark(&old);
+        util::move_no_replace(&old, &new).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => FileError::Exists,
+            _ => FileError::Other(e.to_string()),
+        })?;
+        // A copy to another drive keeps the Mark of the Web by itself; make sure.
+        if let Some(mark) = mark {
+            if util::read_mark(&new).is_none() {
+                util::write_mark(&new, &mark);
+            }
+        }
+        {
+            let mut r = item.rec.lock();
+            r.save_dir = dir.to_path_buf();
+            r.file_name = name.to_string();
+        }
+        item.missing.store(false, Relaxed);
+        item.touch();
+        self.mark_dirty();
+        Ok(())
     }
 
     /// Keeps one limiter per queue, at the queue's rate. Running downloads hold on to theirs,
@@ -2176,6 +2392,11 @@ async fn tick_loop(inner: Arc<Inner>) {
         if n % 10 == 5 {
             inner.tick_reconnect();
             inner.tick_restriction();
+        }
+        // Finished files still there? Shortly after start, then every 5 s while the window is
+        // the one in use (the app also asks when it gets focus).
+        if n == 3 || (n % 10 == 7 && crate::win32::is_foreground()) {
+            inner.tick_files();
         }
         if n % 4 == 0 {
             inner.tick_schedule();

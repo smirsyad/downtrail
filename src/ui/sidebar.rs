@@ -219,7 +219,7 @@ impl App {
                 }
             });
         self.nav_content_h = out.content_size.y;
-        widgets::scroll_cue_ex(ui, pal, cue_id, out.inner_rect, out.state.offset.y, out.content_size.y, pal.sidebar, 0.0, false, 52.0, Some(out.inner_rect.bottom() + 12.0));
+        widgets::scroll_cue(ui, pal, cue_id, out.inner_rect, out.state.offset.y, out.content_size.y, pal.sidebar, 0.0, 52.0, out.inner_rect.bottom() + 12.0);
         self.usage_card(ui, pal, card_h, card_full);
     }
 

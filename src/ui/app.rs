@@ -1,6 +1,6 @@
 use super::anim;
 use super::dialogs::{
-    AddDialog, AddRequest, AddResult, CloseChoice, CloseDialog, DeleteDialog, QueueDialog, RefreshDialog,
+    file_error_text, AddDialog, AddRequest, AddResult, CloseChoice, CloseDialog, DeleteDialog, QueueDialog, RefreshDialog, RenameDialog,
     RefreshOutcome, SettingsDialog,
 };
 use super::tray::Tray;
@@ -79,6 +79,16 @@ pub(crate) enum SortKey {
 
 pub(crate) use super::rows::{status_color, RowCache, RowData};
 
+/// A file's folder and name ("Films\holiday.mp4"), for a toast: a full path would lose its
+/// end, which is the part that matters.
+fn short_path(p: &std::path::Path) -> String {
+    let name = p.file_name().unwrap_or_default();
+    match p.parent().and_then(|d| d.file_name()) {
+        Some(folder) => std::path::Path::new(folder).join(name).display().to_string(),
+        None => p.display().to_string(),
+    }
+}
+
 pub(crate) enum Action {
     /// The keyboard shortcuts list (Ctrl+/).
     ShowShortcuts,
@@ -96,6 +106,10 @@ pub(crate) enum Action {
     ConfirmDelete(Vec<u64>, bool),
     OpenFile(u64),
     OpenFolder(u64),
+    /// The dialog that renames or moves a finished download's file.
+    RenameFile(u64),
+    /// Point at the file of a finished download that was moved or renamed elsewhere.
+    LocateFile(u64),
     CopyLink(Vec<u64>),
     MoveToQueue(Vec<u64>, u64),
     Add(AddRequest),
@@ -138,6 +152,9 @@ pub struct App {
     pub(crate) queue_dialog: Option<QueueDialog>,
     pub(crate) delete_dialog: Option<DeleteDialog>,
     refresh_dialog: Option<RefreshDialog>,
+    rename_dialog: Option<RenameDialog>,
+    /// The window had focus last frame (files are looked for again when it gets it back).
+    was_focused: bool,
     /// Column layout while a header is being dragged (saved on release).
     pub(crate) col_override: Option<Vec<ColumnPref>>,
     /// A finished row being dragged out of the window (handled after the list is drawn).
@@ -375,6 +392,8 @@ impl App {
             queue_dialog: None,
             delete_dialog: None,
             refresh_dialog: None,
+            rename_dialog: None,
+            was_focused: true,
             col_override: None,
             drag_out: None,
             file_icons: super::icons::FileIcons::new(&cc.egui_ctx),
@@ -719,13 +738,16 @@ impl App {
                     self.toasts.push(msg, ToastKind::Success, now);
                 }
                 Event::Restriction(r) => {
+                    use crate::engine::Reason;
                     use crate::model::PowerAction;
-                    let key = match (r.action, r.metered) {
+                    let key = match (r.action, r.why) {
                         (PowerAction::Continue, _) => "toast.policy_off",
-                        (PowerAction::SlowDown, true) => "toast.policy_slow_metered",
-                        (PowerAction::SlowDown, false) => "toast.policy_slow_battery",
-                        (PowerAction::Pause, true) => "toast.policy_pause_metered",
-                        (PowerAction::Pause, false) => "toast.policy_pause_battery",
+                        (PowerAction::SlowDown, Reason::Metered) => "toast.policy_slow_metered",
+                        (PowerAction::SlowDown, Reason::Battery) => "toast.policy_slow_battery",
+                        (PowerAction::SlowDown, Reason::FullScreen) => "toast.policy_slow_fullscreen",
+                        (PowerAction::Pause, Reason::Metered) => "toast.policy_pause_metered",
+                        (PowerAction::Pause, Reason::Battery) => "toast.policy_pause_battery",
+                        (PowerAction::Pause, Reason::FullScreen) => "toast.policy_pause_fullscreen",
                     };
                     self.toasts.push(tr(key), ToastKind::Info, now);
                 }
@@ -853,6 +875,7 @@ impl App {
             || self.queue_dialog.as_ref().is_some_and(|d| d.open)
             || self.delete_dialog.as_ref().is_some_and(|d| d.open)
             || self.refresh_dialog.as_ref().is_some_and(|d| d.open)
+            || self.rename_dialog.as_ref().is_some_and(|d| d.open)
             || self.close_dialog.as_ref().is_some_and(|d| d.open)
             || self.usage_dialog.as_ref().is_some_and(|d| d.open)
             || self.shortcuts_dialog.as_ref().is_some_and(|d| d.open)
@@ -940,6 +963,9 @@ impl App {
         }
         self.list_keys(ctx, cache);
         let ids: Vec<u64> = self.selected.iter().copied().collect();
+        if ids.len() == 1 && ctx.input(|i| i.key_pressed(Key::F2)) {
+            self.actions.push(Action::RenameFile(ids[0]));
+        }
         if del && !ids.is_empty() {
             let shift = ctx.input(|i| i.modifiers.shift);
             self.actions.push(if shift { Action::AskDelete(ids.clone(), true) } else { Action::Remove(ids.clone()) });
@@ -1139,8 +1165,40 @@ impl App {
                 }
                 Action::OpenFile(id) => {
                     if let Some(r) = find(id) {
-                        if open::that(r.rec.path()).is_err() {
+                        let path = r.rec.path();
+                        if !path.exists() {
+                            self.toasts.push(tr("toast.file_missing"), ToastKind::Error, now);
+                            self.engine.check_files();
+                        } else if open::that(path).is_err() {
                             self.toasts.push(tr("toast.open_failed"), ToastKind::Error, now);
+                        }
+                    }
+                }
+                Action::RenameFile(id) => {
+                    // Only a finished file has a name of its own to change.
+                    if let Some(r) = find(id).filter(|r| r.rec.status == Status::Completed && !r.rec.checksum_checking) {
+                        if r.rec.path().is_file() {
+                            self.rename_dialog = Some(RenameDialog::new(id, r.rec.path()));
+                        } else {
+                            self.toasts.push(tr("toast.file_missing"), ToastKind::Error, now);
+                            self.engine.check_files();
+                        }
+                    }
+                }
+                Action::LocateFile(id) => {
+                    if let Some(r) = find(id) {
+                        let mut pick = rfd::FileDialog::new().set_file_name(&r.rec.file_name);
+                        if r.rec.save_dir.is_dir() {
+                            pick = pick.set_directory(&r.rec.save_dir);
+                        }
+                        if let Some(p) = pick.pick_file() {
+                            match self.engine.locate_file(id, &p) {
+                                Ok(()) => {
+                                    let path = short_path(&p);
+                                    self.toasts.push(trf("toast.file_moved", &[("path", &path)]), ToastKind::Success, now);
+                                }
+                                Err(e) => self.toasts.push(file_error_text(&e), ToastKind::Error, now),
+                            }
                         }
                     }
                 }
@@ -1397,6 +1455,15 @@ impl App {
             }
             if !d.open && !d.visible {
                 self.refresh_dialog = None;
+            }
+        }
+        if let Some(d) = &mut self.rename_dialog {
+            if let Some(new) = d.show(ctx, pal, &self.engine) {
+                let path = short_path(&new);
+                self.toasts.push(trf("toast.file_moved", &[("path", &path)]), ToastKind::Success, ctx.input(|i| i.time));
+            }
+            if !d.open && !d.visible {
+                self.rename_dialog = None;
             }
         }
         if let Some(d) = &mut self.delete_dialog {
@@ -1659,6 +1726,11 @@ impl eframe::App for App {
         // minimized or in the tray, nothing at all. A sleeping window still wakes for engine
         // events (they request their own repaint) and redraws as soon as it is restored.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        // Back from Explorer or another program: files may have been moved or deleted there.
+        if focused && !self.was_focused {
+            self.engine.check_files();
+        }
+        self.was_focused = focused;
         // egui doesn't report "minimized" on Windows, so ask the OS.
         let sleeping = crate::win32::is_minimized() || crate::win32::in_tray()
             || ctx.input(|i| i.viewport().minimized.unwrap_or(false));

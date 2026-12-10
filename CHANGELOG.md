@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.5 (2026-12-11)
+
+Look after finished files: rename or move them, see when one has gone missing, and keep downloads out of the way of full-screen games and presentations.
+
+- Slider handles are solid upright rounded bars, matching the rounded shapes in the rest of the app.
+- Moving through the list with the keyboard keeps the date heading (Today, Yesterday) in view when you reach the first download under it.
+- The filter bar slides open and shut smoothly: the list no longer jumps a few pixels at the start and end, or shimmers while it moves.
+- Rename or move a finished file from its right-click menu or with F2. The list entry follows it, the file keeps its "from the internet" mark, and nothing already there is overwritten.
+- A finished file that has since been moved or deleted shows as Missing, with Locate… to point at it again and Download again.
+- Downloads can slow down or pause during full-screen games and presentations (Settings → General → Downloading; off by default).
+- Date groups and unfolding settings move in whole pixels, so their text no longer shimmers.
+- The arrow that says the details panel's Connections or Log tab has more below no longer sits on top of a line.
+- Small windows and large interface sizes: Settings and the keyboard shortcuts list shrink and scroll instead of running off the screen, the Connections table keeps all its columns, and the Spanish "starts at" label is no longer cut off.
+
 ## 0.3.4 (2026-12-10)
 
 Tidier and steadier windows: dialogs open the same way every time without text shifting, Settings is grouped under headings, and closing to the tray leaves nothing on screen.

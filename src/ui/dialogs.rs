@@ -1,7 +1,7 @@
 use super::anim::{self, fade, lerp_color};
 use super::theme::{self, Palette};
 use super::widgets::{self, paint_text, Kind};
-use crate::engine::{ChecksumLookup, Engine, IntegrationState, ProbeState, ReleasesState, UpdateState};
+use crate::engine::{ChecksumLookup, Engine, FileError, IntegrationState, MoveState, ProbeState, ReleasesState, UpdateState};
 use crate::model::ChecksumSource;
 use crate::i18n::{tr, trf, Language};
 use crate::model::*;
@@ -1054,8 +1054,11 @@ impl SettingsDialog {
             ui.add_space(12.0);
             let tf = anim::smooth(ui.ctx(), Id::new("settings_tab_f"), self.tab as f32, 14.0);
             let dist = (tf - self.tab as f32).abs().min(1.0);
-            let body = ui.allocate_ui(vec2(ui.available_width(), 400.0), |ui| {
-                ui.set_min_height(400.0);
+            // A short window or a large interface size gets a shorter page that scrolls, so
+            // the title and Done stay on screen (250: the dialog around the page).
+            let body_h = (ui.ctx().screen_rect().height() - 250.0).clamp(160.0, 400.0).floor();
+            let body = ui.allocate_ui(vec2(ui.available_width(), body_h), |ui| {
+                ui.set_min_height(body_h);
                 let cue_id = Id::new(("settings_cue", self.tab));
                 let jump = widgets::take_scroll_jump(ui.ctx(), cue_id);
                 let mut area = ScrollArea::vertical()
@@ -1066,7 +1069,8 @@ impl SettingsDialog {
                 let sc = area
                     .drag_to_scroll(false)
                     .id_salt(("settings_scroll", self.tab))
-                    .max_height(400.0)
+                    .max_height(body_h)
+                    .min_scrolled_height(body_h)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.multiply_opacity(1.0 - dist);
@@ -1100,7 +1104,7 @@ impl SettingsDialog {
             // More above or below: the edge fades and a round arrow, in the middle of the
             // bottom row, offers the rest.
             let (cue_id, view, offset, content_h) = body.inner;
-            widgets::scroll_cue_ex(ui, pal, cue_id, view, offset, content_h, pal.surface, 14.0, false, 40.0, Some(footer.response.rect.center().y));
+            widgets::scroll_cue(ui, pal, cue_id, view, offset, content_h, pal.surface, 14.0, 40.0, footer.response.rect.center().y);
         });
         self.visible = out.visible;
         close || close_requested(ctx, self.open, &out)
@@ -1344,12 +1348,13 @@ impl SettingsDialog {
         toggle_row(ui, pal, tr("set.retry"), &sub, &mut self.s.retry_failed);
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.keep_awake"), tr("set.keep_awake_sub"), &mut self.s.keep_awake);
-        // Metered connection and battery: keep going, slow down, or pause.
+        // Metered connection, battery and full screen: keep going, slow down, or pause.
         let actions = [PowerAction::Continue, PowerAction::SlowDown, PowerAction::Pause];
         let labels = [tr("power.continue"), tr("power.slow"), tr("power.pause")];
         for (title, id, value) in [
             (tr("set.metered"), "power_metered", &mut self.s.on_metered),
             (tr("set.battery"), "power_battery", &mut self.s.on_battery),
+            (tr("set.fullscreen"), "power_fullscreen", &mut self.s.on_fullscreen),
         ] {
             ui.add_space(8.0);
             field_label(ui, pal, title);
@@ -2032,6 +2037,129 @@ impl RefreshDialog {
     }
 }
 
+// Rename or move a finished file
+
+/// Gives a finished download's file another name or folder; the list entry follows it.
+pub struct RenameDialog {
+    pub open: bool,
+    pub visible: bool,
+    id: u64,
+    name: String,
+    dir: String,
+    old: PathBuf,
+    state: Arc<Mutex<MoveState>>,
+    focused: bool,
+    /// What was shown last frame (to notice a new failure).
+    last: MoveState,
+}
+
+impl RenameDialog {
+    pub fn new(id: u64, old: PathBuf) -> Self {
+        Self {
+            open: true,
+            visible: true,
+            id,
+            name: old.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            dir: old.parent().map(|d| d.display().to_string()).unwrap_or_default(),
+            old,
+            state: Arc::default(),
+            focused: false,
+            last: MoveState::Idle,
+        }
+    }
+
+    /// Where the file is now, once it has moved (reported once).
+    pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine) -> Option<PathBuf> {
+        let state = self.state.lock().clone();
+        let mut moved = None;
+        if state == MoveState::Done {
+            *self.state.lock() = MoveState::Idle;
+            self.open = false;
+            let new = PathBuf::from(self.dir.trim()).join(self.name.trim());
+            moved = (new != self.old).then_some(new);
+        }
+        let moving = state == MoveState::Moving;
+        // A refusal puts the cursor back in the name (Enter took it away).
+        if state != self.last && matches!(state, MoveState::Failed(_)) {
+            self.focused = false;
+        }
+        self.last = state.clone();
+        let mut cancel = false;
+        let open = self.open;
+        let out = modal(ctx, pal, Id::new("rename_dialog"), open, 500.0, tr("ren.title"), |ui| {
+            let lbl = field_label(ui, pal, tr("ren.name"));
+            let edit = TextEdit::singleline(&mut self.name).desired_width(ui.available_width()).margin(Margin::symmetric(10, 7)).interactive(!moving).show(ui);
+            let resp = widgets::named(edit.response, tr("ren.name")).labelled_by(lbl.id);
+            if !self.focused {
+                // As in Explorer: the name is selected, the extension stays.
+                resp.request_focus();
+                let stem = self.name.rfind('.').filter(|i| *i > 0).map_or(self.name.chars().count(), |i| self.name[..i].chars().count());
+                let mut st = edit.state;
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(stem))));
+                st.store(ui.ctx(), resp.id);
+                self.focused = true;
+            }
+            ui.add_space(6.0);
+            let lbl = field_label(ui, pal, tr("ren.folder"));
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - widgets::button_width(ui, None, tr("add.browse")) - ui.spacing().item_spacing.x).max(80.0);
+                let edit = ui.add_enabled(!moving, input(&mut self.dir).desired_width(w - 20.0));
+                widgets::named(edit, tr("ren.folder")).labelled_by(lbl.id);
+                if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, !moving).clicked() {
+                    if let Some(p) = rfd::FileDialog::new().set_directory(&self.dir).pick_folder() {
+                        self.dir = p.display().to_string();
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            let (msg, col) = match &state {
+                MoveState::Moving => (tr("ren.moving").to_string(), pal.text_dim),
+                MoveState::Failed(e) => (file_error_text(e), pal.danger),
+                _ => (String::new(), pal.text_dim),
+            };
+            if !msg.is_empty() {
+                ui.label(RichText::new(msg).size(12.0).color(col));
+            }
+            ui.add_space(12.0);
+            let (name, dir) = (self.name.trim().to_string(), self.dir.trim().to_string());
+            let can = !moving && !name.is_empty() && !dir.is_empty();
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                    if widgets::button(ui, pal, tr("ren.save"), Kind::Primary, can).clicked() || (enter && can && open) {
+                        engine.move_file(self.id, name.clone(), PathBuf::from(&dir), self.state.clone());
+                        // The answer can be in before the next frame: it still counts as new.
+                        self.last = MoveState::Moving;
+                    }
+                    if widgets::button(ui, pal, tr("del.cancel"), Kind::Ghost, !moving).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        });
+        self.visible = out.visible;
+        // A move that has started is seen through.
+        if !moving && (cancel || close_requested(ctx, self.open, &out)) {
+            self.open = false;
+        }
+        moved
+    }
+}
+
+/// What went wrong with a file, in words.
+pub fn file_error_text(e: &FileError) -> String {
+    match e {
+        FileError::BadName => tr("file.bad_name").to_string(),
+        FileError::BadFolder => tr("file.bad_folder").to_string(),
+        FileError::Exists => tr("file.exists").to_string(),
+        FileError::InList => tr("file.in_list").to_string(),
+        FileError::Missing => tr("toast.file_missing").to_string(),
+        FileError::WrongSize => tr("file.wrong_size").to_string(),
+        FileError::Busy => tr("file.busy").to_string(),
+        FileError::Other(e) => trf("file.failed", &[("error", e)]),
+    }
+}
+
 // Close: minimize to tray or quit
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2575,7 +2703,7 @@ impl ShortcutsDialog {
         // Left column: adding, finding and moving through downloads; right: acting on them,
         // panels and dialogs.
         type Combo = &'static [&'static str];
-        const ROWS: [(&[Combo], &str); 19] = [
+        const ROWS: [(&[Combo], &str); 20] = [
             (&[&["Ctrl", "N"]], "keys.add"),
             (&[&["Ctrl", "V"]], "keys.paste"),
             (&[&["Ctrl", "Enter"]], "keys.start"),
@@ -2586,6 +2714,7 @@ impl ShortcutsDialog {
             (&[&["Enter"]], "keys.enter"),
             (&[&["Space"]], "keys.space"),
             (&[&["Ctrl", "C"]], "keys.copy"),
+            (&[&["F2"]], "keys.rename"),
             (&[&["Del"]], "keys.remove"),
             (&[&["Shift", "Del"]], "keys.delete"),
             (&[&["Ctrl", "D"]], "keys.details"),
@@ -2597,11 +2726,16 @@ impl ShortcutsDialog {
             (&[&["F1"], &["?"]], "keys.help"),
         ];
         let mut close = false;
-        let out = modal(ctx, pal, Id::new("keys_dialog"), self.open, 820.0, tr("keys.title"), |ui| {
+        // Narrower and scrolling in a small window or at a large interface size.
+        let screen = ctx.screen_rect().size();
+        let width = (screen.x - 80.0).min(820.0);
+        let body_h = (screen.y - 190.0).max(160.0).floor();
+        let out = modal(ctx, pal, Id::new("keys_dialog"), self.open, width, tr("keys.title"), |ui| {
             const COL_GAP: f32 = 28.0;
             const KEYS_W: f32 = 184.0;
             const LINE: f32 = 32.0;
-            let w = ui.available_width();
+            ScrollArea::vertical().id_salt("keys_body").max_height(body_h).min_scrolled_height(body_h).auto_shrink([false, true]).show(ui, |ui| {
+            let w = ui.available_width() - 14.0;
             let col_w = (w - COL_GAP) / 2.0;
             let label_w = col_w - KEYS_W - 12.0;
             let top = ui.cursor().min;
@@ -2655,6 +2789,7 @@ impl ShortcutsDialog {
             // A thin line between the two columns.
             painter.vline(top.x + col_w + COL_GAP / 2.0, top.y..=(bottom - 8.0), Stroke::new(1.0f32, fade(pal.border, 0.5)));
             ui.allocate_space(vec2(w, bottom - top.y));
+            });
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {

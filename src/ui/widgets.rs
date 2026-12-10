@@ -76,20 +76,27 @@ pub fn text_center_dy(ctx: &egui::Context, size: f32) -> f32 {
         .unwrap_or(0.0)
 }
 
-/// A solid round handle painted over egui's own, whose pale fill and white outline read as an
-/// empty checkbox. Placed as egui places a round handle on a horizontal slider.
+/// Width of a slider handle against its height (see `theme::apply`): upright, so it reads as a
+/// grip to drag and not as a box to tick.
+pub const SLIDER_HANDLE_ASPECT: f32 = 0.55;
+
+/// A solid upright handle painted over egui's own, whose pale fill and white outline read as an
+/// empty checkbox. Placed as egui places a rectangular handle on a horizontal slider.
 fn slider_handle(ui: &Ui, s: &Response, value: f64, min: f64, max: f64) {
     // The accent is the visuals' link colour (see `theme::apply`).
     let (accent, text) = (ui.visuals().hyperlink_color, ui.visuals().text_color());
-    let radius = s.rect.height() / 2.5;
+    let half_h = s.rect.height() / 2.5;
+    let half_w = half_h * SLIDER_HANDLE_ASPECT;
     let t = ((value - min) / (max - min)).clamp(0.0, 1.0) as f32;
-    let x = egui::lerp(s.rect.left() + radius..=s.rect.right() - radius, t);
+    let x = egui::lerp(s.rect.left() + half_w..=s.rect.right() - half_w, t);
     let c = pos2(x, s.rect.center().y);
     let hover = anim::bool_anim(ui.ctx(), s.id.with("handle"), s.hovered() || s.dragged(), 16.0);
     let p = ui.painter();
-    p.circle_filled(c, radius + 1.0 + hover, lerp_color(accent, text, 0.2 * hover));
+    // A little larger than egui's, to cover its outline; it grows a touch under the pointer.
+    let handle = Rect::from_center_size(c, 2.0 * vec2(half_w + 1.0 + 0.5 * hover, half_h + 1.5 + 0.5 * hover));
+    p.rect_filled(handle, 3.5, lerp_color(accent, text, 0.2 * hover));
     if s.has_focus() {
-        p.circle_stroke(c, radius + 4.0, Stroke::new(1.5f32, accent));
+        p.rect_stroke(handle.expand(3.0), 6.0, Stroke::new(1.5f32, accent), StrokeKind::Middle);
     }
 }
 
@@ -543,6 +550,9 @@ pub fn reveal<R>(ui: &mut Ui, id: Id, show: bool, add: impl FnOnce(&mut Ui) -> R
     let top = ui.cursor().min;
     let w = ui.available_width();
     let last_h = ui.ctx().data(|d| d.get_temp::<f32>(h_id)).unwrap_or(0.0);
+    // Whole pixels while it moves: on fractions, text and boxes below round different ways.
+    let ppp = ui.ctx().pixels_per_point();
+    let whole = move |v: f32| (v * ppp).round() / ppp;
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(id)
@@ -551,17 +561,19 @@ pub fn reveal<R>(ui: &mut Ui, id: Id, show: bool, add: impl FnOnce(&mut Ui) -> R
     );
     if t < 1.0 {
         let clip = ui.clip_rect();
-        child.set_clip_rect(Rect::from_min_max(pos2(clip.left(), clip.top()), pos2(clip.right(), (top.y + last_h * t).min(clip.bottom()))));
+        child.set_clip_rect(Rect::from_min_max(pos2(clip.left(), clip.top()), pos2(clip.right(), (top.y + whole(last_h * t)).min(clip.bottom()))));
         child.multiply_opacity(t);
     }
     let r = add(&mut child);
     let h = child.min_rect().height();
     ui.ctx().data_mut(|d| d.insert_temp(h_id, h));
-    let shown = if t < 1.0 { h * t } else { h };
-    ui.allocate_rect(Rect::from_min_size(top, vec2(w, shown)), Sense::hover());
     if t < 1.0 {
         // The gap after it grows in with it, so nothing below jumps by the item spacing.
-        ui.add_space(-ui.spacing().item_spacing.y * (1.0 - t));
+        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
+        ui.allocate_rect(Rect::from_min_size(top, vec2(w, whole((h + gap) * t))), Sense::hover());
+        ui.spacing_mut().item_spacing.y = gap;
+    } else {
+        ui.allocate_rect(Rect::from_min_size(top, vec2(w, h)), Sense::hover());
     }
     Some(r)
 }
@@ -1041,20 +1053,13 @@ pub fn take_scroll_jump(ctx: &Context, id: Id) -> Option<f32> {
 }
 
 /// Shows that a scroll area has more to see: its edge fades where content continues, and a
-/// small round arrow at the bottom, bobbing gently, scrolls down most of a view when clicked.
+/// small round arrow, bobbing gently, scrolls down most of a view when clicked.
 /// `bg` is the colour behind the area; `gutter` is kept clear on the right for the scroll bar.
-/// `at_right` puts the arrow at the right edge (for tables, where the middle holds a column).
+/// `fade_h` is the height of the faded edge: a taller one (as in the sidebar, where a section
+/// heading can sit right at the edge) hides a line that is only half in view. `arrow_y` is a
+/// free strip below the view for the arrow, so it covers nothing.
 #[allow(clippy::too_many_arguments)]
-pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, at_right: bool) {
-    scroll_cue_ex(ui, pal, id, view, offset_y, content_h, bg, gutter, at_right, 28.0, None);
-}
-
-/// `scroll_cue` with the height of the faded edge: a taller fade (as in the sidebar, where a
-/// section heading can sit right at the edge) hides a line that is only half in view.
-/// `arrow_y` puts the arrow in a free strip below the view, where it covers nothing; without
-/// it the arrow floats over the view's bottom edge.
-#[allow(clippy::too_many_arguments)]
-pub fn scroll_cue_ex(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, at_right: bool, fade_h: f32, arrow_y: Option<f32>) {
+pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, content_h: f32, bg: Color32, gutter: f32, fade_h: f32, arrow_y: f32) {
     let ctx = ui.ctx().clone();
     let more_up = anim::smooth(&ctx, id.with("up"), if offset_y > 1.0 { 1.0 } else { 0.0 }, 12.0);
     let more_down = anim::smooth(&ctx, id.with("down"), if offset_y + view.height() < content_h - 1.0 { 1.0 } else { 0.0 }, 12.0);
@@ -1096,10 +1101,9 @@ pub fn scroll_cue_ex(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, 
     }
     let now = ctx.input(|i| i.time);
     let bob = if anim::enabled() { ((now * 2.4).sin() as f32) * 1.5 } else { 0.0 };
-    let x = if at_right { view.left() + band_w - 16.0 } else { view.left() + band_w / 2.0 };
-    let c = pos2(x, arrow_y.unwrap_or(view.bottom() - 15.0) + bob * more_down);
+    let c = pos2(view.left() + band_w / 2.0, arrow_y + bob * more_down);
     // Outside the view the arrow must not be clipped to it.
-    let painter = if arrow_y.is_some() { ui.painter().clone() } else { painter };
+    let painter = ui.painter().clone();
     let r = ui.interact(Rect::from_center_size(c, vec2(26.0, 26.0)), id.with("btn"), Sense::click());
     let r = named(r, crate::i18n::tr("set.more_below"));
     let hover = anim::bool_anim(&ctx, r.id.with("h"), r.hovered(), 16.0);

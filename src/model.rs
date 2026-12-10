@@ -523,6 +523,8 @@ pub struct Settings {
     pub name_template: String,
     pub on_metered: PowerAction,
     pub on_battery: PowerAction,
+    /// While a game, video or presentation has the whole screen.
+    pub on_fullscreen: PowerAction,
     /// The PC doesn't go to sleep on its own while a download is running (the screen still turns off).
     pub keep_awake: bool,
     /// When a new download's file already exists: replace it (else keep both, renaming).
@@ -653,6 +655,7 @@ impl Default for Settings {
             name_template: String::new(),
             on_metered: PowerAction::Continue,
             on_battery: PowerAction::Continue,
+            on_fullscreen: PowerAction::Continue,
             keep_awake: true,
             replace_existing: false,
             scan_downloads: false,

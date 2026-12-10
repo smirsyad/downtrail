@@ -23,6 +23,8 @@ pub(crate) struct RowData {
     pub speed: f64,
     pub running: bool,
     pub waiting: bool,
+    /// Finished, but its file has been moved or deleted since.
+    pub missing: bool,
     /// A failed download's automatic retry is due then (unix seconds).
     pub retry_at: Option<i64>,
     pub downloaded: u64,
@@ -45,6 +47,7 @@ impl RowData {
             speed: 0.0,
             running: false,
             waiting: false,
+            missing: false,
             retry_at: None,
             rec,
         };
@@ -65,6 +68,7 @@ impl RowData {
 
     fn refresh_live(&mut self, item: &Item, active_queues: &HashSet<u64>) {
         self.running = item.is_running();
+        self.missing = item.is_missing() && self.rec.status == Status::Completed;
         self.retry_at = item.retry_at().filter(|_| !self.running);
         self.speed = if self.running { item.stats.lock().speed } else { 0.0 };
         self.downloaded = self.rec.downloaded();
@@ -110,6 +114,7 @@ impl RowData {
 
     pub fn status_text(&self) -> &'static str {
         tr(match &self.rec.status {
+            Status::Completed if self.missing => "st.missing",
             Status::Completed => "st.completed",
             Status::Failed(_) => "st.failed",
             Status::Connecting => "st.connecting",
@@ -161,6 +166,7 @@ impl RowData {
 
 pub(crate) fn status_color(pal: &Palette, r: &RowData) -> Color32 {
     match &r.rec.status {
+        Status::Completed if r.missing => pal.warning,
         Status::Completed => pal.success,
         Status::Failed(_) => pal.danger,
         Status::Downloading => pal.accent_text,
@@ -174,6 +180,7 @@ pub(crate) fn status_color(pal: &Palette, r: &RowData) -> Color32 {
 /// `status_color` for a progress bar: the brighter shape versions of the status colours.
 pub(crate) fn status_bar_color(pal: &Palette, r: &RowData) -> Color32 {
     match &r.rec.status {
+        Status::Completed if r.missing => pal.warning_bar,
         Status::Completed => pal.success_bar,
         Status::Failed(_) => pal.danger_bar,
         Status::Downloading | Status::Connecting => pal.accent,

@@ -1418,6 +1418,18 @@ mod imp {
         }
     }
 
+    /// A game, video or presentation has the whole screen (what Windows holds notifications
+    /// back for).
+    pub fn is_fullscreen() -> bool {
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHQueryUserNotificationState(state: *mut i32) -> i32;
+        }
+        let mut state = 0;
+        // 2: a full-screen program, 3: a full-screen game, 4: presentation mode.
+        unsafe { SHQueryUserNotificationState(&mut state) == 0 && (2..=4).contains(&state) }
+    }
+
     pub fn is_foreground() -> bool {
         #[link(name = "user32")]
         extern "system" {
@@ -1477,6 +1489,9 @@ mod imp {
         false
     }
     pub fn is_metered() -> bool {
+        false
+    }
+    pub fn is_fullscreen() -> bool {
         false
     }
     pub fn is_foreground() -> bool {

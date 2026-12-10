@@ -189,6 +189,35 @@ pub fn unique_name(dir: &Path, name: &str, taken: impl Fn(&str) -> bool) -> Stri
     format!("{stem}-{}{ext}", now_unix())
 }
 
+/// Moves a file, to another drive too, and never onto one that is already there
+/// (`ErrorKind::AlreadyExists`). Renaming only the letters' case works.
+pub fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+        }
+        const MOVEFILE_COPY_ALLOWED: u32 = 0x2;
+        const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+        let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+        let (from, to) = (wide(from), wide(to));
+        // Without MOVEFILE_REPLACE_EXISTING an existing file is left alone.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        if to.try_exists()? {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        std::fs::rename(from, to)
+    }
+}
+
 pub fn write_all_at(file: &File, mut buf: &[u8], mut offset: u64) -> std::io::Result<()> {
     #[cfg(windows)]
     {

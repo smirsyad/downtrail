@@ -163,6 +163,7 @@ impl App {
         let fold: [f32; crate::ui::rows::GROUP_COUNT] =
             std::array::from_fn(|g| anim::ease_in_out(anim::bool_anim(&ctx, group_open_id(g as u8), collapsed & (1 << g) == 0, 12.0)));
         let folding = fold.iter().any(|o| *o > 0.0 && *o < 1.0);
+        let ppp = ctx.pixels_per_point();
 
         ScrollArea::vertical()
             .drag_to_scroll(false)
@@ -198,16 +199,19 @@ impl App {
                             k += 1;
                         }
                         let o = fold[grp as usize];
-                        let shift = (1.0 - o) * full;
+                        // How much of the group shows, in whole pixels while it folds: on
+                        // fractions, a row's text and boxes round different ways.
+                        let open = if o > 0.0 && o < 1.0 { (full * o * ppp).round() / ppp } else { full * o };
+                        let shift = full - open;
                         let mut local = 0.0;
                         for kk in k0..k {
                             ys.push(y + local - shift);
                             local += h_of(kk);
                             if folding {
-                                drawers.push((o < 1.0).then_some((y, y + full * o, o)));
+                                drawers.push((o < 1.0).then_some((y, y + open, o)));
                             }
                         }
-                        y += full * o;
+                        y += open;
                     }
                     while k < n {
                         ys.push(y);
@@ -244,7 +248,10 @@ impl App {
                 if let Some(target) = self.scroll_to.take() {
                     if let Some(k) = cache.visible_ids.iter().position(|id| *id == target) {
                         let y = ys.as_ref().map_or(k as f32 * row_h, |ys| ys[k]);
-                        let row = Rect::from_min_size(area.min + vec2(0.0, y), vec2(width, row_h));
+                        // The first row of a date group brings its heading into view with it:
+                        // scrolling only as far as the row left the heading cut off above.
+                        let head = if group_heads.iter().any(|(hy, ..)| (hy + GROUP_H - y).abs() < 0.5) { GROUP_H } else { 0.0 };
+                        let row = Rect::from_min_size(area.min + vec2(0.0, y - head), vec2(width, row_h + head));
                         ui.scroll_to_rect(row, None);
                     }
                 }
@@ -717,6 +724,7 @@ impl App {
                             (format!("{} · {}", trf("list.retry_in", &[("n", &mins)]), widgets::friendly_error(e)), fade(pal.warning, alpha))
                         }
                         Status::Failed(e) => (widgets::friendly_error(e), fade(pal.danger, alpha)),
+                        Status::Completed if row.missing => (tr("list.missing").to_string(), fade(pal.warning, alpha)),
                         Status::Completed if row.rec.checksum_ok == Some(false) => (tr("list.ck_bad").to_string(), fade(pal.danger, alpha)),
                         _ => (row.host.clone(), faint),
                     };
@@ -724,7 +732,7 @@ impl App {
                     let shake = if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(false) { stamp(st, false).1 } else { 0.0 };
                     let sr = paint_text(&painter, pos2(tx + shake, cy + 10.0), Align2::LEFT_CENTER, &sub, 11.5, sub_col, c.w - 52.0);
                     // A verified download says so after its host.
-                    if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(true) {
+                    if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(true) && !row.missing {
                         if let Some(h) = &row.rec.checksum {
                             let green = fade(pal.success, alpha);
                             let dot = paint_text(&painter, pos2(sr.right() + 6.0, cy + 10.0), Align2::LEFT_CENTER, "·", 11.5, faint, 10.0);
@@ -808,7 +816,10 @@ impl App {
             let mut buttons: Vec<(Icon, &str, Action, f32)> = Vec::new();
             // Pause and resume share one button whose icon morphs between ▶ and ❚❚.
             let pp = anim::bool_anim(&ctx, id.with("pp"), row.running, 11.0);
-            if row.rec.status == Status::Completed {
+            if row.missing {
+                buttons.push((Icon::Search, tr("menu.locate"), Action::LocateFile(row.id), 0.0));
+                buttons.push((Icon::Refresh, tr("menu.again"), Action::Restart(vec![row.id]), 0.0));
+            } else if row.rec.status == Status::Completed {
                 buttons.push((Icon::OpenFile, tr("menu.open"), Action::OpenFile(row.id), 0.0));
             } else if row.running {
                 buttons.push((Icon::PlayPause, tr("menu.pause"), Action::Pause(vec![row.id]), pp));
@@ -984,13 +995,26 @@ impl App {
             widgets::menu_icon(ui, &r, icon, None);
             r.clicked()
         };
-        if item(ui, completed, Icon::OpenFile, tr("menu.open"), "Enter") {
+        if item(ui, completed && !row.missing, Icon::OpenFile, tr("menu.open"), "Enter") {
             self.actions.push(Action::OpenFile(row.id));
             ui.close_menu();
         }
         if item(ui, true, Icon::Folder, tr("menu.folder"), "") {
             self.actions.push(Action::OpenFolder(row.id));
             ui.close_menu();
+        }
+        if row.missing {
+            if item(ui, true, Icon::Search, tr("menu.locate"), "") {
+                self.actions.push(Action::LocateFile(row.id));
+                ui.close_menu();
+            }
+        } else {
+            // One file at a time: greyed while several are selected or it isn't finished.
+            let one = completed && ids.len() == 1 && !row.rec.checksum_checking;
+            if item(ui, one, Icon::Edit, tr("menu.rename"), "F2") {
+                self.actions.push(Action::RenameFile(row.id));
+                ui.close_menu();
+            }
         }
         if item(ui, true, Icon::CatDocument, tr("menu.log"), "") {
             self.actions.push(Action::ShowLog(row.id));
@@ -1311,9 +1335,16 @@ impl App {
         let (top_m, bottom_m) = (2.0, 8.0);
         let full_h = top_m + card_h + bottom_m;
 
-        let (outer, _) = ui.allocate_exact_size(vec2(full_w, full_h * t), Sense::hover());
+        // The gap egui would put after the bar opens with it (added on its own, it would push the
+        // list down all at once on the first frame). Whole pixels only: at a fraction of one,
+        // the list's text and boxes round different ways and shimmer as it moves.
+        let ppp = ctx.pixels_per_point();
+        let whole = |v: f32| (v * ppp).round() / ppp;
+        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
+        let (outer, _) = ui.allocate_exact_size(vec2(full_w, whole((full_h + gap) * t)), Sense::hover());
+        ui.spacing_mut().item_spacing.y = gap;
         // The card slides down a little as it opens, clipped to the space it has so far.
-        let card = Rect::from_min_size(pos2(outer.left(), outer.top() + top_m - (1.0 - t) * 10.0), vec2(full_w, card_h));
+        let card = Rect::from_min_size(pos2(outer.left(), outer.top() + top_m - whole((1.0 - t) * 10.0)), vec2(full_w, card_h));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(card.shrink2(vec2(PAD + 4.0, PAD)))

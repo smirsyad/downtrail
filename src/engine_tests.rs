@@ -1552,3 +1552,59 @@ fn old_data_moves_into_an_existing_new_folder() {
     assert!(!base.join("ByteRush").exists(), "the old folder is gone");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+fn move_to(e: &Env, id: u64, name: &str, dir: &std::path::Path) -> MoveState {
+    let state = Arc::new(Mutex::new(MoveState::Idle));
+    e.engine.move_file(id, name.into(), dir.to_path_buf(), state.clone());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let s = state.lock().clone();
+        if s != MoveState::Moving {
+            return s;
+        }
+        assert!(Instant::now() < deadline, "move timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_finished_file_can_be_renamed_moved_and_found_again() {
+    let e = env("rename");
+    let data = Arc::new(pattern(100_000));
+    let port = e.rt.block_on(serve(data.clone(), true, 0));
+    let id = add(&e, port, 2);
+    let first = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed).path();
+    let mark = util::read_mark(&first);
+
+    // Never onto another file.
+    let taken = e.dir.join("taken.bin");
+    std::fs::write(&taken, b"keep me").unwrap();
+    assert_eq!(move_to(&e, id, "taken.bin", &e.dir), MoveState::Failed(FileError::Exists));
+    assert_eq!(std::fs::read(&taken).unwrap(), b"keep me");
+    assert!(first.is_file());
+    assert_eq!(move_to(&e, id, "a:b.bin", &e.dir), MoveState::Failed(FileError::BadName));
+    assert_eq!(move_to(&e, id, "x.bin", std::path::Path::new("relative")), MoveState::Failed(FileError::BadFolder));
+
+    // Into a new folder under a new name; the entry follows and the Mark of the Web stays.
+    let sub = e.dir.join("sorted");
+    assert_eq!(move_to(&e, id, "Report.bin", &sub), MoveState::Done);
+    let moved = e.engine.file_path(id).unwrap();
+    assert_eq!(moved, sub.join("Report.bin"));
+    assert!(!first.exists());
+    assert_eq!(std::fs::read(&moved).unwrap(), *data);
+    assert_eq!(util::read_mark(&moved), mark);
+    // Only the letters' case.
+    assert_eq!(move_to(&e, id, "report.bin", &sub), MoveState::Done);
+    assert!(std::fs::read_dir(&sub).unwrap().any(|f| f.unwrap().file_name() == "report.bin"));
+
+    // Moved away outside Downtrail: noticed, and found again only if it's the same size.
+    let elsewhere = e.dir.join("elsewhere.bin");
+    std::fs::rename(sub.join("report.bin"), &elsewhere).unwrap();
+    e.engine.check_files();
+    wait(&e, id, 10, |i| i.is_missing());
+    assert_eq!(e.engine.locate_file(id, &taken), Err(FileError::WrongSize));
+    assert_eq!(e.engine.locate_file(id, &sub.join("gone.bin")), Err(FileError::Missing));
+    assert_eq!(e.engine.locate_file(id, &elsewhere), Ok(()));
+    assert_eq!(e.engine.file_path(id).unwrap(), elsewhere);
+    assert!(!e.engine.items().iter().find(|i| i.id == id).unwrap().is_missing());
+}

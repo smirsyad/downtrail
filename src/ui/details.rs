@@ -158,6 +158,10 @@ impl App {
             if plain != *e {
                 ui.interact(r, Id::new(("det_err_tip", row.id)), Sense::hover()).on_hover_text(e.as_str());
             }
+        } else if row.missing {
+            let text = tr("list.missing");
+            let r = paint_text(&painter, pos2(area.left(), y0 + 38.0), Align2::LEFT_TOP, text, 12.0, pal.warning, left_w);
+            widgets::a11y_label(ui, r, Id::new("a11y_det_missing"), text.to_string());
         } else if let Some((text, col)) = checksum_line(pal, row) {
             paint_text(&painter, pos2(area.left(), y0 + 38.0), Align2::LEFT_TOP, tr("det.checksum"), 12.0, pal.text_faint, label_w - 6.0);
             let mut vx = area.left() + label_w;
@@ -186,10 +190,15 @@ impl App {
                 widgets::button_width(ui, Some(Icon::Pause), tr("det.pause"))
             } else if !completed {
                 widgets::button_width(ui, Some(Icon::Play), tr(&row.start_key("det")))
+            } else if row.missing {
+                widgets::button_width(ui, Some(Icon::Search), tr("menu.locate"))
             } else {
                 widgets::button_width(ui, None, tr("det.open"))
             };
             let mut ws = vec![first];
+            if row.missing {
+                ws.push(widgets::button_width(ui, Some(Icon::Refresh), tr("menu.again")));
+            }
             if refresh {
                 ws.push(widgets::button_width(ui, Some(Icon::Edit), tr("menu.refresh")));
             }
@@ -208,6 +217,13 @@ impl App {
                 let label = tr(&row.start_key("det"));
                 if widgets::icon_text_button(ui, pal, Icon::Play, label, Kind::Primary, true).clicked() {
                     self.actions.push(Action::Start(vec![row.id]));
+                }
+            } else if row.missing {
+                if widgets::icon_text_button(ui, pal, Icon::Search, tr("menu.locate"), Kind::Primary, true).clicked() {
+                    self.actions.push(Action::LocateFile(row.id));
+                }
+                if widgets::icon_text_button(ui, pal, Icon::Refresh, tr("menu.again"), Kind::Secondary, true).clicked() {
+                    self.actions.push(Action::Restart(vec![row.id]));
                 }
             } else if widgets::button(ui, pal, tr("det.open"), Kind::Primary, true).clicked() {
                 self.actions.push(Action::OpenFile(row.id));
@@ -308,7 +324,7 @@ impl App {
         let gx = sx + col_w * 2.0 + 12.0;
         let graph = Rect::from_min_max(pos2(gx, top), pos2(area.right() - 12.0, area.top() + 154.0 + extra));
         if graph.width() > 140.0 {
-            if completed && history.len() < 2 {
+            if completed && history.len() < 2 && !row.missing {
                 // Nothing recorded this session: a summary instead of an empty graph.
                 painter.rect_filled(graph, 10.0, pal.surface2);
                 let c = graph.center();
@@ -316,7 +332,7 @@ impl App {
                 let when = row.rec.completed_at.map(short_datetime).unwrap_or_default();
                 let text = trf("det.finished_at", &[("when", &when)]);
                 paint_text(&painter, pos2(c.x, c.y + 14.0), Align2::CENTER_CENTER, &text, 12.0, pal.text_dim, graph.width() - 16.0);
-            } else if let Some((icon, note)) = (!row.running && history.len() < 2).then(|| wait_note(row, &self.queues)).flatten() {
+            } else if let Some((icon, note)) = (!row.running && history.len() < 2 || row.missing).then(|| wait_note(row, &self.queues)).flatten() {
                 // Not started, or waiting: why, and what starts it, instead of dashes and an
                 // empty graph.
                 painter.rect_filled(graph, 10.0, pal.surface2);
@@ -381,7 +397,7 @@ impl App {
         let bar = Rect::from_min_max(pos2(area.left(), seg_top + 20.0), pos2(area.right(), seg_top + 36.0));
         if completed {
             // Finished downloads no longer keep their part map: show a full bar.
-            painter.rect_filled(bar, 4.0, pal.success_bar);
+            painter.rect_filled(bar, 4.0, if row.missing { pal.warning_bar } else { pal.success_bar });
             paint_text(&painter, pos2(area.right(), seg_top), Align2::RIGHT_TOP, "100%", 12.0, pal.text_dim, 260.0);
         } else if row.rec.segments.is_empty() && !row.running {
             painter.rect_filled(bar, 4.0, pal.track);
@@ -420,6 +436,9 @@ fn short_datetime(ts: i64) -> String {
 fn wait_note(row: &RowData, queues: &[crate::model::Queue]) -> Option<(Icon, String)> {
     if row.running {
         return None;
+    }
+    if row.missing {
+        return Some((Icon::Search, tr("det.missing_hint").to_string()));
     }
     // Failed: what to do about it (what went wrong is already in red on the left).
     if let Status::Failed(e) = &row.rec.status {
@@ -494,8 +513,11 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
         empty_state(&painter, pal, region, Icon::Hash, msg);
         return;
     }
-    // Columns: part, range, progress bar + percent, state.
-    let cols = [0.0, 52.0, 250.0, 420.0];
+    // Columns: part, range, progress bar + percent, state. A narrow panel (small window or
+    // large interface size) draws them closer instead of losing the last one.
+    let k = (region.width() / 520.0).min(1.0);
+    let cols = [0.0, 52.0, 250.0, 420.0].map(|x: f32| (x * k).floor());
+    let bar_w = (110.0 * k).floor();
     let heads = [tr("det.col_part"), tr("det.col_range"), tr("det.col_progress"), tr("det.col_state")];
     for (x, h) in cols.iter().zip(heads) {
         paint_text(&painter, pos2(region.left() + x, region.top()), Align2::LEFT_TOP, h, 11.0, pal.text_faint, 160.0);
@@ -515,10 +537,10 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
                 let at = |k: usize| pos2(r.left() + cols[k], y);
                 paint_text(p, at(0), Align2::LEFT_CENTER, &format!("{}", i + 1), 12.0, pal.text_dim, 44.0);
                 let end = if s.is_open() { tr("list.unknown").to_string() } else { util::format_size(s.end) };
-                paint_text(p, at(1), Align2::LEFT_CENTER, &format!("{} – {}", util::format_size(s.start), end), 12.0, pal.text_dim, 190.0);
+                paint_text(p, at(1), Align2::LEFT_CENTER, &format!("{} – {}", util::format_size(s.start), end), 12.0, pal.text_dim, cols[2] - cols[1] - 8.0);
                 let len = s.end.saturating_sub(s.start);
                 let frac = if s.is_done() { 1.0 } else if len > 0 && !s.is_open() { (s.downloaded as f32 / len as f32).clamp(0.0, 1.0) } else { 0.0 };
-                let bar = Rect::from_min_size(pos2(r.left() + cols[2], y - 3.0), vec2(110.0, 6.0));
+                let bar = Rect::from_min_size(pos2(r.left() + cols[2], y - 3.0), vec2(bar_w, 6.0));
                 p.rect_filled(bar, 3.0, pal.track);
                 let col = if s.is_done() { pal.success } else { pal.accent };
                 p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height())), 3.0, col);
@@ -535,7 +557,9 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
             }
         });
-        widgets::scroll_cue(ui, pal, cue, out.inner_rect, out.state.offset.y, out.content_size.y, pal.surface, 10.0, true);
+        // The arrow sits in the gap above the part map, so it covers no row.
+        let below = out.inner_rect.bottom() + 10.0;
+        widgets::scroll_cue(ui, pal, cue, out.inner_rect, out.state.offset.y, out.content_size.y, pal.surface, 10.0, 28.0, below);
     });
 }
 
@@ -572,8 +596,10 @@ fn log_list(ui: &mut Ui, pal: &Palette, id: u64, log: &[(i64, LogEntry)], region
                 });
             }
         });
-        // Scrolled up from the newest line: the arrow takes you back down.
-        widgets::scroll_cue(ui, pal, cue, out.inner_rect, out.state.offset.y, out.content_size.y, pal.surface, 10.0, true);
+        // Scrolled up from the newest line: the arrow (in the panel's bottom margin, so it
+        // covers no line) takes you back down.
+        let below = out.inner_rect.bottom() + 9.0;
+        widgets::scroll_cue(ui, pal, cue, out.inner_rect, out.state.offset.y, out.content_size.y, pal.surface, 10.0, 28.0, below);
     });
 }
 

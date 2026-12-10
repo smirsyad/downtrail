@@ -751,17 +751,22 @@ impl App {
                 right_start = r.left();
             }
         }
-        // Metered connection / battery in effect: "Paused: on battery" (click: the settings).
+        // Metered connection / battery / full screen in effect: "Paused: on battery" (click:
+        // the settings).
         let policy = self.engine.restriction();
         let policy_text = {
+            use crate::engine::Reason;
             use crate::model::PowerAction;
-            match (policy.action, policy.metered) {
+            let key = match (policy.action, policy.why) {
                 (PowerAction::Continue, _) => None,
-                (PowerAction::SlowDown, true) => Some(tr("sb.policy_slow_metered").to_string()),
-                (PowerAction::SlowDown, false) => Some(tr("sb.policy_slow_battery").to_string()),
-                (PowerAction::Pause, true) => Some(tr("sb.policy_pause_metered").to_string()),
-                (PowerAction::Pause, false) => Some(tr("sb.policy_pause_battery").to_string()),
-            }
+                (PowerAction::SlowDown, Reason::Metered) => Some("sb.policy_slow_metered"),
+                (PowerAction::SlowDown, Reason::Battery) => Some("sb.policy_slow_battery"),
+                (PowerAction::SlowDown, Reason::FullScreen) => Some("sb.policy_slow_fullscreen"),
+                (PowerAction::Pause, Reason::Metered) => Some("sb.policy_pause_metered"),
+                (PowerAction::Pause, Reason::Battery) => Some("sb.policy_pause_battery"),
+                (PowerAction::Pause, Reason::FullScreen) => Some("sb.policy_pause_fullscreen"),
+            };
+            key.map(|k| tr(k).to_string())
         };
         if let Some((text, a)) = self.sb_fade(&ctx, "policy", policy_text) {
             let g = galley(text, fade(pal.warning, a));
