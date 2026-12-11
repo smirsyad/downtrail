@@ -15,8 +15,8 @@ La extensión de navegador (Chrome, Edge y otros navegadores Chromium, y Firefox
 
 ## Funciones destacadas
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Recorrido de 48 segundos por Downtrail con descargas de ejemplo: varias conexiones por archivo, el panel de detalles de las conexiones, iniciar una descarga ahora o a una hora fija, colas y programador, cambio de tema y consumo de descargas. Los textos del vídeo están en inglés." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">Ver con sonido (MP4, 48 s)</a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Recorrido de 60 segundos por Downtrail: varias conexiones por archivo, una conexión frente a ocho, uso de CPU y memoria, el panel de detalles de las conexiones, iniciar una descarga ahora o a una hora fija, colas y programador, cambio de tema y consumo de descargas. Los textos del vídeo están en inglés." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Ver con sonido (MP4, 60 s)</a></p>
 
 ## Capturas de pantalla
 

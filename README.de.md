@@ -15,8 +15,8 @@ Die Browser-Erweiterung (Chrome, Edge und andere Chromium-Browser sowie Firefox)
 
 ## Highlights
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="48-sekündiger Rundgang durch Downtrail mit Beispiel-Downloads: mehrere Verbindungen pro Datei, der Detailbereich der Verbindungen, einen Download sofort oder zu einer festen Zeit starten, Warteschlangen und Zeitplaner, Designwechsel und Datenverbrauch. Die Texte im Video sind auf Englisch." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">Mit Ton ansehen (MP4, 48 s)</a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60-sekündiger Rundgang durch Downtrail: mehrere Verbindungen pro Datei, eine Verbindung gegen acht, CPU- und Speicherbedarf, der Detailbereich der Verbindungen, einen Download sofort oder zu einer festen Zeit starten, Warteschlangen und Zeitplaner, Designwechsel und Datenverbrauch. Die Texte im Video sind auf Englisch." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Mit Ton ansehen (MP4, 60 s)</a></p>
 
 ## Screenshots
 

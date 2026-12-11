@@ -15,8 +15,8 @@ L'extension de navigateur (Chrome, Edge et autres navigateurs Chromium, et Firef
 
 ## Points forts
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Visite de Downtrail en 48 secondes avec des téléchargements d'exemple : plusieurs connexions par fichier, le panneau de détails des connexions, le démarrage immédiat ou à une heure fixée, les files et le planificateur, le changement de thème et la consommation. Les textes de la vidéo sont en anglais." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">Voir avec le son (MP4, 48 s)</a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Visite de Downtrail en 60 secondes : plusieurs connexions par fichier, une connexion contre huit, usage du processeur et de la mémoire, le panneau de détails des connexions, le démarrage immédiat ou à une heure fixée, les files et le planificateur, le changement de thème et la consommation. Les textes de la vidéo sont en anglais." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Voir avec le son (MP4, 60 s)</a></p>
 
 ## Captures d'écran
 
