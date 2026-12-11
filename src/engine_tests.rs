@@ -1568,6 +1568,91 @@ fn move_to(e: &Env, id: u64, name: &str, dir: &std::path::Path) -> MoveState {
 }
 
 #[test]
+fn a_download_set_for_a_time_waits_then_starts_and_failed_ones_can_be_retried_together() {
+    let e = env("startat");
+    let data = Arc::new(pattern(64 * 1024));
+    let url = format!("http://127.0.0.1:{}/f.bin", e.rt.block_on(serve(data.clone(), true, 0)));
+    let add = |url: String| {
+        e.engine.add(AddOptions {
+            url,
+            after: 0,
+            file_name: None,
+            save_dir: e.dir.clone(),
+            connections: 2,
+            queue_id: None,
+            start: false,
+            size_hint: None,
+            resumable_hint: false,
+            headers: Vec::new(),
+            checksum: None,
+            checksum_source: None,
+            find_checksum: false,
+            overwrite: false,
+        })
+    };
+    let later = add(url.clone());
+    e.engine.schedule(later, util::now_unix() + 3600);
+    // Resume all leaves it waiting, and so does the clock until its time.
+    e.engine.resume_all();
+    e.engine.0.tick_start_at();
+    let item = e.engine.0.find(later).unwrap();
+    assert!(!item.is_running() && item.rec.lock().start_at.is_some());
+    // Pausing it cancels the wait.
+    e.engine.pause(later);
+    assert!(item.rec.lock().start_at.is_none());
+    // A time already past (the app was closed then) starts at the next check.
+    e.engine.schedule(later, util::now_unix() - 60);
+    let _guard = e.rt.enter();
+    e.engine.0.tick_start_at();
+    let rec = wait(&e, later, 20, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.start_at, None);
+
+    // Retry all failed touches the failed ones only.
+    let failed = add(url.clone());
+    let paused = add(url);
+    e.engine.0.find(failed).unwrap().rec.lock().status = Status::Failed("server responded 500".into());
+    e.engine.retry_failed();
+    wait(&e, failed, 20, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(e.engine.0.find(paused).unwrap().rec.lock().status, Status::Stopped);
+}
+
+#[test]
+fn a_clock_time_is_today_until_it_passes_then_tomorrow() {
+    use chrono::TimeZone;
+    let now = chrono::Local.with_ymd_and_hms(2026, 6, 10, 14, 30, 0).unwrap();
+    let on = |d, h, m| chrono::Local.with_ymd_and_hms(2026, 6, d, h, m, 0).unwrap().timestamp();
+    assert_eq!(util::next_clock_time(23, 5, now), on(10, 23, 5));
+    assert_eq!(util::next_clock_time(2, 0, now), on(11, 2, 0));
+    assert_eq!(util::next_clock_time(14, 30, now), on(11, 14, 30));
+    assert_eq!(util::clock_time(on(11, 2, 0)), "02:00");
+}
+
+#[test]
+fn missing_files_are_found_in_a_folder_listed_once_or_asked_one_by_one() {
+    let dir = std::env::temp_dir().join(format!("byterush-test-gone-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("a-folder")).unwrap();
+    // Enough in one folder for it to be listed.
+    let mut paths: Vec<Option<PathBuf>> = (0..LIST_FOLDER_FROM * 2).map(|i| Some(dir.join(format!("File-{i}.bin")))).collect();
+    for p in paths.iter().flatten().skip(2) {
+        std::fs::write(p, b"x").unwrap();
+    }
+    // The first two were never written. Then: another case, a folder, a folder that isn't
+    // there, and a download that isn't finished.
+    paths.push(Some(dir.join("FILE-5.BIN")));
+    paths.push(Some(dir.join("a-folder")));
+    paths.push(Some(dir.join("no-such-folder").join("x.bin")));
+    paths.push(None);
+    let gone = files_gone(&paths);
+    let expected: Vec<bool> = paths.iter().map(|p| p.as_ref().is_some_and(|p| matches!(p.try_exists(), Ok(false)))).collect();
+    assert_eq!(gone, expected);
+    assert_eq!(gone.iter().filter(|g| **g).count(), 3);
+    // Too few to list: the same answers.
+    assert_eq!(files_gone(&paths[..4]), expected[..4]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_finished_file_can_be_renamed_moved_and_found_again() {
     let e = env("rename");
     let data = Arc::new(pattern(100_000));

@@ -79,6 +79,9 @@ cargo run --example gen_icons --features icons
 | **Contrôle** | |
 | Limites de vitesse | Une limite globale (clic sur la vitesse dans la barre d'état, ou Paramètres → Réseau), une limite pour certaines heures et certains jours (par exemple pendant le travail ; Paramètres → Réseau), une limite par file, partagée par ses téléchargements en cours (Files ; la barre d'état indique quand elle s'applique), et une limite par téléchargement (clic droit → Limite de vitesse) |
 | Files et planificateur | Autant de files que vous voulez, chacune avec une limite de « téléchargements simultanés », des heures de début et de fin et des jours de la semaine |
+| Démarrer à une heure | Un téléchargement peut attendre sa propre heure (Nouveau téléchargement → À une heure) ; une heure passée pendant que le PC était éteint démarre au lancement suivant |
+| Après un échec | Relancez d'un coup tous les téléchargements échoués depuis la barre d'état ou avec Ctrl+K |
+| Ouvrir avec… | Clic droit sur un fichier terminé pour l'ouvrir avec un autre programme, via le sélecteur de Windows |
 | Quand tout est terminé | Menu de la zone de notification : ne rien faire, mettre en veille ou éteindre une fois tout terminé |
 | Fichiers existants | Garder les deux (le nouveau est renommé) ou remplacer ; réglable par téléchargement dans Nouveau téléchargement, avec une valeur par défaut dans Paramètres → Général |
 | Règles par site et identifiants | Paramètres → Règles : dossier, connexions, limite de vitesse et file propres à un site, appliqués par la fenêtre Nouveau téléchargement (qui signale quand une règle s'applique). Une règle peut contenir des identifiants pour les sites et serveurs FTP qui en demandent ; le mot de passe est gardé dans le Gestionnaire d'identification de Windows et n'est envoyé qu'à ce site |

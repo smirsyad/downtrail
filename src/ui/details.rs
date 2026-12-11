@@ -455,6 +455,9 @@ fn wait_note(row: &RowData, queues: &[crate::model::Queue]) -> Option<(Icon, Str
     if row.rec.status != Status::Stopped {
         return None;
     }
+    if let Some(at) = row.rec.start_at {
+        return Some((Icon::Calendar, trf("det.wait_at", &[("time", &util::clock_time(at))])));
+    }
     let queue = row.rec.queue_id.and_then(|id| queues.iter().find(|q| q.id == id));
     if let Some(q) = queue {
         let name = q.display_name();

@@ -79,6 +79,9 @@ cargo run --example gen_icons --features icons
 | **Control** | |
 | Speed limits | A global limit (click the speed in the status bar, or Settings → Network), a limit for set hours and days (for example while you work; Settings → Network), a limit per queue, shared by its running downloads (Queues; the status bar shows when it applies), and a limit per download (right-click → Speed limit) |
 | Queues and scheduler | Any number of queues, each with a "downloads at once" limit, start/stop times and weekdays |
+| Start at a time | One download can wait for its own time of day (New download → At a time); a time missed while the PC was off starts at the next launch |
+| After a failure | Retry every failed download at once from the status bar or Ctrl+K |
+| Open with… | Right-click a finished file to open it with another program, through Windows' own chooser |
 | When downloads finish | Tray menu: do nothing, sleep or shut down once everything is done |
 | Existing files | Keep both (the new one is renamed) or replace; set per download in the New download dialog, with a default in Settings → General |
 | Site rules and logins | Settings → Rules: a website's own folder, connections, speed limit and queue, used by the New download dialog (which says when a rule applies). A rule can hold a login for sites and FTP servers that need one; the password is kept in Windows Credential Manager and only sent to that site |

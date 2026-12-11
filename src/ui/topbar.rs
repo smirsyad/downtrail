@@ -85,7 +85,7 @@ impl App {
             }
             let logo = logo.translate(vec2(0.0, logo_dy));
             if wide > 0.01 {
-                self.brand_starfield(&ctx, p, brand, logo.center(), pal, cache);
+                self.brand_starfield(&ctx, p, brand, logo, cache);
             }
             let tint = self.rush_tint(now);
             widgets::paint_logo_tinted(p, logo, now, act, tint);
@@ -93,9 +93,14 @@ impl App {
             let text_x = logo.right() + 10.0 + text_dx;
             let mut text_p = p.clone();
             text_p.multiply_opacity(wide * text_a);
+            // A soft patch of the bar's own colour, sized once the small line is drawn, so the
+            // stars don't run through it. Under both lines, so it never covers the wordmark.
+            let backing = text_p.add(egui::Shape::Noop);
             let wm = widgets::paint_wordmark_tinted(&text_p, pos2(text_x, brand.center().y - 19.0), 16.5, pal.text, pal.accent, tint);
             if wide > 0.01 {
-                self.brand_status(&ctx, &text_p, pos2(text_x, brand.center().y + 9.0), brand.right() - 12.0 - text_x, pal, cache, now);
+                let end = self.brand_status(&ctx, &text_p, pos2(text_x, brand.center().y + 9.0), brand.right() - 12.0 - text_x, pal, cache, now);
+                let behind = Rect::from_min_max(pos2(text_x - 2.0, brand.center().y + 2.0), pos2(end + 4.0, brand.center().y + 16.0));
+                text_p.set(backing, egui::epaint::RectShape::filled(behind, 6.0, fade(pal.sidebar, 0.85)).with_blur_width(6.0));
             }
             // Easter egg: clicking the logo or wordmark starts a "Cycle Rush". Click-only, so
             // dragging the window by this area still works.
@@ -361,28 +366,29 @@ impl App {
         }
     }
 
-    /// Behind the brand: a faint line of the total speed over the last 30 s. It scrolls while
-    /// downloading and fades out once everything has been idle for a while.
-    /// The warp starfield behind the logo and wordmark: stars fly out of the logo's arrow as if
-    /// flying forward, stretching into streaks further out. Speed sets how fast they fly and
-    /// how long the streaks are; every active part (connection) of every running download adds
-    /// stars, so a download that splits into more parts brings more streaks. When downloads
-    /// stop, no new stars come and the last ones fly off. Nothing is drawn (or animated) idle.
-    #[allow(clippy::too_many_arguments)]
-    fn brand_starfield(&mut self, ctx: &egui::Context, p: &egui::Painter, brand: Rect, vp: egui::Pos2, pal: &Palette, cache: &RowCache) {
+    /// The warp starfield behind the logo and wordmark: stars fly out of the logo as if flying
+    /// forward, stretching into streaks further out. Speed sets how fast they fly and how long
+    /// the streaks are; every active part (connection) of every running download adds stars.
+    /// When the last download stops the field fades out and is cleared, so nothing is drawn
+    /// (or animated) idle.
+    fn brand_starfield(&mut self, ctx: &egui::Context, p: &egui::Painter, brand: Rect, logo: Rect, cache: &RowCache) {
+        let running = cache.any_running;
+        let fade_in = anim::bool_anim(ctx, Id::new("warp_on"), running, 3.0);
+        if !running && fade_in <= 0.0 {
+            self.stars.clear();
+            return;
+        }
         let parts: usize = cache
             .running_rows()
             .map(|r| r.rec.segments.iter().filter(|s| !s.is_done()).count().max(1))
             .sum();
-        let target = if cache.any_running { (4 + parts * 3).min(60) } else { 0 };
-        if target == 0 && self.stars.is_empty() {
-            return;
-        }
-        // Warp factor from the total speed (smoothed): 0 slow drift .. 1 full warp.
+        let target = if running { (24 + parts * 2).min(44) } else { 0 };
+        // Warp factor from the total speed (smoothed): 0.4 at a trickle, 1 at full warp.
         let speed = anim::smooth_live(ctx, Id::new("warp_speed"), cache.total_speed as f32, 2.5);
-        let warp = 1.0 - (-speed / (6.0 * 1024.0 * 1024.0)).exp();
-        let _ = pal;
-        widgets::warp_stars(ctx, p, brand, vp, &mut self.stars, &mut self.star_seed, target, warp);
+        let warp = 0.4 + 0.6 * (1.0 - (-speed / (6.0 * 1024.0 * 1024.0)).exp());
+        let mut sky = p.clone();
+        sky.multiply_opacity(fade_in);
+        widgets::warp_stars(ctx, &sky, brand, logo.center(), &mut self.stars, &mut self.star_seed, target, warp, logo.height());
     }
 
     /// The line under the wordmark, about one file: a download that just failed (for a few
@@ -747,6 +753,21 @@ impl App {
                     self.filter = Filter::Unfinished;
                 }
                 painter.galley(r.min, g, pal.warning);
+                rx = r.left() - 18.0;
+                right_start = r.left();
+            }
+        }
+        // Failed downloads: one click tries them all again.
+        let failed_text = (cache.counts.failed > 0).then(|| trf("sb.retry_failed", &[("n", &cache.counts.failed)]));
+        if let Some((text, a)) = self.sb_fade(&ctx, "failed", failed_text) {
+            let g = galley(text, fade(pal.danger, a));
+            let x0 = anim::smooth(&ctx, Id::new("sb_x_failed"), rx - g.size().x, 14.0);
+            let r = Rect::from_min_size(pos2(x0, top), g.size());
+            if r.left() > rect.left() + 360.0 {
+                if hit(ui, "failed", r, tr("sb.retry_failed_tip")).clicked() {
+                    self.engine.retry_failed();
+                }
+                painter.galley(r.min, g, pal.danger);
                 rx = r.left() - 18.0;
                 right_start = r.left();
             }

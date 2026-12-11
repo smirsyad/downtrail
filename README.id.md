@@ -79,6 +79,9 @@ cargo run --example gen_icons --features icons
 | **Kontrol** | |
 | Batas kecepatan | Batas global (klik kecepatan di bilah status, atau Pengaturan → Jaringan), batas untuk jam dan hari tertentu (misalnya saat bekerja; Pengaturan → Jaringan), batas per antrean yang dibagi oleh unduhannya yang berjalan (Antrean; bilah status menunjukkan saat berlaku), dan batas per unduhan (klik kanan → Batas kecepatan) |
 | Antrean dan penjadwal | Antrean sebanyak yang diperlukan, masing-masing dengan batas "unduhan sekaligus", waktu mulai/berhenti dan hari |
+| Mulai pada jam tertentu | Satu unduhan dapat menunggu jamnya sendiri (Unduhan baru → Pada jam tertentu); jam yang terlewat saat komputer mati dijalankan saat aplikasi dibuka lagi |
+| Setelah gagal | Coba lagi semua unduhan yang gagal sekaligus dari bilah status atau Ctrl+K |
+| Buka dengan… | Klik kanan berkas yang selesai untuk membukanya dengan program lain, lewat pilihan bawaan Windows |
 | Saat unduhan selesai | Menu baki: tidak melakukan apa pun, tidur atau mematikan komputer setelah semuanya selesai |
 | Berkas yang sudah ada | Simpan keduanya (yang baru diganti namanya) atau ganti; diatur per unduhan di dialog Unduhan baru, dengan bawaan di Pengaturan → Umum |
 | Aturan situs dan login | Pengaturan → Aturan: folder, koneksi, batas kecepatan dan antrean khusus untuk sebuah situs, dipakai oleh dialog Unduhan baru (yang memberi tahu saat aturan berlaku). Aturan dapat menyimpan login untuk situs dan server FTP yang memerlukannya; kata sandi disimpan di Windows Credential Manager dan hanya dikirim ke situs tersebut |

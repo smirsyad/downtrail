@@ -49,7 +49,7 @@ pub fn modal(
     let origin: Option<egui::Pos2> = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(origin_id, || clicked_at));
     let screen = ctx.screen_rect();
     let mut clicked = false;
-    egui::Area::new(id.with("backdrop"))
+    let backdrop = egui::Area::new(id.with("backdrop"))
         .order(Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -58,6 +58,11 @@ pub fn modal(
                 .rect_filled(screen, 0.0, Color32::from_black_alpha((150.0 * t) as u8));
             clicked = resp.clicked();
         });
+    // While it's open, Tab stays with what is above the backdrop: the dialog, its menus and
+    // the notifications, not the window underneath.
+    if open {
+        ctx.memory_mut(|m| m.set_modal_layer(backdrop.response.layer_id));
+    }
 
     let ease = anim::ease_out_cubic(t);
     let nudge_id = id.with("nudge");
@@ -177,18 +182,27 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
             }
         }
         let until = ui.ctx().data(|d| d.get_temp::<f64>(id.with("until"))).unwrap_or(f64::NEG_INFINITY);
-        // Eases in and out of the streaming, like the top bar's logo when downloads start and stop.
-        let activity = anim::bool_anim(ui.ctx(), id.with("act"), now < until, 4.0);
-        if activity > 0.001 || now < until {
+        // Eases in and out of the streaming: the S-curve over the approach starts it gently too.
+        let ramp = anim::bool_anim(ui.ctx(), id.with("act"), now < until, 3.0);
+        let activity = ramp * ramp * (3.0 - 2.0 * ramp);
+        if ramp > 0.0 || now < until {
             ui.ctx().request_repaint();
         }
         // While it streams, warp stars fly out of the arrow across the logo's band (its
         // height, the page's width), behind the name; they thin out as it eases off.
-        let field = Rect::from_min_max(pos2(logo.left(), logo.top()), pos2(ui.max_rect().right(), logo.bottom()));
+        // A little taller than the logo, into the space above and below it.
+        let field = Rect::from_min_max(pos2(logo.left(), logo.top() - 8.0), pos2(ui.max_rect().right(), logo.bottom() + 8.0));
         let mut stars: Vec<widgets::Star> = ui.ctx().data(|d| d.get_temp(id.with("stars"))).unwrap_or_default();
         let mut seed: u64 = ui.ctx().data(|d| d.get_temp(id.with("seed"))).unwrap_or(0x9E37_79B9_7F4A_7C15);
-        let target = if now < until { 36 } else { 0 };
-        widgets::warp_stars(ui.ctx(), ui.painter(), field, logo.center(), &mut stars, &mut seed, target, 0.85 * activity);
+        let target = if now < until { 110 } else { 0 };
+        // They fade with the streaming and go with it: left to drift off, the slowest take half
+        // a minute, redrawing the window the whole time.
+        if ramp <= 0.0 && now >= until {
+            stars.clear();
+        }
+        let mut sky = ui.painter().clone();
+        sky.multiply_opacity(activity);
+        widgets::warp_stars(ui.ctx(), &sky, field, logo.center(), &mut stars, &mut seed, target, activity, logo.height());
         ui.ctx().data_mut(|d| {
             d.insert_temp(id.with("stars"), stars);
             d.insert_temp(id.with("seed"), seed);
@@ -377,6 +391,8 @@ pub struct AddRequest {
     pub limit_kbps: u64,
     /// When it finishes (see `DownloadRecord::after`).
     pub after: u8,
+    /// Start at this time (Unix seconds) instead of now (`start` is then false).
+    pub start_at: Option<i64>,
 }
 
 pub enum AddResult {
@@ -431,6 +447,10 @@ pub struct AddDialog {
     overwrite: bool,
     /// Several links from a page: the checksum it showed for each (link → hash).
     page_checksums: std::collections::HashMap<String, String>,
+    /// Start at a time of day instead of now.
+    at_on: bool,
+    at_h: u8,
+    at_m: u8,
 }
 
 /// How an expected checksum is described: "SHA-256 from SHA256SUMS", "MD5 you entered".
@@ -508,6 +528,9 @@ impl AddDialog {
             overwrite: s.replace_existing,
             page_checksums: std::collections::HashMap::new(),
             launched_from: None,
+            at_on: false,
+            at_h: 2,
+            at_m: 0,
         }
     }
 
@@ -573,7 +596,9 @@ impl AddDialog {
         // own lookup hasn't finished (and the user didn't clear what it found).
         let find_checksum = urls.len() > 1
             || (checksum.is_none() && !self.checksum_cleared && !matches!(lookup, ChecksumLookup::Done(u, _) if *u == urls[0]));
+        let start_at = self.at_on.then(|| util::next_clock_time(self.at_h, self.at_m, chrono::Local::now()));
         AddResult::Add(AddRequest {
+            start_at,
             urls: urls.to_vec(),
             name: if urls.len() == 1 && !self.name_edited && !self.template.is_empty() {
                 self.template_names(urls).into_iter().next().flatten()
@@ -586,7 +611,7 @@ impl AddDialog {
             dir: PathBuf::from(self.dir.trim()),
             connections: self.connections,
             queue: self.queue,
-            start,
+            start: start && start_at.is_none(),
             size,
             resumable,
             headers: self.headers.clone(),
@@ -685,7 +710,12 @@ impl AddDialog {
             let body_max = (ui.ctx().screen_rect().height() - 230.0).max(160.0);
             // min_scrolled_height: without it a first opening is only as tall as the frame before
             // allowed, and the dialog stretches downwards step by step.
-            ScrollArea::vertical().id_salt("add_body").max_height(body_max).min_scrolled_height(body_max).auto_shrink([false, true]).show(ui, |ui| {
+            let cue_id = Id::new("add_cue");
+            let mut area = ScrollArea::vertical().id_salt("add_body").max_height(body_max).min_scrolled_height(body_max).auto_shrink([false, true]);
+            if let Some(y) = widgets::take_scroll_jump(ui.ctx(), cue_id) {
+                area = area.vertical_scroll_offset(y);
+            }
+            let body = area.show(ui, |ui| {
             let lbl_add_links = field_label(ui, pal, tr("add.links"));
             // One link per line, never wrapped: a long one runs past the edge (scroll sideways,
             // like an address bar) instead of making the dialog taller. At most 4 lines show.
@@ -845,7 +875,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     self.sort = None;
                 }
                 if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
-                    if let Some(p) = rfd::FileDialog::new().set_directory(&self.dir).pick_folder() {
+                    if let Some(p) = super::file_dialog().set_directory(&self.dir).pick_folder() {
                         self.dir = p.display().to_string();
                         self.sort = None;
                     }
@@ -877,38 +907,74 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 ui.label(RichText::new(tr("add.connections")).color(pal.text_dim));
                 widgets::named_slider(ui, &mut self.connections, 1..=32, tr("add.connections"), |s| s, |d| d);
             });
+            // Now, or at a time of day (today, or tomorrow once it has passed).
+            ui.add_space(4.0);
+            // The row is as tall as the switch from the start, so the label centres on it.
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_height(34.0);
+                ui.label(RichText::new(tr("add.start")).color(pal.text_dim));
+                let mut idx = usize::from(self.at_on);
+                if widgets::segmented(ui, pal, Id::new("add_when"), &[tr("add.start_now"), tr("add.start_later")], &mut idx, 280.0) {
+                    self.at_on = idx == 1;
+                }
+            });
+            widgets::reveal(ui, Id::new("add_at"), self.at_on, |ui| {
+                ui.horizontal(|ui| {
+                    time_edit(ui, &mut self.at_h, &mut self.at_m, tr("add.start"));
+                    ui.add_space(8.0);
+                    let at = util::next_clock_time(self.at_h, self.at_m, chrono::Local::now());
+                    let today = chrono::Local::now().date_naive();
+                    let is_today = chrono::TimeZone::timestamp_opt(&chrono::Local, at, 0).single().is_some_and(|t| t.date_naive() == today);
+                    let time = util::clock_time(at);
+                    let when = if is_today { trf("add.today", &[("time", &time)]) } else { trf("sb.tomorrow", &[("time", &time)]) };
+                    ui.label(RichText::new(when).size(12.0).color(pal.text_dim));
+                });
+            });
+            // A download with its own time doesn't wait in a queue.
             if queues.len() > 1 {
-                field_label(ui, pal, tr("add.queue"));
-                ui.horizontal_wrapped(|ui| {
-                    for q in queues {
-                        if widgets::chip(ui, pal, Id::new(("add_q", q.id)), q.display_name(), self.queue == q.id).clicked() {
-                            self.queue = q.id;
+                widgets::reveal(ui, Id::new("add_queues"), !self.at_on, |ui| {
+                    field_label(ui, pal, tr("add.queue"));
+                    ui.horizontal_wrapped(|ui| {
+                        for q in queues {
+                            if widgets::chip(ui, pal, Id::new(("add_q", q.id)), q.display_name(), self.queue == q.id).clicked() {
+                                self.queue = q.id;
+                            }
                         }
-                    }
+                    });
                 });
             }
             });
-            ui.add_space(14.0);
+            // The buttons fill the bottom row, so the arrow for "more below" needs a strip of its
+            // own above them.
+            let more = body.content_size.y > body.inner_rect.height() + 1.0;
+            ui.add_space(if more { 28.0 } else { 14.0 });
+            widgets::scroll_cue(ui, pal, cue_id, body.inner_rect, body.state.offset.y, body.content_size.y, pal.surface, 14.0, 40.0, body.inner_rect.bottom() + 14.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let checksum_ok = urls.len() != 1 || self.checksum.trim().is_empty() || util::parse_checksum(&self.checksum).is_some();
                     let can = !urls.is_empty() && !self.dir.trim().is_empty() && checksum_ok;
                     let submit = ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter));
-                    let dl = widgets::icon_text_button(ui, pal, widgets::Icon::NavDown, tr("add.download"), Kind::Primary, can);
+                    let (icon, label) = if self.at_on { (widgets::Icon::Calendar, tr("add.schedule")) } else { (widgets::Icon::NavDown, tr("add.download")) };
+                    let dl = widgets::icon_text_button(ui, pal, icon, label, Kind::Primary, can);
                     if dl.clicked() || (submit && can) {
                         self.launched_from = Some(dl.rect);
                         result = self.build(&urls, true, &probe, &lookup);
                     }
-                    let q = widgets::button(ui, pal, tr("add.to_queue"), Kind::Secondary, can);
-                    if q.clicked() {
-                        self.launched_from = Some(q.rect);
-                        result = self.build(&urls, false, &probe, &lookup);
+                    if !self.at_on {
+                        let q = widgets::button(ui, pal, tr("add.to_queue"), Kind::Secondary, can);
+                        if q.clicked() {
+                            self.launched_from = Some(q.rect);
+                            result = self.build(&urls, false, &probe, &lookup);
+                        }
                     }
                     if widgets::button(ui, pal, tr("add.cancel"), Kind::Ghost, true).clicked() {
                         result = AddResult::Cancel;
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.label(RichText::new(tr("add.shortcut")).size(11.0).color(pal.text_faint));
+                        // "…to start" would be wrong for one that starts later.
+                        if !self.at_on {
+                            ui.label(RichText::new(tr("add.shortcut")).size(11.0).color(pal.text_faint));
+                        }
                     });
                 });
             });
@@ -1155,7 +1221,7 @@ impl SettingsDialog {
                     ui.label(RichText::new(tr("rule.folder")).color(pal.text_dim));
                     ui.add(input(&mut r.folder).hint_text(tr("rule.usual")).desired_width(ui.available_width() - 90.0));
                     if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
-                        if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                        if let Some(p) = super::file_dialog().pick_folder() {
                             r.folder = p.display().to_string();
                         }
                     }
@@ -1287,7 +1353,7 @@ impl SettingsDialog {
                 self.s.download_dir = PathBuf::from(self.dir_text.trim());
             }
             if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
-                if let Some(p) = rfd::FileDialog::new().set_directory(&self.dir_text).pick_folder() {
+                if let Some(p) = super::file_dialog().set_directory(&self.dir_text).pick_folder() {
                     self.dir_text = p.display().to_string();
                     self.s.download_dir = p;
                 }
@@ -1402,7 +1468,7 @@ impl SettingsDialog {
         ui.label(RichText::new(tr("set.backup_sub")).size(12.0).color(pal.text_faint));
         ui.horizontal(|ui| {
             if widgets::button(ui, pal, tr("set.export"), Kind::Secondary, true).clicked() {
-                if let Some(path) = rfd::FileDialog::new().set_file_name("Downtrail-backup.json").add_filter("Downtrail backup", &["json"]).save_file() {
+                if let Some(path) = super::file_dialog().set_file_name("Downtrail-backup.json").add_filter("Downtrail backup", &["json"]).save_file() {
                     self.backup_msg = Some(match engine.export(&path) {
                         Ok(()) => trf("set.exported", &[("file", &path.display())]),
                         Err(e) => trf("set.backup_failed", &[("error", &format!("{e:#}"))]),
@@ -1410,7 +1476,7 @@ impl SettingsDialog {
                 }
             }
             if widgets::button(ui, pal, tr("set.import"), Kind::Secondary, true).clicked() {
-                if let Some(path) = rfd::FileDialog::new().add_filter("Downtrail backup", &["json"]).pick_file() {
+                if let Some(path) = super::file_dialog().add_filter("Downtrail backup", &["json"]).pick_file() {
                     self.backup_msg = Some(match engine.import(&path) {
                         Ok(sum) => {
                             // The imported settings are now the current ones; don't overwrite them.
@@ -1791,7 +1857,8 @@ impl QueueDialog {
                             egui::DragValue::new(&mut kbps)
                                 .range(0..=10_000_000)
                                 .speed(16.0)
-                                .custom_formatter(|v, _| if v < 1.0 { tr("menu.limit_none").to_string() } else { kbps_text(v) })
+                                // The "No limit" chip already says it; this is where to type another.
+                                .custom_formatter(|v, _| if v < 1.0 { tr("q.limit_custom").to_string() } else { kbps_text(v) })
                                 .custom_parser(|t| kbps_parse(t).or(Some(0.0))),
                         );
                         let r = widgets::named(r, tr("q.limit"));
@@ -2106,7 +2173,7 @@ impl RenameDialog {
                 let edit = ui.add_enabled(!moving, input(&mut self.dir).desired_width(w - 20.0));
                 widgets::named(edit, tr("ren.folder")).labelled_by(lbl.id);
                 if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, !moving).clicked() {
-                    if let Some(p) = rfd::FileDialog::new().set_directory(&self.dir).pick_folder() {
+                    if let Some(p) = super::file_dialog().set_directory(&self.dir).pick_folder() {
                         self.dir = p.display().to_string();
                     }
                 }
@@ -2412,6 +2479,15 @@ impl UsageDialog {
             });
             ui.add_space(12.0);
 
+            // In a short window or at a large interface size the page scrolls; the range
+            // switch and Done stay in view.
+            let body_max = (ui.ctx().screen_rect().height() - 240.0).max(160.0);
+            let cue_id = Id::new("usage_cue");
+            let mut area = ScrollArea::vertical().id_salt("usage_body").max_height(body_max).min_scrolled_height(body_max).auto_shrink([false, true]);
+            if let Some(y) = widgets::take_scroll_jump(ui.ctx(), cue_id) {
+                area = area.vertical_scroll_offset(y);
+            }
+            let body = area.show(ui, |ui| {
             // Totals: today, this month, the average and the total of the range shown.
             let gap = 10.0;
             let w = (ui.available_width() - gap * 3.0) / 4.0;
@@ -2540,9 +2616,10 @@ impl UsageDialog {
                     breakdown_section(ui, pal, b);
                 });
             }
+            });
 
             ui.add_space(10.0);
-            ui.horizontal(|ui| {
+            let footer = ui.horizontal(|ui| {
                 ui.label(RichText::new(tr("usage.note")).size(12.0).color(pal.text_faint));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
@@ -2550,6 +2627,8 @@ impl UsageDialog {
                     }
                 });
             });
+            // More below: the edge fades and the round arrow sits in the bottom row, as in Settings.
+            widgets::scroll_cue(ui, pal, cue_id, body.inner_rect, body.state.offset.y, body.content_size.y, pal.surface, 14.0, 40.0, footer.response.rect.center().y);
         });
         if range != self.range {
             self.range = range;
@@ -2734,7 +2813,12 @@ impl ShortcutsDialog {
             const COL_GAP: f32 = 28.0;
             const KEYS_W: f32 = 184.0;
             const LINE: f32 = 32.0;
-            ScrollArea::vertical().id_salt("keys_body").max_height(body_h).min_scrolled_height(body_h).auto_shrink([false, true]).show(ui, |ui| {
+            let cue_id = Id::new("keys_cue");
+            let mut area = ScrollArea::vertical().id_salt("keys_body").max_height(body_h).min_scrolled_height(body_h).auto_shrink([false, true]);
+            if let Some(y) = widgets::take_scroll_jump(ui.ctx(), cue_id) {
+                area = area.vertical_scroll_offset(y);
+            }
+            let body = area.show(ui, |ui| {
             let w = ui.available_width() - 14.0;
             let col_w = (w - COL_GAP) / 2.0;
             let label_w = col_w - KEYS_W - 12.0;
@@ -2791,11 +2875,13 @@ impl ShortcutsDialog {
             ui.allocate_space(vec2(w, bottom - top.y));
             });
             ui.add_space(6.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let footer = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
                     close = true;
                 }
             });
+            // More below: the round arrow sits in the bottom row, as in Settings.
+            widgets::scroll_cue(ui, pal, cue_id, body.inner_rect, body.state.offset.y, body.content_size.y, pal.surface, 14.0, 40.0, footer.response.rect.center().y);
         });
         self.visible = out.visible;
         if close || close_requested(ctx, self.open, &out) {

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.6 (2026-12-11)
+
+Start a download at a time you choose, retry everything that failed in one go, and a quieter app when nothing is happening.
+
+- Folding or unfolding a long date group (Older) no longer leaves the list blank for a few seconds.
+- Idle processor use is far lower while a "more below" arrow is showing: it bobs for three seconds, then rests until you point at it.
+- With a long history, checking for missing files takes much less work.
+- Start a download at a set time: choose At a time in New download. If the PC was off then, it starts the next time Downtrail runs.
+- Try every failed download again at once, from the status bar ("Retry 2 failed") or Ctrl+K.
+- Open with… on a finished file shows Windows' own list of programs.
+- Tab stays inside an open dialog instead of reaching the window behind it.
+- The Download usage window scrolls when it doesn't fit, so its title and Done stay on screen at large interface sizes.
+- New download and Keyboard shortcuts show a "more below" arrow when part of them is out of view.
+- File and folder pickers open on top of Downtrail instead of landing behind it.
+- A queue without its own speed limit offers "Custom", not "No limit" a second time.
+- The logo keeps smooth edges while it moves during downloads, and starting or stopping no longer makes it jump.
+- The stars behind the logo during downloads are brighter, and the app goes quiet within seconds of the last download ending.
+
 ## 0.3.5 (2026-12-11)
 
 Look after finished files: rename or move them, see when one has gone missing, and keep downloads out of the way of full-screen games and presentations.

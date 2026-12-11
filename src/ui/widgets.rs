@@ -9,7 +9,7 @@ use egui::epaint::Mesh;
 use egui::text::{LayoutJob, TextWrapping};
 use egui::{
     pos2, vec2, Align2, Color32, Context, CursorIcon, FontId, Id, Painter, Pos2, Rect, Response,
-    Sense, Shape, Stroke, StrokeKind, TextFormat, Ui,
+    Sense, Shape, Stroke, StrokeKind, TextFormat, Ui, Vec2,
 };
 use std::collections::VecDeque;
 
@@ -582,15 +582,15 @@ pub fn reveal<R>(ui: &mut Ui, id: Id, show: bool, add: impl FnOnce(&mut Ui) -> R
 /// depth (0 far .. 1 near).
 pub type Star = (f32, f32, f32, f32);
 
-/// A warp starfield in `field`: stars fly out of `vp` (mostly rightward, the fields are wide
-/// and short), faster and stretching into streaks further out and as `warp` (0..1) rises.
-/// Each star has a depth: far ones are small, dim, cooler and slow with short streaks; near
-/// ones are bigger, brighter and faster, grow as they come closer and have a soft glow. Near
-/// stars are drawn over far ones, so the streaks pass in front of each other.
-/// Keeps `target` stars going; with 0 the last ones fly off and the field empties. Used behind
-/// the top bar's logo while downloading, and by the About logo's easter egg.
+/// A warp starfield in `field`: stars leave from anywhere along a line `source` tall through
+/// `vp` (the logo) and fan out rightward across the field, faster as
+/// `warp` (0..1) rises. Each star has a depth: far ones are small, dim, cooler and slow with
+/// short streaks; near ones are bigger, brighter and faster and have a soft glow. Near stars
+/// are drawn over far ones, so the streaks pass in front of each other.
+/// Keeps `target` stars going. Used behind the top bar's logo while downloading, and by the
+/// About logo's easter egg; both fade the painter out and then clear `stars` to end it.
 #[allow(clippy::too_many_arguments)]
-pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut Vec<Star>, seed: &mut u64, target: usize, warp: f32) {
+pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut Vec<Star>, seed: &mut u64, target: usize, warp: f32, source: f32) {
     if target == 0 && stars.is_empty() {
         return;
     }
@@ -632,8 +632,11 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut
             // a slow drift.
             d += (0.12 + 1.6 * warp) * dt * (0.25 + d) * size * (0.35 + 1.3 * z);
         }
-        let dir = vec2(a.cos(), a.sin());
-        let head = vp + dir * (d * reach);
+        // A star's angle (-0.65..0.65) picks its place on the source line, end to end, and
+        // how steeply it fans out from there (up to 15 degrees: any more and most leave the
+        // short band before they've crossed much of it).
+        let dir = vec2((a * 0.4).cos(), (a * 0.4).sin());
+        let head = vp + vec2(0.0, a / 1.3 * source) + dir * (d * reach);
         if d > 1.0 || !field.expand(4.0).contains(head) {
             // Off the edge: back near the source while it's still wanted, otherwise gone.
             if keep.len() < target {
@@ -641,14 +644,16 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, stars: &mut
             }
             continue;
         }
-        let len = if moving { (2.0 + 26.0 * warp) * d * size * (0.35 + 1.15 * z) } else { 0.0 };
+        // Streaks from the start, longer the further out.
+        let len = if moving { (2.0 + 26.0 * warp) * (d + 0.15) * size * (0.35 + 1.15 * z) } else { 0.0 };
         let tail = head - dir * len;
-        let x = ((head.x - field.left()) / field.width()).clamp(0.0, 1.0);
+        // Violet at the source to cyan where the flight ends.
+        let x = ((head.x - field.left()) / (vp.x - field.left() + reach)).clamp(0.0, 1.0);
         let col = lerp_color(brand_palette(0.15 + 0.75 * x), haze, 0.45 * (1.0 - z));
-        // Faint near the source, fuller further out and nearer; never loud behind the text.
-        let alpha = (d * 2.5).min(1.0) * (0.2 + 0.42 * z);
+        // Fully lit as soon as it clears the logo, fuller the nearer; never solid behind text.
+        let alpha = ((d * 12.0).min(1.0) * (0.34 + 0.71 * z)).min(0.85);
         // Thicker the nearer it is, and growing as it comes closer.
-        let width = (0.5 + 1.4 * z) * size * (0.7 + 0.6 * d);
+        let width = (0.6 + 1.7 * z) * size * (0.7 + 0.6 * d);
         let glow = ((z - 0.6) / 0.4).clamp(0.0, 1.0);
         if glow > 0.0 {
             let soft = fade(col, alpha * 0.3 * glow);
@@ -1053,7 +1058,7 @@ pub fn take_scroll_jump(ctx: &Context, id: Id) -> Option<f32> {
 }
 
 /// Shows that a scroll area has more to see: its edge fades where content continues, and a
-/// small round arrow, bobbing gently, scrolls down most of a view when clicked.
+/// small round arrow, which bobs gently at first, scrolls down most of a view when clicked.
 /// `bg` is the colour behind the area; `gutter` is kept clear on the right for the scroll bar.
 /// `fade_h` is the height of the faded edge: a taller one (as in the sidebar, where a section
 /// heading can sit right at the edge) hides a line that is only half in view. `arrow_y` is a
@@ -1100,7 +1105,18 @@ pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, con
         return;
     }
     let now = ctx.input(|i| i.time);
-    let bob = if anim::enabled() { ((now * 2.4).sin() as f32) * 1.5 } else { 0.0 };
+    // The bobbing is a hint, then the arrow rests: as long as it moves, the window is redrawn
+    // at the full rate. It moves again under the pointer.
+    let key = id.with("bob");
+    let pass = ctx.cumulative_pass_nr();
+    // Not drawn on this pass or the one before: the arrow has just appeared.
+    let mut until = match ctx.data(|d| d.get_temp::<(u64, f64)>(key)) {
+        Some((seen, until)) if seen + 1 >= pass => until,
+        _ => now + BOB_SECONDS,
+    };
+    let moving = anim::enabled() && now < until;
+    let amp = anim::smooth(&ctx, key.with("amp"), if moving { 1.0 } else { 0.0 }, 6.0);
+    let bob = if anim::enabled() { ((now * 2.4).sin() as f32) * 1.5 * amp } else { 0.0 };
     let c = pos2(view.left() + band_w / 2.0, arrow_y + bob * more_down);
     // Outside the view the arrow must not be clipped to it.
     let painter = ui.painter().clone();
@@ -1123,8 +1139,17 @@ pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, con
         let y = (offset_y + view.height() * 0.8).min(content_h - view.height()).max(0.0);
         ctx.data_mut(|d| d.insert_temp(id.with("jump"), y));
     }
-    anim::request_live_frame(&ctx);
+    if r.hovered() {
+        until = until.max(now + 0.5);
+    }
+    ctx.data_mut(|d| d.insert_temp(key, (pass, until)));
+    if anim::enabled() && now < until {
+        anim::request_live_frame(&ctx);
+    }
 }
+
+/// How long a scroll cue's arrow bobs after it appears.
+const BOB_SECONDS: f64 = 3.0;
 
 /// `text` shortened in the middle with "…" to fit `max_w` at `size`, so its end (a file name)
 /// stays visible.
@@ -1321,28 +1346,6 @@ pub fn brand_palette(t: f32) -> Color32 {
     }
 }
 
-fn brand_gradient(x: f32, y: f32) -> Color32 {
-    brand_palette(brand_t(x, y))
-}
-
-fn rounded_rect_points(r: Rect, radius: f32, steps: usize) -> Vec<Pos2> {
-    use std::f32::consts::FRAC_PI_2;
-    let corners = [
-        (pos2(r.right() - radius, r.top() + radius), -FRAC_PI_2),
-        (pos2(r.right() - radius, r.bottom() - radius), 0.0),
-        (pos2(r.left() + radius, r.bottom() - radius), FRAC_PI_2),
-        (pos2(r.left() + radius, r.top() + radius), 2.0 * FRAC_PI_2),
-    ];
-    let mut pts = Vec::with_capacity(4 * (steps + 1));
-    for (c, start) in corners {
-        for i in 0..=steps {
-            let a = start + FRAC_PI_2 * i as f32 / steps as f32;
-            pts.push(c + vec2(a.cos(), a.sin()) * radius);
-        }
-    }
-    pts
-}
-
 /// "Cycle Rush" (the logo easter egg): the brand colours flow slowly along the logo's own
 /// violet -> blue -> cyan gradient, so every colour shown is from the brand palette.
 #[derive(Clone, Copy, Debug)]
@@ -1368,121 +1371,153 @@ impl RushTint {
     }
 }
 
-/// The Downtrail logo drawn as vectors (matches assets/icon.svg). With `activity` > 0
-/// the speed streaks stream downward and the arrow bobs, so the logo shows a download is running.
+/// The Downtrail logo (matches assets/icon.svg). With `activity` > 0 the speed streaks stream
+/// downward and the arrow bobs, so the logo shows a download is running.
 pub fn paint_logo(painter: &Painter, rect: Rect, time: f64, activity: f32) {
     paint_logo_tinted(painter, rect, time, activity, None);
 }
 
 /// `paint_logo` with an optional Cycle Rush tint.
 pub fn paint_logo_tinted(painter: &Painter, rect: Rect, time: f64, activity: f32, tint: Option<RushTint>) {
-    // At rest, the logo is the app icon's artwork, scaled down with a proper filter to the exact
-    // pixel size: shapes drawn this small get stepped diagonals (the arrowhead most of all).
-    // While it animates, or takes a Cycle Rush tint, it's drawn as shapes, and the two
-    // cross-fade as the animation starts and stops.
+    // Still and moving, the logo is a texture computed from its outlines at the exact pixel size:
+    // shapes drawn this small get stepped diagonals, and one renderer for both states means
+    // nothing changes at the moment the animation starts or stops.
+    let ctx = painter.ctx();
     let activity = if anim::enabled() { activity.clamp(0.0, 1.0) } else { 0.0 };
-    let still = if tint.is_some() { 0.0 } else { 1.0 - activity };
-    if still >= 0.999 {
-        if let Some(tex) = logo_texture(painter.ctx(), rect.width()) {
-            let ppp = painter.ctx().pixels_per_point();
-            let snapped = Rect::from_min_size((rect.min.to_vec2() * ppp).round().to_pos2() / ppp, rect.size());
-            painter.image(tex, snapped, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            return;
+    let ppp = ctx.pixels_per_point();
+    let px = (rect.width() * ppp).round().clamp(8.0, 512.0) as u32;
+    let moving = activity > 0.0 || tint.is_some();
+    // A still logo is computed once per size. A moving one gets its own texture per layer, so
+    // the logo in a dialog doesn't overwrite a still one of the same size behind it.
+    let key = Id::new(("logo_texture", px, moving.then(|| painter.layer_id())));
+    let cached = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key));
+    let tex = match cached {
+        Some(mut tex) => {
+            if moving {
+                tex.set(logo_image(px, time, activity, tint), egui::TextureOptions::LINEAR);
+            }
+            tex
         }
-    }
-    paint_logo_shapes(painter, rect, time, activity, tint);
-    if still > 0.001 {
-        if let Some(tex) = logo_texture(painter.ctx(), rect.width()) {
-            painter.image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(still));
+        None => {
+            let tex = ctx.load_texture(format!("logo-{px}"), logo_image(px, time, activity, tint), egui::TextureOptions::LINEAR);
+            ctx.data_mut(|d| d.insert_temp(key, tex.clone()));
+            tex
         }
-    }
+    };
+    let snapped = Rect::from_min_size((rect.min.to_vec2() * ppp).round().to_pos2() / ppp, Vec2::splat(px as f32 / ppp));
+    painter.image(tex.id(), snapped, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
 }
 
-/// The app icon's artwork as a texture of `size` points (exact pixels at the current scale),
-/// made once per size with a Lanczos filter from the 256 px icon.
-fn logo_texture(ctx: &egui::Context, size: f32) -> Option<egui::TextureId> {
-    let px = (size * ctx.pixels_per_point()).round().clamp(8.0, 512.0) as u32;
-    let key = Id::new("logo_textures");
-    if let Some(t) = ctx.data(|d| d.get_temp::<std::collections::HashMap<u32, egui::TextureHandle>>(key)).and_then(|m| m.get(&px).map(|t| t.id())) {
-        return Some(t);
+/// The arrow's outline in the icon's 512-unit space, with its rounded corners as short curves.
+fn arrow_outline() -> Vec<Pos2> {
+    // (where the curve starts, the corner it rounds, where it ends); a sharp corner repeats it.
+    let corners: [[(f32, f32); 3]; 9] = [
+        [(290.0, 92.0), (300.0, 92.0), (300.0, 102.0)],
+        [(300.0, 280.0), (300.0, 280.0), (300.0, 280.0)],
+        [(352.0, 280.0), (374.0, 280.0), (359.5, 296.6)],
+        [(263.5, 406.6), (256.0, 415.2), (248.5, 406.6)],
+        [(152.5, 296.6), (138.0, 280.0), (160.0, 280.0)],
+        [(212.0, 280.0), (212.0, 280.0), (212.0, 280.0)],
+        [(212.0, 102.0), (212.0, 92.0), (222.0, 92.0)],
+        [(222.0, 92.0), (222.0, 92.0), (222.0, 92.0)],
+        [(290.0, 92.0), (290.0, 92.0), (290.0, 92.0)],
+    ];
+    let mut pts: Vec<Pos2> = Vec::new();
+    for [a, c, b] in corners {
+        for i in 0..=5 {
+            let t = i as f32 / 5.0;
+            let u = 1.0 - t;
+            let at = |a: f32, c: f32, b: f32| u * u * a + 2.0 * u * t * c + t * t * b;
+            let p = pos2(at(a.0, c.0, b.0), at(a.1, c.1, b.1) - 14.0);
+            if pts.last().is_none_or(|l| l.distance(p) > 0.01) {
+                pts.push(p);
+            }
+        }
     }
-    let img = image::load_from_memory(include_bytes!("../../assets/icon-256.png")).ok()?.into_rgba8();
-    let small = image::imageops::resize(&img, px, px, image::imageops::FilterType::Lanczos3);
-    let color = egui::ColorImage::from_rgba_unmultiplied([px as usize, px as usize], small.as_raw());
-    let tex = ctx.load_texture(format!("logo-{px}"), color, egui::TextureOptions::LINEAR);
-    let id = tex.id();
-    ctx.data_mut(|d| {
-        let m = d.get_temp_mut_or_default::<std::collections::HashMap<u32, egui::TextureHandle>>(key);
-        m.insert(px, tex);
-    });
-    Some(id)
+    if pts.len() > 1 && pts[0].distance(pts[pts.len() - 1]) <= 0.01 {
+        pts.pop();
+    }
+    pts
 }
 
-/// The logo drawn as shapes (animated: streaks run and the arrow bobs with `activity`).
-fn paint_logo_shapes(painter: &Painter, rect: Rect, time: f64, activity: f32, tint: Option<RushTint>) {
-    let gradient = |x: f32, y: f32| match tint {
-        Some(t) => t.color_at(brand_t(x, y)),
-        None => brand_gradient(x, y),
-    };
-    let s = rect.width() / 512.0;
-    let to_screen = |x: f32, y: f32| rect.min + vec2(x * s, y * s);
-    let to_logo = |p: Pos2| ((p.x - rect.min.x) / s, (p.y - rect.min.y) / s);
-    let r = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(to_screen(x, y), vec2(w * s, h * s));
+/// Signed distance to a rounded rectangle (negative inside).
+fn rounded_box_distance(p: Pos2, r: Rect, radius: f32) -> f32 {
+    let q = (p - r.center()).abs() - r.size() / 2.0 + Vec2::splat(radius);
+    vec2(q.x.max(0.0), q.y.max(0.0)).length() + q.x.max(q.y).min(0.0) - radius
+}
 
-    let body = r(16.0, 16.0, 480.0, 480.0);
-    let radius = 116.0 * s;
-    // Anti-aliased base, then the gradient and glossy highlight as meshes slightly inset.
-    let base = tint.map_or(super::theme::BRAND_MID, |t| t.color_at(0.55));
-    painter.rect_filled(body, radius, base);
-    let pts = rounded_rect_points(body.shrink(0.5), (radius - 0.5).max(0.0), 10);
-    let center = body.center();
-    let (cx, cy) = to_logo(center);
-    let mut grad = Mesh::default();
-    let mut shine = Mesh::default();
-    let shine_at = |y: f32| {
-        let rel = ((y - 16.0) / 480.0).clamp(0.0, 1.0);
-        Color32::from_white_alpha((0.24 * (1.0 - rel / 0.5).max(0.0) * 255.0) as u8)
-    };
-    grad.colored_vertex(center, gradient(cx, cy));
-    shine.colored_vertex(center, shine_at(cy));
-    for p in &pts {
-        let (x, y) = to_logo(*p);
-        grad.colored_vertex(*p, gradient(x, y));
-        shine.colored_vertex(*p, shine_at(y));
+/// Signed distance to a closed outline (negative inside).
+fn polygon_distance(p: Pos2, pts: &[Pos2]) -> f32 {
+    let mut best = f32::INFINITY;
+    let mut inside = false;
+    let mut a = pts[pts.len() - 1];
+    for &b in pts {
+        let (e, w) = (b - a, p - a);
+        let t = (w.dot(e) / e.length_sq()).clamp(0.0, 1.0);
+        best = best.min((w - e * t).length_sq());
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + e.x * (p.y - a.y) / e.y {
+            inside = !inside;
+        }
+        a = b;
     }
-    let n = pts.len() as u32;
-    for i in 0..n {
-        let (a, b) = (1 + i, 1 + (i + 1) % n);
-        grad.add_triangle(0, a, b);
-        shine.add_triangle(0, a, b);
-    }
-    painter.add(Shape::mesh(grad));
-    painter.add(Shape::mesh(shine));
+    if inside { -best.sqrt() } else { best.sqrt() }
+}
 
-    let clip = painter.with_clip_rect(body.shrink(6.0 * s).intersect(painter.clip_rect()));
-    let streaks = [
+/// The logo as `px` by `px` pixels. Edges are anti-aliased from each shape's distance to the
+/// pixel, so they stay smooth while the arrow moves by fractions of a pixel.
+fn logo_image(px: u32, time: f64, activity: f32, tint: Option<RushTint>) -> egui::ColorImage {
+    let unit = 512.0 / px as f32; // logo units per pixel
+    let cover = |distance: f32| (0.5 - distance / unit).clamp(0.0, 1.0);
+    let rect = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
+    let body = rect(16.0, 16.0, 480.0, 480.0);
+    let tray = rect(140.0, 420.0, 232.0, 28.0);
+    let arrow = arrow_outline();
+
+    // Streaks as (shape, opacity). While moving, each resting streak fades out as a falling
+    // one fades in, so neither of them ever jumps.
+    let mut streaks: Vec<(Rect, f32)> = Vec::with_capacity(8);
+    let resting = [
         (132.0, 98.0, 34.0, 132.0, 0.45),
         (346.0, 136.0, 34.0, 104.0, 0.45),
         (86.0, 162.0, 24.0, 70.0, 0.25),
         (402.0, 82.0, 24.0, 84.0, 0.25),
     ];
-    for (k, (x, y, w, h, a)) in streaks.iter().enumerate() {
-        let phase = ((time * 1.7 + k as f64 * 0.31) % 1.0) as f32;
-        let dy = activity * (phase * 110.0 - 40.0);
-        let alpha = a * (1.0 - activity * (1.0 - (phase * std::f32::consts::PI).sin()));
-        let sr = r(*x, y + dy, *w, *h);
-        clip.rect_filled(sr, sr.width() / 2.0, Color32::from_white_alpha((alpha * 255.0) as u8));
+    for (k, (x, y, w, h, a)) in resting.into_iter().enumerate() {
+        streaks.push((rect(x, y, w, h), a * (1.0 - activity)));
+        if activity > 0.0 {
+            let phase = ((time * 1.7 + k as f64 * 0.31) % 1.0) as f32;
+            let falling = rect(x, y + phase * 110.0 - 40.0, w, h);
+            streaks.push((falling, a * activity * (phase * std::f32::consts::PI).sin()));
+        }
     }
-
     let bob = activity * ((time * 6.0).sin() as f32) * 6.0;
-    let white = Color32::WHITE;
-    painter.rect_filled(r(212.0, 78.0 + bob, 88.0, 206.0), 10.0 * s, white);
-    painter.add(Shape::convex_polygon(
-        vec![to_screen(150.0, 266.0 + bob), to_screen(362.0, 266.0 + bob), to_screen(256.0, 392.0 + bob)],
-        white,
-        Stroke::NONE,
-    ));
-    painter.rect_filled(r(140.0, 420.0, 232.0, 28.0), 14.0 * s, white);
+
+    let mut pixels = Vec::with_capacity((px * px) as usize);
+    for j in 0..px {
+        for i in 0..px {
+            let p = pos2((i as f32 + 0.5) * unit, (j as f32 + 0.5) * unit);
+            let alpha = cover(rounded_box_distance(p, body, 116.0));
+            if alpha <= 0.0 {
+                pixels.push(Color32::TRANSPARENT);
+                continue;
+            }
+            let t = brand_t(p.x, p.y);
+            let base = tint.map_or_else(|| brand_palette(t), |tint| tint.color_at(t));
+            let mut rgb = [base.r() as f32, base.g() as f32, base.b() as f32];
+            let mut white = |a: f32| rgb.iter_mut().for_each(|c| *c += (255.0 - *c) * a);
+            // The glossy highlight across the top half.
+            white(0.24 * (1.0 - ((p.y - body.top()) / body.height()) / 0.5).max(0.0));
+            let inner = cover(rounded_box_distance(p, body.shrink(6.0), 110.0));
+            for (streak, opacity) in &streaks {
+                white(opacity * inner * cover(rounded_box_distance(p, *streak, streak.width() / 2.0)));
+            }
+            white(cover(polygon_distance(p - vec2(0.0, bob), &arrow)));
+            white(cover(rounded_box_distance(p, tray, 14.0)));
+            let byte = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+            pixels.push(Color32::from_rgba_unmultiplied(byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(alpha * 255.0)));
+        }
+    }
+    egui::ColorImage { size: [px as usize, px as usize], pixels }
 }
 
 /// "Downtrail" wordmark: "Down" in the text colour, "trail" in the accent colour (so it follows
@@ -2006,4 +2041,24 @@ pub fn paint_brand_gradient(painter: &Painter, rect: Rect, alpha: f32) {
         }
     }
     painter.add(Shape::mesh(mesh));
+}
+
+#[cfg(test)]
+mod logo_tests {
+    use super::logo_image;
+
+    fn biggest_change(a: &egui::ColorImage, b: &egui::ColorImage) -> u8 {
+        let channels = |c: &egui::Color32| c.to_array();
+        a.pixels.iter().zip(&b.pixels).flat_map(|(a, b)| channels(a).into_iter().zip(channels(b)).map(|(a, b)| a.abs_diff(b))).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn the_logo_starts_moving_from_exactly_how_it_rests() {
+        // Any time in the loop: the first moving frame must look like the still one.
+        for step in 0..40 {
+            let time = step as f64 * 0.137;
+            let still = logo_image(78, time, 0.0, None);
+            assert!(biggest_change(&still, &logo_image(78, time, 0.002, None)) <= 2);
+        }
+    }
 }

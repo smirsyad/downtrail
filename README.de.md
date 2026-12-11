@@ -79,6 +79,9 @@ cargo run --example gen_icons --features icons
 | **Steuerung** | |
 | Tempolimits | Ein globales Limit (Klick auf das Tempo in der Statusleiste oder Einstellungen → Netzwerk), ein Limit für bestimmte Stunden und Tage (zum Beispiel während der Arbeit; Einstellungen → Netzwerk), ein Limit pro Warteschlange, geteilt von ihren laufenden Downloads (Warteschlangen; die Statusleiste zeigt, wann es gilt), und ein Limit pro Download (Rechtsklick → Tempolimit) |
 | Warteschlangen und Zeitplan | Beliebig viele Warteschlangen, jede mit Limit für „gleichzeitige Downloads“, Start-/Stoppzeiten und Wochentagen |
+| Start zur Uhrzeit | Ein einzelner Download kann auf seine eigene Uhrzeit warten (Neuer Download → Zur Uhrzeit); eine Zeit, die bei ausgeschaltetem PC verstrichen ist, startet beim nächsten Programmstart |
+| Nach einem Fehler | Alle fehlgeschlagenen Downloads auf einmal wiederholen, über die Statusleiste oder Strg+K |
+| Öffnen mit… | Rechtsklick auf eine fertige Datei, um sie über die Windows-Auswahl mit einem anderen Programm zu öffnen |
 | Wenn alle Downloads fertig sind | Taskleistenmenü: nichts tun, Energie sparen oder herunterfahren, sobald alles fertig ist |
 | Vorhandene Dateien | Beide behalten (die neue wird umbenannt) oder ersetzen; pro Download im Dialog „Neuer Download“ wählbar, mit Standard unter Einstellungen → Allgemein |
 | Seitenregeln und Anmeldungen | Einstellungen → Regeln: eigener Ordner, Verbindungen, Tempolimit und Warteschlange für eine Website, angewendet im Dialog „Neuer Download“ (der anzeigt, wenn eine Regel gilt). Eine Regel kann eine Anmeldung für Seiten und FTP-Server speichern, die eine verlangen; das Passwort liegt in der Windows-Anmeldeinformationsverwaltung und wird nur an diese Seite gesendet |

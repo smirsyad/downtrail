@@ -8,6 +8,32 @@ pub fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
+/// The next time the local clock shows `h:m` after `now` (Unix seconds): today, or tomorrow
+/// if that has passed.
+pub fn next_clock_time(h: u8, m: u8, now: chrono::DateTime<chrono::Local>) -> i64 {
+    use chrono::TimeZone;
+    let at = |date: chrono::NaiveDate| {
+        let naive = date.and_hms_opt(h.min(23) as u32, m.min(59) as u32, 0)?;
+        // A time the clocks skip over (summer time starting) counts as an hour later.
+        chrono::Local
+            .from_local_datetime(&naive)
+            .earliest()
+            .or_else(|| chrono::Local.from_local_datetime(&(naive + chrono::Duration::hours(1))).earliest())
+            .map(|t| t.timestamp())
+    };
+    let today = now.date_naive();
+    match at(today) {
+        Some(t) if t > now.timestamp() => t,
+        _ => today.succ_opt().and_then(at).unwrap_or(now.timestamp() + 86_400),
+    }
+}
+
+/// "02:00", the local time of day at `ts` (Unix seconds).
+pub fn clock_time(ts: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_opt(ts, 0).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default()
+}
+
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = bytes as f64;

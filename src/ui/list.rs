@@ -288,6 +288,16 @@ impl App {
                     }
                 };
                 match (&ys, &heights) {
+                    // While a group folds, its rows slide up past the ones above it, so the
+                    // positions aren't in order and a binary search would miss rows (the whole
+                    // list went blank until the fold had finished): look at each one.
+                    (Some(ys), _) if folding => {
+                        for k in 0..n {
+                            if ys[k] + row_h >= lo && ys[k] <= hi {
+                                draw(k, ys[k], h_of(k), self, ui);
+                            }
+                        }
+                    }
                     (Some(ys), _) => {
                         // Binary search for the rows near the screen, even with 10 000 of them.
                         let first = ys.partition_point(|y| *y + row_h < lo);
@@ -999,6 +1009,13 @@ impl App {
             self.actions.push(Action::OpenFile(row.id));
             ui.close_menu();
         }
+        // Programs have nothing to be opened with (Explorer leaves it out for them too).
+        let ext = row.rec.file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let program = matches!(ext.as_str(), "exe" | "msi" | "com" | "scr" | "bat" | "cmd");
+        if completed && !row.missing && !program && item(ui, ids.len() == 1, Icon::OpenFile, tr("menu.open_with"), "") {
+            self.actions.push(Action::OpenWith(row.id));
+            ui.close_menu();
+        }
         if item(ui, true, Icon::Folder, tr("menu.folder"), "") {
             self.actions.push(Action::OpenFolder(row.id));
             ui.close_menu();
@@ -1028,6 +1045,10 @@ impl App {
             }
         } else if !completed && item(ui, true, Icon::Play, tr(&row.start_key("menu")), "Space") {
             self.actions.push(Action::Start(ids.clone()));
+            ui.close_menu();
+        }
+        if !running && row.rec.start_at.is_some() && item(ui, true, Icon::Calendar, tr("menu.unschedule"), "") {
+            self.actions.push(Action::Pause(ids.clone()));
             ui.close_menu();
         }
         if !completed && item(ui, !running, Icon::Edit, tr("menu.refresh"), "") {
@@ -1180,7 +1201,7 @@ impl App {
                 }
                 1 => {
                     if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
-                        if let Some(p) = rfd::FileDialog::new().set_directory(&s.download_dir).pick_folder() {
+                        if let Some(p) = super::file_dialog().set_directory(&s.download_dir).pick_folder() {
                             s.download_dir = p;
                             changed = true;
                         }

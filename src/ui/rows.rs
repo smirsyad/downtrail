@@ -129,6 +129,9 @@ impl RowData {
     /// `status_text`, except that a download that hasn't started, waiting in a scheduled queue
     /// that isn't running yet, says when it starts ("Starts 02:00") instead of "Ready".
     pub fn status_label(&self, queues: &[Queue]) -> String {
+        if let Some(at) = self.rec.start_at.filter(|_| self.rec.status == Status::Stopped && !self.running) {
+            return crate::i18n::trf("q.sub_starts", &[("time", &crate::util::clock_time(at))]);
+        }
         if self.rec.status == Status::Stopped && !self.running && !self.waiting && self.downloaded == 0 {
             if let Some(q) = self.rec.queue_id.and_then(|id| queues.iter().find(|q| q.id == id)) {
                 if q.schedule.enabled && !q.active {
@@ -198,6 +201,8 @@ pub(crate) struct Counts {
     pub waiting: usize,
     /// Failed downloads waiting for their automatic retry.
     pub retrying: usize,
+    /// Failed downloads that aren't running again yet.
+    pub failed: usize,
     pub categories: HashMap<Category, usize>,
     /// Tag name (first spelling) and how many downloads have it, by name.
     pub tags: Vec<(String, usize)>,
@@ -380,6 +385,9 @@ impl RowCache {
                 }
                 if r.retry_at.is_some() {
                     c.retrying += 1;
+                }
+                if r.is_failed() && !r.running {
+                    c.failed += 1;
                 }
                 *c.categories.entry(r.category).or_default() += 1;
                 if let Some(q) = r.rec.queue_id {

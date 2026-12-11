@@ -106,6 +106,8 @@ pub(crate) enum Action {
     ConfirmDelete(Vec<u64>, bool),
     OpenFile(u64),
     OpenFolder(u64),
+    /// Windows' "Open with" chooser for a finished download's file.
+    OpenWith(u64),
     /// The dialog that renames or moves a finished download's file.
     RenameFile(u64),
     /// Point at the file of a finished download that was moved or renamed elsewhere.
@@ -1187,7 +1189,7 @@ impl App {
                 }
                 Action::LocateFile(id) => {
                     if let Some(r) = find(id) {
-                        let mut pick = rfd::FileDialog::new().set_file_name(&r.rec.file_name);
+                        let mut pick = super::file_dialog().set_file_name(&r.rec.file_name);
                         if r.rec.save_dir.is_dir() {
                             pick = pick.set_directory(&r.rec.save_dir);
                         }
@@ -1199,6 +1201,17 @@ impl App {
                                 }
                                 Err(e) => self.toasts.push(file_error_text(&e), ToastKind::Error, now),
                             }
+                        }
+                    }
+                }
+                Action::OpenWith(id) => {
+                    if let Some(r) = find(id) {
+                        let path = r.rec.path();
+                        if path.is_file() {
+                            crate::win32::open_with(&path);
+                        } else {
+                            self.engine.check_files();
+                            self.toasts.push(tr("toast.open_failed"), ToastKind::Error, now);
                         }
                     }
                 }
@@ -1249,7 +1262,7 @@ impl App {
                             file_name,
                             save_dir,
                             connections: req.connections,
-                            queue_id: if req.start { None } else { Some(req.queue) },
+                            queue_id: if req.start || req.start_at.is_some() { None } else { Some(req.queue) },
                             start: req.start,
                             size_hint: if single { req.size } else { None },
                             resumable_hint: single && req.resumable,
@@ -1264,6 +1277,9 @@ impl App {
                             headers: req.headers.clone(),
                         });
                         last_new = Some(new_id);
+                        if let Some(at) = req.start_at {
+                            self.engine.schedule(new_id, at);
+                        }
                         if req.limit_kbps > 0 {
                             self.engine.set_speed_limit(&[new_id], req.limit_kbps);
                         }
@@ -2009,6 +2025,7 @@ impl App {
 #[derive(Clone)]
 enum PaletteCmd {
     New,
+    RetryFailed,
     Settings,
     Queues,
     Details,
@@ -2071,6 +2088,9 @@ impl App {
             (trf("pal.go", &[("place", &tr("nav.completed"))]), "", PaletteCmd::Go(Filter::Completed)),
             (trf("pal.go", &[("place", &tr("nav.unfinished"))]), "", PaletteCmd::Go(Filter::Unfinished)),
         ];
+        if cache.counts.failed > 0 {
+            items.insert(9, (tr("pal.retry_failed").into(), "", PaletteCmd::RetryFailed));
+        }
         for c in Category::ALL {
             items.push((trf("pal.go", &[("place", &c.label())]), "", PaletteCmd::Go(Filter::Category(c))));
         }
@@ -2231,9 +2251,11 @@ impl App {
                 PaletteCmd::Usage => self.usage_dialog = Some(super::dialogs::UsageDialog::new()),
                 PaletteCmd::Filters => self.filter_bar = !self.filter_bar,
                 PaletteCmd::ResumeAll => {
-                    let ids: Vec<u64> = cache.rows.iter().filter(|r| r.rec.status != Status::Completed && !r.running).map(|r| r.id).collect();
+                    // One waiting for its own time keeps waiting.
+                    let ids: Vec<u64> = cache.rows.iter().filter(|r| r.rec.status != Status::Completed && !r.running && r.rec.start_at.is_none()).map(|r| r.id).collect();
                     self.actions.push(Action::Start(ids));
                 }
+                PaletteCmd::RetryFailed => self.engine.retry_failed(),
                 PaletteCmd::StartQueue(q) => self.actions.push(Action::StartQueue(q)),
                 PaletteCmd::StopQueue(q) => self.actions.push(Action::StopQueue(q)),
                 PaletteCmd::PauseAll => {

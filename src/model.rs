@@ -172,6 +172,9 @@ pub struct DownloadRecord {
     /// published checksum file). Not saved: after a restart, no new lookups start.
     #[serde(skip)]
     pub checksum_lookup: bool,
+    /// Starts by itself at this time (Unix seconds); cleared once it starts or is paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_at: Option<i64>,
 }
 
 /// Where a download's expected checksum came from when Downtrail found it by itself.

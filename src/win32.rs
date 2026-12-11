@@ -339,6 +339,39 @@ mod imp {
     }
 
 
+    /// Windows' own "Open with" chooser for a file.
+    pub fn open_with(path: &std::path::Path) {
+        use std::os::windows::ffi::OsStrExt;
+        #[repr(C)]
+        struct OpenAsInfo {
+            file: *const u16,
+            class: *const u16,
+            flags: u32,
+        }
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHOpenWithDialog(parent: isize, info: *const OpenAsInfo) -> i32;
+        }
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(reserved: *mut core::ffi::c_void, flags: u32) -> i32;
+            fn CoUninitialize();
+        }
+        const OAIF_ALLOW_REGISTRATION: u32 = 0x1;
+        const OAIF_EXEC: u32 = 0x4;
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+        let file: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // The dialog waits for an answer: on its own thread, so the window keeps drawing.
+        std::thread::spawn(move || unsafe {
+            let com = CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED);
+            let info = OpenAsInfo { file: file.as_ptr(), class: std::ptr::null(), flags: OAIF_ALLOW_REGISTRATION | OAIF_EXEC };
+            SHOpenWithDialog(0, &info);
+            if com >= 0 {
+                CoUninitialize();
+            }
+        });
+    }
+
     // Taskbar preview buttons (Pause all / Resume all) and the jump list (right-click menu)
 
     /// Commands from the jump list or the preview buttons (`Command::*` as numbers).
@@ -1504,6 +1537,7 @@ mod imp {
     pub fn drag_files_out(_: &[std::path::PathBuf]) -> bool {
         false
     }
+    pub fn open_with(_: &std::path::Path) {}
     pub mod command {
         pub const NEW: u32 = 1;
         pub const PASTE: u32 = 2;

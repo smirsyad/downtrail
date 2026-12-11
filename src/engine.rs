@@ -1022,7 +1022,8 @@ impl Engine {
             .filter(|i| !i.is_running())
             .filter_map(|i| {
                 let r = i.rec.lock();
-                (r.status == Status::Stopped).then_some(r.id)
+                // One waiting for its own time keeps waiting.
+                (r.status == Status::Stopped && r.start_at.is_none()).then_some(r.id)
             })
             .collect();
         for id in ids {
@@ -1332,6 +1333,7 @@ impl Engine {
             checksum_ok: None,
             checksum_source: o.checksum_source,
             checksum_checking: false,
+            start_at: None,
         };
         let lookup = rec.checksum_lookup.then(|| (rec.url.clone(), rec.file_name.clone()));
         let found = rec.checksum.clone().zip(rec.checksum_source.clone());
@@ -1374,8 +1376,45 @@ impl Engine {
             i.net_failed.store(false, Relaxed);
             i.policy_paused.store(false, Relaxed);
             i.clear_retry();
+            // Pausing a download that waits for its time cancels the wait.
+            if i.rec.lock().start_at.take().is_some() {
+                i.touch();
+                self.0.mark_dirty();
+                self.0.repaint();
+            }
         }
         self.0.pause(id);
+    }
+    /// Starts this download by itself at `at` (Unix seconds). It leaves its queue, whose own
+    /// times would otherwise decide.
+    pub fn schedule(&self, id: u64, at: i64) {
+        if let Some(item) = self.0.find(id) {
+            {
+                let mut r = item.rec.lock();
+                if item.is_running() || r.status == Status::Completed {
+                    return;
+                }
+                r.start_at = Some(at);
+                r.queue_id = None;
+            }
+            item.touch();
+            self.0.mark_dirty();
+            self.0.repaint();
+        }
+    }
+    /// Starts every failed download again.
+    pub fn retry_failed(&self) {
+        let ids: Vec<u64> = self
+            .0
+            .items
+            .read()
+            .iter()
+            .filter(|i| !i.is_running() && matches!(i.rec.lock().status, Status::Failed(_)))
+            .map(|i| i.id)
+            .collect();
+        for id in ids {
+            self.start(id);
+        }
     }
     pub fn restart(&self, id: u64) {
         let Some(item) = self.0.find(id) else { return };
@@ -1504,7 +1543,14 @@ impl Engine {
     pub fn set_queue(&self, ids: &[u64], queue: Option<u64>) {
         let wanted: std::collections::HashSet<u64> = ids.iter().copied().collect();
         for item in self.0.items.read().iter().filter(|i| wanted.contains(&i.id)) {
-            item.rec.lock().queue_id = queue;
+            {
+                let mut r = item.rec.lock();
+                r.queue_id = queue;
+                // A queue has its own times.
+                if queue.is_some() {
+                    r.start_at = None;
+                }
+            }
             item.touch();
         }
         self.0.mark_dirty();
@@ -1748,14 +1794,16 @@ impl Inner {
 
     fn check_files_now(&self) {
         let items: Vec<Arc<Item>> = self.items.read().clone();
-        let mut changed = false;
-        for item in items {
-            let finished = {
+        let finished: Vec<Option<std::path::PathBuf>> = items
+            .iter()
+            .map(|item| {
                 let r = item.rec.lock();
                 (r.status == Status::Completed).then(|| r.path())
-            };
-            // Only a clear "no such file" counts; a drive that can't be asked doesn't.
-            let gone = finished.as_ref().is_some_and(|p| matches!(p.try_exists(), Ok(false)));
+            })
+            .collect();
+        let gone_list = files_gone(&finished);
+        let mut changed = false;
+        for ((item, finished), gone) in items.iter().zip(finished).zip(gone_list) {
             // It may have been moved or restarted while we looked.
             let r = item.rec.lock();
             if finished.is_some_and(|p| p != r.path()) {
@@ -1869,6 +1917,25 @@ impl Inner {
         }
     }
 
+    /// Starts downloads whose own time has come (checked every 2 s). One whose time passed
+    /// while the app was closed or the PC asleep starts at the next check.
+    fn tick_start_at(self: &Arc<Self>) {
+        if self.restriction.lock().action == PowerAction::Pause {
+            return;
+        }
+        let now = util::now_unix();
+        let due: Vec<u64> = self
+            .items
+            .read()
+            .iter()
+            .filter(|i| i.rec.lock().start_at.is_some_and(|t| t <= now))
+            .map(|i| i.id)
+            .collect();
+        for id in due {
+            self.start(id);
+        }
+    }
+
     /// Pauses running downloads whose drive is almost full (checked every 2 s).
     fn tick_disk(&self) {
         let running: Vec<Arc<Item>> = self.items.read().iter().filter(|i| i.is_running()).cloned().collect();
@@ -1934,6 +2001,44 @@ impl Inner {
 
 /// Scans one file with Microsoft Defender's command-line scanner (no window, no automatic
 /// removal: the user decides). Exit code 0: clean, 2: a threat was found.
+/// From this many files in one folder, listing it once is cheaper than asking about each.
+const LIST_FOLDER_FROM: usize = 16;
+
+/// Which of `paths` are no longer there (`None`, a download that isn't finished, never is).
+/// Only a clear "no such file" counts; a drive that can't be asked doesn't.
+fn files_gone(paths: &[Option<PathBuf>]) -> Vec<bool> {
+    use std::collections::{HashMap, HashSet};
+    let mut folders: HashMap<&std::path::Path, usize> = HashMap::new();
+    for dir in paths.iter().flatten().filter_map(|p| p.parent()) {
+        *folders.entry(dir).or_default() += 1;
+    }
+    // Links are left out: one can be listed while what it points to is gone.
+    let listed: HashMap<&std::path::Path, HashSet<String>> = folders
+        .into_iter()
+        .filter(|&(_, n)| n >= LIST_FOLDER_FROM)
+        .filter_map(|(dir, _)| {
+            let names = std::fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
+                .map(|e| e.file_name().to_string_lossy().to_lowercase())
+                .collect();
+            Some((dir, names))
+        })
+        .collect();
+    paths
+        .iter()
+        .map(|path| {
+            let Some(path) = path else { return false };
+            let there = path.parent().zip(path.file_name()).is_some_and(|(dir, name)| {
+                listed.get(dir).is_some_and(|names| names.contains(&name.to_string_lossy().to_lowercase()))
+            });
+            // Not in a listing is only a hint: the file itself has the last word.
+            !there && matches!(path.try_exists(), Ok(false))
+        })
+        .collect()
+}
+
 fn scan_with_defender(path: &std::path::Path) -> ScanResult {
     let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
     let exe = program_files.join("Windows Defender").join("MpCmdRun.exe");
@@ -2084,6 +2189,7 @@ impl Inner {
                 return;
             }
             rec.status = Status::Connecting;
+            rec.start_at = None;
         }
         item.user_paused.store(false, Relaxed);
         let token = CancellationToken::new();
@@ -2388,6 +2494,7 @@ async fn tick_loop(inner: Arc<Inner>) {
         }
         if n % 4 == 2 {
             inner.tick_retry();
+            inner.tick_start_at();
         }
         if n % 10 == 5 {
             inner.tick_reconnect();

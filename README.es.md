@@ -79,6 +79,9 @@ cargo run --example gen_icons --features icons
 | **Control** | |
 | Límites de velocidad | Un límite global (clic en la velocidad de la barra de estado, o Configuración → Red), un límite para horas y días concretos (por ejemplo, mientras trabajas; Configuración → Red), un límite por cola compartido por sus descargas activas (Colas; la barra de estado indica cuándo se aplica) y un límite por descarga (clic derecho → Límite de velocidad) |
 | Colas y programador | Tantas colas como quieras, cada una con un límite de "descargas a la vez", horas de inicio y fin y días de la semana |
+| Empezar a una hora | Una descarga puede esperar su propia hora (Nueva descarga → A una hora); si la hora pasó con el PC apagado, empieza en el siguiente arranque |
+| Tras un fallo | Reintenta todas las descargas fallidas a la vez desde la barra de estado o con Ctrl+K |
+| Abrir con… | Clic derecho en un archivo terminado para abrirlo con otro programa, con el selector de Windows |
 | Al terminar las descargas | Menú de la bandeja: no hacer nada, suspender o apagar cuando todo termine |
 | Archivos existentes | Conservar ambos (el nuevo se renombra) o reemplazar; se elige por descarga en el diálogo Nueva descarga, con un valor por defecto en Configuración → General |
 | Reglas por sitio e inicios de sesión | Configuración → Reglas: carpeta, conexiones, límite de velocidad y cola propios de un sitio web, que usa el diálogo Nueva descarga (y avisa cuando se aplica una regla). Una regla puede guardar un inicio de sesión para sitios y servidores FTP que lo pidan; la contraseña se guarda en el Administrador de credenciales de Windows y solo se envía a ese sitio |
