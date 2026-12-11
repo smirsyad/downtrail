@@ -13,6 +13,11 @@ Downtrail は Rust で書かれています。機能は [AB Download Manager](ht
 
 連携ブラウザー拡張機能（Chrome、Edge などの Chromium 系ブラウザーと Firefox）は各リリースに添付されています。[ブラウザー拡張機能](#browser-extension)をご覧ください。
 
+## 主な機能の紹介
+
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="サンプルのダウンロードで見る 48 秒の Downtrail 紹介：1 ファイルを複数接続で取得、接続の詳細パネル、今すぐまたは時刻指定での開始、キューとスケジューラー、テーマの切り替え、ダウンロード使用量。動画内の文字は英語です。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">音声付きで見る（MP4、48 秒）</a></p>
+
 ## スクリーンショット
 
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="ダークテーマ Graphite の Downtrail メイン画面：3 件のダウンロードがそれぞれ約 7.8 MB/s で進行中。一覧には失敗・一時停止・キュー待ち・完了のダウンロード、サイドバーにはライブラリ、カテゴリ、タグ、保存したビュー、使用量カード、詳細パネルには速度グラフと 8 本の接続が表示されている。" width="100%"></p>

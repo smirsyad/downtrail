@@ -13,6 +13,11 @@ Sebelum versi 0.3.0, Downtrail bernama **ByteRush**; pembaruan tetap mempertahan
 
 Ekstensi peramban pendamping (Chrome, Edge, peramban Chromium lainnya, dan Firefox) disertakan di setiap rilis; lihat [Ekstensi peramban](#browser-extension).
 
+## Sorotan fitur
+
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail selama 48 detik dengan unduhan contoh: beberapa koneksi per berkas, panel detail koneksi, memulai unduhan sekarang atau pada waktu tertentu, antrean dan penjadwal, mengganti tema, dan pemakaian unduhan. Teks di video berbahasa Inggris." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 48 dtk)</a></p>
+
 ## Tangkapan layar
 
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Jendela utama Downtrail dalam tema gelap Graphite: tiga unduhan berjalan sekitar 7,8 MB/s masing-masing, daftar dengan unduhan yang gagal, dijeda, menunggu antrean dan selesai, bilah sisi dengan pustaka, kategori, tag, tampilan tersimpan dan kartu penggunaan, serta panel detail dengan grafik kecepatan dan 8 koneksi." width="100%"></p>

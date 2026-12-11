@@ -13,6 +13,11 @@ Downtrail was called **ByteRush** until version 0.3.0; updating keeps your downl
 
 The companion browser extension (Chrome, Edge and other Chromium browsers, and Firefox) is attached to each release; see [Browser extension](#browser-extension).
 
+## Highlights
+
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="A 48-second tour of Downtrail with demo downloads: several connections per file, the connection details panel, starting a download now or at a set time, queues and the scheduler, switching themes, and download usage." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Watch with sound (MP4, 48 s)</a></p>
+
 ## Screenshots
 
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail main window in the dark Graphite theme: three downloads running at about 7.8 MB/s each under a 23.4 MB/s limit, with warp streaks behind the logo and the line under it naming the download that finishes next. The list shows a failed download in plain words (the file isn't on the server any more), a paused one, one waiting for the Night downloads queue (Starts 02:00) and finished ones. The sidebar has the library, categories, tags (personal, work), a saved view (Big files), and the usage card at the bottom (today's amount and the week's bars); the top bar has a button for the keyboard shortcuts; the details panel shows the selected video's live speed graph with its peak and its 8 connections." width="100%"></p>

@@ -13,6 +13,11 @@ Jusqu'à la version 0.3.0, Downtrail s'appelait **ByteRush** ; la mise à jour c
 
 L'extension de navigateur (Chrome, Edge et autres navigateurs Chromium, et Firefox) est jointe à chaque version ; voir [Extension de navigateur](#browser-extension).
 
+## Points forts
+
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Visite de Downtrail en 48 secondes avec des téléchargements d'exemple : plusieurs connexions par fichier, le panneau de détails des connexions, le démarrage immédiat ou à une heure fixée, les files et le planificateur, le changement de thème et la consommation. Les textes de la vidéo sont en anglais." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Voir avec le son (MP4, 48 s)</a></p>
+
 ## Captures d'écran
 
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Fenêtre principale de Downtrail avec le thème sombre Graphite : trois téléchargements à environ 7,8 Mo/s chacun, la liste avec des téléchargements en échec, en pause, en attente et terminés, la barre latérale avec bibliothèque, catégories, étiquettes, vues enregistrées et la carte d'utilisation, et le panneau de détails avec le graphique de vitesse et 8 connexions." width="100%"></p>

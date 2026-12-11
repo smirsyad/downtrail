@@ -13,6 +13,11 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 配套的浏览器扩展（Chrome、Edge 等 Chromium 浏览器以及 Firefox）随每个版本一同发布；请参阅[浏览器扩展](#browser-extension)。
 
+## 功能亮点
+
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="48 秒的 Downtrail 功能演示（使用示例下载）：单个文件多连接、连接详情面板、立即或定时开始下载、队列与计划任务、切换主题以及下载用量。视频中的文字为英文。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">观看有声版（MP4，48 秒）</a></p>
+
 ## 截图
 
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail 主窗口，深色 Graphite 主题：三个下载各约 7.8 MB/s；列表中有失败、暂停、排队和已完成的下载；侧边栏包含资料库、分类、标签、已保存视图和用量卡片；详情面板显示速度图表和 8 个连接。" width="100%"></p>
