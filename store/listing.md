@@ -30,12 +30,13 @@ Rebuild the images with `scripts\render-store-assets.ps1` and the packages with 
 > **What it does**
 > • Captures downloads: when you click a download link for a file type you choose (zip, exe, mp4, pdf and more), or for any file larger than a size you set, the link opens in Downtrail instead of the browser.
 > • Keeps your session: files behind a login download with the same cookies and referrer the page used.
-> • Right-click menu: “Download link with Downtrail” on links, “Download media with Downtrail” on images, video and audio, and “Download all links on this page…” on pages.
+> • Right-click menu: “Download link with Downtrail” on links, “Download media with Downtrail” on images, video and audio, and “Download all links on this page…” on pages, which lets you pick the page’s files from a list in Downtrail.
 > • Toolbar popup: see whether Downtrail is running, turn capture on or off, send any link, or grab every file link on the current page.
-> • If the app isn’t running, your browser handles the download as usual. Nothing is lost.
+> • Opens Downtrail for you: send a link while the app is closed and it starts first (the browser asks once).
+> • If the app isn’t running, captured downloads stay in your browser as usual. Nothing is lost.
 >
 > **Private by design**
-> The extension talks only to the Downtrail app on your own computer (127.0.0.1). It has no servers, no analytics and no tracking. Cookies are shared only for the single link you download, and the app deletes them when that download finishes. Every link opens in Downtrail’s “New download” window for you to confirm. Nothing downloads without your approval.
+> The extension talks only to the Downtrail app on your own computer (127.0.0.1). It has no servers, no analytics and no tracking. Cookies are shared only for the single link you download, and the app deletes them when that download finishes. Every link opens in Downtrail’s “New download” window for you to confirm, unless you choose in the app to start single links right away.
 >
 > Privacy policy: https://smirsyad.github.io/downtrail/privacy-policy.html
 

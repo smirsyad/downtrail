@@ -61,9 +61,11 @@ async function init() {
   $("excludedHosts").value = s.excludedHosts;
   $("capture").setAttribute("aria-checked", String(s.capture));
   $("sendCookies").setAttribute("aria-checked", String(s.sendCookies));
+  $("openApp").setAttribute("aria-checked", String(s.openApp));
 
   bindSwitch("capture");
   bindSwitch("sendCookies");
+  bindSwitch("openApp");
   bindText("extensions");
   bindText("excludedHosts");
   bindText("largerThanMB", (v) => Math.max(0, Number(v) || 0));

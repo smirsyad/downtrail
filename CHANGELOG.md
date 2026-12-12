@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.8 (2026-12-12)
+
+Let the browser open Downtrail and start downloads straight away, pick a page's links from a list, and get the real file from Google Drive, Dropbox and SharePoint links.
+
+- The browser extension can open Downtrail when you send it a link and the app isn't running, then hands the link over as usual. The browser asks once before it opens the app. Downtrail sets this up for itself when it starts (a `downtrail:` link that carries no data), and the uninstaller removes it. Captured downloads never open the app: when it isn't running, the browser keeps them, as before.
+- Start downloads from the browser without the New download dialog (Settings → Integration; off by default). One link sent by the extension starts right away, saved where the dialog would put it, with a "Started" notice whose Undo removes the download and its file. Several links, links sent by a web page or another program, and a link already in the list still open the dialog.
+- Google Drive links to large files download the file instead of Drive's "can't scan this file for viruses" page. When Drive refuses (too many downloads of the file today, or it needs a sign-in), New download says so in plain words instead of saving that page.
+- "Download all links on this page…" opens a list to pick from: a tick per link with its name and site, filters by type with counts, Select all and Select none. Space ticks the focused row and Ctrl+A ticks every link shown; Edit as text switches to the text box with the ticked links.
+- New download warns when a link opens a web page instead of a file (often a sign-in or a "click here to download" page), so you can start the download in the browser instead. You can still add it.
+- Dropbox share links and SharePoint or OneDrive for work links download the file instead of the preview page.
+- Links a web page sends to Downtrail say so in New download ("Sent by a web page: example.com"). The page can't choose the cookies sent with them, and it can open the dialog at most once every 3 seconds.
+- Browser extension 0.1.8: "Open Downtrail if it isn't running" (Options, on by default) and an Open Downtrail button in the popup when the app isn't running. "Download all links on this page" sends every file link on the page, with the types not in your list unticked, up to 1,000. The popup says "Started in Downtrail" when the app started a link right away.
+
 ## 0.3.7 (2026-12-12)
 
 Move or copy several finished files at once, make your own categories, and let a queue put the PC to sleep when it's done.

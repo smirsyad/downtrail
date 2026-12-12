@@ -403,6 +403,8 @@ pub struct AddRequest {
     pub after: u8,
     /// Start at this time (Unix seconds) instead of now (`start` is then false).
     pub start_at: Option<i64>,
+    /// Added without the dialog (`AddDialog::quick`): the toast says so and offers Undo.
+    pub silent: bool,
 }
 
 pub enum AddResult {
@@ -461,6 +463,17 @@ pub struct AddDialog {
     at_on: bool,
     at_h: u8,
     at_m: u8,
+    /// The web page that sent these links (`integration::Sender::Page`), if one did.
+    sent_by: Option<String>,
+    /// Several links show as a list to tick (links sent from a page, Send to, a drop), until
+    /// the user switches to editing them as text.
+    list: bool,
+    /// The user chose to edit the links as text: links arriving later don't switch back.
+    text_chosen: bool,
+    /// Links in the list that are unticked: they're left out.
+    off: std::collections::HashSet<String>,
+    /// The list shows only this type (None: every type).
+    list_filter: Option<Category>,
 }
 
 /// How an expected checksum is described: "SHA-256 from SHA256SUMS", "MD5 you entered".
@@ -509,7 +522,6 @@ impl AddDialog {
         Self {
             open: true,
             visible: true,
-            urls: text,
             template: s.name_template.trim().to_string(),
             rules: s.site_rules.clone(),
             rule_applied: None,
@@ -541,7 +553,23 @@ impl AddDialog {
             at_on: false,
             at_h: 2,
             at_m: 0,
+            sent_by: None,
+            list: parse_urls(&text).len() > 1,
+            text_chosen: false,
+            off: std::collections::HashSet::new(),
+            list_filter: None,
+            urls: text,
         }
+    }
+
+    /// Links to show unticked (the extension sends a page's other file links this way).
+    pub fn untick(&mut self, links: Vec<String>) {
+        self.off.extend(links);
+    }
+
+    /// Links in this dialog came from a web page (named in the dialog).
+    pub fn set_sent_by(&mut self, site: String) {
+        self.sent_by = Some(site);
     }
 
     /// Checksums the page showed for several of its links ("Download all links").
@@ -562,6 +590,42 @@ impl AddDialog {
             self.urls.push('\n');
         }
         self.urls.push_str(text);
+        if !self.text_chosen && parse_urls(&self.urls).len() > 1 {
+            self.list = true;
+        }
+    }
+
+    /// A site rule's folder, connections, queue and speed limit.
+    fn apply_rule(&mut self, r: &crate::model::SiteRule) {
+        if !r.folder.trim().is_empty() {
+            self.dir = r.folder.trim().to_string();
+        }
+        if r.connections > 0 {
+            self.connections = r.connections;
+        }
+        if let Some(q) = r.queue {
+            self.queue = q;
+        }
+        self.rule_limit = r.limit_kbps;
+        self.rule_applied = Some(r.site.clone());
+    }
+
+    /// What the dialog would add for one link if nothing in it were changed: the usual folder,
+    /// connections and queue, a site rule's, sorting by type and the name template. For a link
+    /// that starts without the dialog (Settings → Integration, `silent_start`).
+    pub fn quick(url: String, name: Option<String>, headers: Headers, checksum: Option<String>, s: &Settings, queue: u64) -> AddResult {
+        let mut d = Self::new(url.clone(), name, headers, s, queue);
+        if let Some(r) = crate::model::rule_for(&d.rules, &url).cloned() {
+            d.apply_rule(&r);
+        }
+        if let Some(sort) = &d.sort {
+            let guess = Some(d.name.trim()).filter(|n| !n.is_empty()).map(String::from).or_else(|| util::filename_from_url(&url));
+            d.dir = sort.folder_for(&guess.unwrap_or_default()).display().to_string();
+        }
+        if let Some(hash) = checksum {
+            d.set_found_checksum(hash, ChecksumSource::Page);
+        }
+        d.build(&[url], true, &ProbeState::Idle, &ChecksumLookup::Idle)
     }
 
     /// Back to the usual folder, connections and queue (a rule was undone or no longer fits).
@@ -609,6 +673,7 @@ impl AddDialog {
         let start_at = self.at_on.then(|| util::next_clock_time(self.at_h, self.at_m, chrono::Local::now()));
         AddResult::Add(AddRequest {
             start_at,
+            silent: false,
             urls: urls.to_vec(),
             name: if urls.len() == 1 && !self.name_edited && !self.template.is_empty() {
                 self.template_names(urls).into_iter().next().flatten()
@@ -636,23 +701,14 @@ impl AddDialog {
 
     pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine, queues: &[Queue]) -> AddResult {
         let now = ctx.input(|i| i.time);
-        let urls = parse_urls(&self.urls);
+        let all_urls = parse_urls(&self.urls);
+        let list_mode = self.list && all_urls.len() > 1;
+        // Links unticked in the list are left out of everything below.
+        let urls: Vec<String> = if list_mode { all_urls.iter().filter(|u| !self.off.contains(*u)).cloned().collect() } else { all_urls.clone() };
         // A site rule for the (first) link: its folder, connections, queue and limit.
         let rule = urls.first().and_then(|u| crate::model::rule_for(&self.rules, u)).cloned();
         match (&rule, &self.rule_applied) {
-            (Some(r), applied) if applied.as_deref() != Some(r.site.as_str()) && applied.as_deref() != Some("-") => {
-                if !r.folder.trim().is_empty() {
-                    self.dir = r.folder.trim().to_string();
-                }
-                if r.connections > 0 {
-                    self.connections = r.connections;
-                }
-                if let Some(q) = r.queue {
-                    self.queue = q;
-                }
-                self.rule_limit = r.limit_kbps;
-                self.rule_applied = Some(r.site.clone());
-            }
+            (Some(r), applied) if applied.as_deref() != Some(r.site.as_str()) && applied.as_deref() != Some("-") => self.apply_rule(r),
             (None, Some(applied)) if applied != "-" => self.undo_rule(),
             _ => {}
         }
@@ -726,7 +782,11 @@ impl AddDialog {
                 area = area.vertical_scroll_offset(y);
             }
             let body = area.show(ui, |ui| {
-            let lbl_add_links = field_label(ui, pal, tr("add.links"));
+            let lbl_add_links = field_label(ui, pal, tr(if list_mode { "add.links_list" } else { "add.links" }));
+            if list_mode {
+                self.link_list(ui, pal, &all_urls);
+                self.focused = true;
+            } else {
             // One link per line, never wrapped: a long one runs past the edge (scroll sideways,
             // like an address bar) instead of making the dialog taller. At most 4 lines show.
             let links_id = Id::new("add_links");
@@ -774,6 +834,23 @@ impl AddDialog {
             if resp.changed() {
                 self.last_edit = now;
             }
+            }
+            // Several links: a list to tick, or the plain text to edit.
+            if all_urls.len() > 1 {
+                let label = if list_mode { tr("add.as_text") } else { tr("add.as_list") };
+                if link(ui, pal, label).clicked() {
+                    if list_mode {
+                        // Editing as text keeps only the ticked links.
+                        self.urls = urls.join("\n");
+                        self.off.clear();
+                        self.list = false;
+                        self.text_chosen = true;
+                    } else {
+                        self.list = true;
+                        self.text_chosen = false;
+                    }
+                }
+            }
             // Notes below fold open and shut (keeping their last text while they fold away).
             let ctx = ui.ctx().clone();
             let note = |ui: &mut Ui, key: &str, v: Option<(String, Color32)>| {
@@ -787,11 +864,11 @@ impl AddDialog {
             note(
                 ui,
                 "range",
-                (urls.len() > typed_links(&self.urls)).then(|| {
-                    if urls.len() >= util::MAX_LINKS {
-                        (trf("add.pattern_cap", &[("n", &urls.len())]), pal.warning)
+                (all_urls.len() > typed_links(&self.urls)).then(|| {
+                    if all_urls.len() >= util::MAX_LINKS {
+                        (trf("add.pattern_cap", &[("n", &all_urls.len())]), pal.warning)
                     } else {
-                        (trf("add.pattern", &[("n", &urls.len())]), pal.text_dim)
+                        (trf("add.pattern", &[("n", &all_urls.len())]), pal.text_dim)
                     }
                 }),
             );
@@ -830,6 +907,8 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     }
                 });
             });
+            // Links a web page sent, rather than the extension or the user: name the page.
+            note(ui, "sent_by", self.sent_by.as_ref().map(|site| (trf("add.sent_by", &[("site", site)]), pal.warning)));
             ui.add_space(6.0);
             self.info_card(ui, pal, &urls, &probe, now);
             let dup = self.dups.1.first().map(|(id, name)| {
@@ -1000,6 +1079,10 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
         let (rect, card) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::hover());
         let spoken = match (urls.len(), probe) {
             (0, _) => tr("add.card_hint").to_string(),
+            (1, ProbeState::Done(u, Ok(info))) if *u == urls[0] && info.page => {
+                let name = info.file_name.clone().unwrap_or_else(|| "download".into());
+                format!("{name}, {}. {}", tr("add.web_page"), tr("add.web_page_tip"))
+            }
             (1, ProbeState::Done(u, Ok(info))) if *u == urls[0] => {
                 let name = info.file_name.clone().unwrap_or_else(|| "download".into());
                 let size = info.size.map(util::format_size).unwrap_or_else(|| tr("add.unknown_size").into());
@@ -1045,6 +1128,18 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 ui.ctx().request_repaint();
             }
             2 => {
+                if let ProbeState::Done(_, Ok(info)) = probe.clone() {
+                    // A web page where a file was expected: saying so beats saving the page
+                    // under the file's name. Adding it anyway stays possible.
+                    if info.page {
+                        let name = info.file_name.clone().unwrap_or_else(|| "download".into());
+                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, "⚠", pal.warning, a);
+                        paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &name, 14.0, fade(pal.text, a), maxw);
+                        paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, tr("add.web_page"), 12.0, fade(pal.warning, a), maxw);
+                        card.clone().on_hover_text(tr("add.web_page_tip"));
+                        return;
+                    }
+                }
                 if let ProbeState::Done(_, Ok(info)) = probe {
                     let name = info.file_name.clone().unwrap_or_else(|| "download".into());
                     let cat = Category::from_file_name(&name);
@@ -1074,6 +1169,113 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &trf("add.links_ready", &[("n", &urls.len())]), 14.0, fade(pal.text, a), maxw);
                 let names: Vec<String> = urls.iter().take(3).filter_map(|u| util::filename_from_url(u)).collect();
                 paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &names.join(", "), 12.0, fade(pal.text_dim, a), maxw);
+            }
+        }
+    }
+
+    /// Several links as a list to tick: a filter by type, All and None for the links shown,
+    /// and a row per link with its file name and site. Space ticks the focused row; Ctrl+A
+    /// ticks every link shown.
+    fn link_list(&mut self, ui: &mut Ui, pal: &Palette, all: &[String]) {
+        let rows: Vec<(String, String, String, Category)> = all
+            .iter()
+            .map(|u| {
+                let name = util::filename_from_url(u).unwrap_or_else(|| u.clone());
+                let site = url::Url::parse(u).ok().and_then(|p| p.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default();
+                let cat = Category::from_file_name(&name);
+                (u.clone(), name, site, cat)
+            })
+            .collect();
+        // Types present, in the sidebar's order.
+        let cats: Vec<Category> = Category::all().into_iter().filter(|c| rows.iter().any(|r| r.3 == *c)).collect();
+        if self.list_filter.is_some_and(|f| !cats.contains(&f)) {
+            self.list_filter = None;
+        }
+        if cats.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if widgets::chip(ui, pal, Id::new("pick_every"), tr("add.pick_every_type"), self.list_filter.is_none()).clicked() {
+                    self.list_filter = None;
+                }
+                for c in &cats {
+                    let n = rows.iter().filter(|r| r.3 == *c).count();
+                    let label = format!("{} {n}", c.label());
+                    if widgets::chip(ui, pal, Id::new(("pick_cat", format!("{c:?}"))), &label, self.list_filter == Some(*c)).clicked() {
+                        self.list_filter = Some(*c);
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+        let filter = self.list_filter;
+        let shown: Vec<&(String, String, String, Category)> = rows.iter().filter(|r| filter.is_none_or(|f| r.3 == f)).collect();
+        let ticked = rows.iter().filter(|r| !self.off.contains(&r.0)).count();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(trf("add.pick_count", &[("n", &ticked), ("total", &rows.len())])).size(12.0).color(pal.text_dim));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if link(ui, pal, tr("add.pick_none")).clicked() {
+                    for r in &shown {
+                        self.off.insert(r.0.clone());
+                    }
+                }
+                ui.add_space(8.0);
+                if link(ui, pal, tr("add.pick_all")).clicked() {
+                    for r in &shown {
+                        self.off.remove(&r.0);
+                    }
+                }
+            });
+        });
+        ui.add_space(4.0);
+        let row_h = 26.0;
+        let mut list_focused = false;
+        Frame::default().fill(pal.input).corner_radius(8.0).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ScrollArea::vertical().id_salt("pick_list").max_height(row_h * 7.0).auto_shrink([false, true]).show_rows(ui, row_h, shown.len(), |ui, range| {
+                for r in &shown[range] {
+                    let mut on = !self.off.contains(&r.0);
+                    let before = on;
+                    let mut row_focused = false;
+                    let row = ui.horizontal(|ui| {
+                        ui.set_height(row_h);
+                        let check = widgets::named(ui.checkbox(&mut on, ""), &r.1);
+                        row_focused = check.has_focus();
+                        let site_w = 150.0_f32.min(ui.available_width() * 0.4);
+                        let name_w = (ui.available_width() - site_w - 8.0).max(40.0);
+                        let name = ui
+                            .allocate_ui_with_layout(vec2(name_w, row_h), Layout::left_to_right(Align::Center), |ui| {
+                                // The full width, so the sites line up in a column.
+                                ui.set_min_width(name_w);
+                                // Clickable but not a Tab stop: the row's checkbox is the one.
+                                ui.add(egui::Label::new(RichText::new(&r.1).color(pal.text)).truncate().sense(Sense::CLICK))
+                            })
+                            .inner;
+                        if name.clicked() {
+                            on = !on;
+                        }
+                        name.on_hover_text(&r.0);
+                        ui.allocate_ui_with_layout(vec2(site_w, row_h), Layout::right_to_left(Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(&r.2).size(12.0).color(pal.text_faint)).truncate());
+                        });
+                    });
+                    if row_focused {
+                        list_focused = true;
+                        // Drawn just inside the row, so the list's edges don't clip it.
+                        widgets::focus_ring(ui.painter(), row.response.rect.shrink(3.0), 4.0, pal);
+                    }
+                    if on != before {
+                        if on {
+                            self.off.remove(&r.0);
+                        } else {
+                            self.off.insert(r.0.clone());
+                        }
+                    }
+                }
+            });
+        });
+        if list_focused && ui.input(|i| i.modifiers.command && i.key_pressed(Key::A)) {
+            for r in &shown {
+                self.off.remove(&r.0);
             }
         }
     }
@@ -1735,6 +1937,11 @@ impl SettingsDialog {
             let (dot_rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
             widgets::dot(ui.painter(), dot_rect.center(), 3.5, col);
             ui.label(RichText::new(txt).size(12.0).color(pal.text_dim));
+        });
+        ui.add_space(12.0);
+        // Opt-in: links normally wait in the New download dialog for the user's OK.
+        ui.add_enabled_ui(self.s.integration, |ui| {
+            toggle_row(ui, pal, tr("set.silent"), tr("set.silent_sub"), &mut self.s.silent_start);
         });
         ui.add_space(10.0);
         field_label(ui, pal, tr("set.send_from"));

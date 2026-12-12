@@ -42,7 +42,12 @@ function notify(title, message) {
   } catch {}
 }
 
-async function handoff(urls, { name, referrer, tabId } = {}) {
+/**
+ * Sends links to the app. `clicked`: the user asked for this (menu, popup), so if the app isn't
+ * running it is started first (setting "Open Downtrail if it isn't running"). Captured downloads
+ * never start it: they only reach here when the app already answered.
+ */
+async function handoff(urls, { name, referrer, tabId, unchecked, clicked } = {}) {
   // Links from a known page: look on that page for the checksum it publishes for each file.
   let checksum = null;
   let checksums = null;
@@ -51,12 +56,27 @@ async function handoff(urls, { name, referrer, tabId } = {}) {
     if (urls.length === 1) checksum = found[urls[0]] || null;
     else checksums = found;
   }
-  const res = await BR.send({ urls, name, referrer, checksum, checksums });
+  const job = { urls, name, referrer, checksum, checksums, unchecked };
+  let res = await BR.send(job);
+  let tried = false;
+  if (!res.ok && res.error === BR.NOT_RUNNING && clicked) {
+    const s = await BR.settings();
+    if (s.openApp) {
+      tried = true;
+      flashBadge("…", "#5B7CFF");
+      if (await BR.openApp(s.port)) res = await BR.send(job);
+    }
+  }
   if (res.ok) {
     flashBadge("✓", "#5B7CFF");
   } else {
     flashBadge("!", "#EF4444");
-    notify("Downtrail", res.error === "Downtrail is not running" ? "Start the Downtrail app, then try again." : res.error);
+    const text = res.error !== BR.NOT_RUNNING
+      ? res.error
+      : tried
+        ? "Downtrail didn't open. Start it, then try again."
+        : "Start the Downtrail app, then try again.";
+    notify("Downtrail", text);
   }
   return res;
 }
@@ -162,16 +182,16 @@ if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(createMenus);
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const referrer = info.pageUrl || (tab && tab.url);
   if (info.menuItemId === "br-link" && info.linkUrl) {
-    handoff([info.linkUrl], { referrer, tabId: tab && tab.id });
+    handoff([info.linkUrl], { referrer, tabId: tab && tab.id, clicked: true });
   } else if (info.menuItemId === "br-media" && info.srcUrl) {
-    handoff([info.srcUrl], { referrer });
+    handoff([info.srcUrl], { referrer, clicked: true });
   } else if (info.menuItemId === "br-all" && tab && tab.id !== undefined) {
-    const links = await grabLinks(tab.id);
-    if (!links.length) {
+    const { urls, unchecked } = await grabLinks(tab.id);
+    if (!urls.length) {
       notify("Downtrail", "No downloadable links found on this page.");
       return;
     }
-    handoff(links, { referrer, tabId: tab.id });
+    handoff(urls, { referrer, tabId: tab.id, unchecked, clicked: true });
   }
 });
 
@@ -328,6 +348,12 @@ async function pageVideos(tabId) {
 
 // Page link collection (used by the context menu and the popup)
 
+/**
+ * Every file link on the page, for the list in the app's New download dialog: links of the
+ * capture list's types come first and ticked; other files (`unchecked`) are listed unticked, so
+ * nothing useful is left out unseen. At most BR.MAX_LINKS. Returns {urls, unchecked, more}
+ * (`more`: links left out over the limit).
+ */
 async function grabLinks(tabId) {
   const s = await BR.settings();
   let found = [];
@@ -343,10 +369,15 @@ async function grabLinks(tabId) {
     });
     found = (result && result.result) || [];
   } catch {
-    return [];
+    return { urls: [], unchecked: [], more: 0 };
   }
   const exts = new Set(BR.words(s.extensions));
-  return found.filter((u) => /^https?:\/\//i.test(u) && exts.has(BR.extOf(u)));
+  const files = [...new Set(found.map((u) => u.split("#")[0]))].filter((u) => BR.isFileLink(u));
+  const listed = files.filter((u) => exts.has(BR.extOf(u)));
+  const others = files.filter((u) => !exts.has(BR.extOf(u)));
+  const urls = [...listed, ...others].slice(0, BR.MAX_LINKS);
+  const unchecked = others.filter((u) => urls.includes(u));
+  return { urls, unchecked, more: files.length - urls.length };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
@@ -359,7 +390,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     return true;
   }
   if (msg && msg.type === "send") {
-    handoff(msg.urls, { name: msg.name, referrer: msg.referrer, tabId: msg.tabId }).then(reply);
+    handoff(msg.urls, { name: msg.name, referrer: msg.referrer, tabId: msg.tabId, unchecked: msg.unchecked, clicked: true }).then(reply);
+    return true;
+  }
+  if (msg && msg.type === "openApp") {
+    BR.settings()
+      .then((s) => BR.openApp(s.port))
+      .then(reply);
     return true;
   }
   return false;

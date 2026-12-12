@@ -2,6 +2,8 @@
 
 const $ = (id) => document.getElementById(id);
 let online = false;
+// Sending while the app is closed starts it first ("Open Downtrail if it isn't running").
+let canOpen = true;
 let activeTab = null;
 let toastTimer = 0;
 
@@ -29,8 +31,21 @@ function setStatus(info, port) {
   el.title = online ? `Downtrail ${info.version || ""} on port ${port}` : `Nothing answered on 127.0.0.1:${port}`;
   document.body.classList.toggle("is-offline", !online);
   $("version").textContent = online && info.version ? `Downtrail v${info.version}` : "Downtrail";
-  $("sendBtn").disabled = !online;
-  $("grab").disabled = !online;
+  $("sendBtn").disabled = !usable();
+  $("grab").disabled = !usable();
+  $("offlineText").textContent = canOpen
+    ? "The Downtrail app isn't running. Sending a link opens it. Until then, the browser keeps handling downloads itself."
+    : "The Downtrail app isn't running. Start it on this computer to send downloads. Until then, the browser keeps handling downloads itself.";
+}
+
+/** Whether the send buttons can do anything: the app is running, or can be opened. */
+function usable() {
+  return online || canOpen;
+}
+
+/** Toast text for a sent link: the app either started it or opened its dialog. */
+function sentText(res) {
+  return res.started ? "Started in Downtrail" : "Sent. Confirm it in Downtrail";
 }
 
 function setCapture(on) {
@@ -51,6 +66,7 @@ function setSkip(armed) {
 
 async function init() {
   const s = await BR.settings();
+  canOpen = s.openApp;
   setCapture(s.capture);
   const { skipUntil = 0 } = await chrome.storage.local.get("skipUntil");
   setSkip(Date.now() < skipUntil);
@@ -85,12 +101,12 @@ async function showVideos() {
     btn.className = "btn";
     btn.textContent = "Download";
     btn.setAttribute("aria-label", `Download ${name}`);
-    btn.disabled = !online;
+    btn.disabled = !usable();
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       const res = await chrome.runtime.sendMessage({ type: "send", urls: [v.url], name, referrer: activeTab.url, tabId: activeTab.id });
-      btn.disabled = !online;
-      toast(res && res.ok ? "Sent. Confirm it in Downtrail" : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
+      btn.disabled = !usable();
+      toast(res && res.ok ? sentText(res) : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
     });
     row.append(label, btn);
     list.append(row);
@@ -128,16 +144,18 @@ $("sendForm").addEventListener("submit", async (e) => {
   }
   const btn = $("sendBtn");
   btn.disabled = true;
-  const res = await BR.send({ urls: [url], referrer: activeTab && activeTab.url });
-  btn.disabled = !online;
+  // Through the background page: if the app has to be opened first, this popup closes on the
+  // way, and the background finishes the send.
+  const res = (await chrome.runtime.sendMessage({ type: "send", urls: [url], referrer: activeTab && activeTab.url })) || {};
+  btn.disabled = !usable();
   if (res.ok) {
     btn.classList.add("done");
     input.value = "";
-    toast("Sent. Confirm it in Downtrail");
+    toast(sentText(res));
     setTimeout(() => btn.classList.remove("done"), 1600);
   } else {
     shake(input);
-    toast(res.error, "err");
+    toast(res.error || "Failed", "err");
   }
 });
 
@@ -146,17 +164,32 @@ $("grab").addEventListener("click", async () => {
   const btn = $("grab");
   btn.disabled = true;
   $("grabCount").textContent = "Scanning…";
-  const links = (await chrome.runtime.sendMessage({ type: "grab", tabId: activeTab.id })) || [];
-  $("grabCount").textContent = links.length ? `${links.length} found` : "";
-  if (!links.length) {
+  const found = (await chrome.runtime.sendMessage({ type: "grab", tabId: activeTab.id })) || { urls: [] };
+  const n = found.urls.length;
+  $("grabCount").textContent = n ? `${n} found` : "";
+  if (!n) {
     shake(btn);
     toast("No downloadable links on this page", "err");
-    btn.disabled = !online;
+    btn.disabled = !usable();
     return;
   }
-  const res = await chrome.runtime.sendMessage({ type: "send", urls: links, referrer: activeTab.url, tabId: activeTab.id });
-  btn.disabled = !online;
-  toast(res && res.ok ? `Sent ${links.length} link${links.length > 1 ? "s" : ""} to Downtrail` : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
+  const res = await chrome.runtime.sendMessage({ type: "send", urls: found.urls, unchecked: found.unchecked, referrer: activeTab.url, tabId: activeTab.id });
+  btn.disabled = !usable();
+  const sent = found.more ? `Sent the first ${n} links to Downtrail` : `Sent ${n} link${n > 1 ? "s" : ""} to Downtrail`;
+  toast(res && res.ok ? sent : (res && res.error) || "Failed", res && res.ok ? "ok" : "err");
+});
+
+$("openApp").addEventListener("click", async () => {
+  $("openApp").disabled = true;
+  // The popup usually closes while the browser asks to open the app; if it stays, show the result.
+  const up = await chrome.runtime.sendMessage({ type: "openApp" });
+  $("openApp").disabled = false;
+  if (up) {
+    const s = await BR.settings();
+    setStatus(await BR.ping(s.port), s.port);
+  } else {
+    toast("Downtrail didn't open. Start it from the Start menu.", "err");
+  }
 });
 
 $("openOptions").addEventListener("click", () => chrome.runtime.openOptionsPage());

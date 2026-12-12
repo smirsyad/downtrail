@@ -39,7 +39,20 @@ pub enum Event {
     Failed { id: u64, name: String, error: String, retry_minutes: Option<u32> },
     /// `checksum`: one the download page shows for a single link (browser extension).
     /// `checksums`: several links' own ones from the page ("Download all links").
-    AddRequest { urls: Vec<String>, name: Option<String>, headers: Headers, checksum: Option<String>, checksums: Vec<(String, String)> },
+    /// Links from the local endpoint (`integration.rs`). `page`: the web page that sent them,
+    /// when it wasn't the extension or a program on this PC. `silent`: start the one link
+    /// without the New download dialog (Settings → Integration, extension only).
+    AddRequest {
+        urls: Vec<String>,
+        name: Option<String>,
+        headers: Headers,
+        checksum: Option<String>,
+        checksums: Vec<(String, String)>,
+        page: Option<String>,
+        silent: bool,
+        /// Links to show unticked in the dialog's list (a page's other file links).
+        unchecked: Vec<String>,
+    },
     /// A queue ran out of downloads: its name, and what it asks for then (`Queue::when_done`).
     QueueFinished(String, u8),
     SchedulerStarted(String),
@@ -234,6 +247,9 @@ pub struct ProbeInfo {
     pub checksum: Option<String>,
     /// The file's version: a strong ETag, else its Last-Modified date.
     pub validator: Option<String>,
+    /// The link answered with a web page, not a file (`share_links::is_web_page`): a sign-in
+    /// or "click here to download" page, most likely.
+    pub page: bool,
 }
 
 /// Looking for a new link's published checksum (`Engine::probe`), for the New download dialog.
@@ -390,6 +406,9 @@ pub struct Item {
     retries: AtomicU32,
     /// When the next automatic retry starts (unix seconds, 0 = none).
     retry_at: AtomicI64,
+    /// The address its connections fetch, worked out at each start (`share_links::resolve`):
+    /// the file behind a share link. None until then, or for an ordinary link: `rec.url`.
+    fetch_url: Mutex<Option<String>>,
 }
 
 impl Item {
@@ -410,6 +429,7 @@ impl Item {
             log: Mutex::new(std::collections::VecDeque::new()),
             retries: AtomicU32::new(0),
             retry_at: AtomicI64::new(0),
+            fetch_url: Mutex::new(None),
         })
     }
 
@@ -1654,7 +1674,11 @@ impl Engine {
         *lookup.lock() = if find { ChecksumLookup::Looking(url.clone()) } else { ChecksumLookup::Idle };
         let inner = self.0.clone();
         self.0.rt.spawn(async move {
-            let res = tokio::time::timeout(Duration::from_secs(20), probe_adaptive(&inner.client, &url, &headers))
+            let probed = async {
+                let target = crate::share_links::resolve(&inner.client, &url, &headers).await?;
+                probe_adaptive(&inner.client, &target, &headers).await
+            };
+            let res = tokio::time::timeout(Duration::from_secs(20), probed)
                 .await
                 .map_err(|_| anyhow!("timed out"))
                 .and_then(|r| r)
@@ -1710,7 +1734,11 @@ impl Engine {
                 let r = item.rec.lock();
                 (r.headers.clone(), r.total_size)
             };
-            let probe = tokio::time::timeout(Duration::from_secs(20), probe_adaptive(&inner.client, &url, &headers))
+            let probed = async {
+                let target = crate::share_links::resolve(&inner.client, &url, &headers).await?;
+                probe_adaptive(&inner.client, &target, &headers).await
+            };
+            let probe = tokio::time::timeout(Duration::from_secs(20), probed)
                 .await
                 .map_err(|_| anyhow!("timed out"))
                 .and_then(|r| r);
@@ -2178,6 +2206,12 @@ fn short_error(e: &anyhow::Error) -> String {
 }
 
 impl Inner {
+    /// Whether a link from the browser extension may start without the dialog: the setting is
+    /// on and the link isn't in the list already (`integration::accept`).
+    pub(crate) fn may_start_silently(&self, url: &str) -> bool {
+        self.settings.read().silent_start && !self.items.read().iter().any(|i| i.rec.lock().url == url)
+    }
+
     /// The HTTP client the download connections use.
     #[cfg(test)]
     pub(crate) fn part_client(&self) -> &reqwest::Client {
@@ -2614,7 +2648,7 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
     if crate::ftp::is_ftp(url) {
         let u = crate::ftp::parse(url)?;
         let (size, resumable) = crate::ftp::probe(&u).await?;
-        return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None, validator: None });
+        return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None, validator: None, page: false });
     }
     let resp = with_headers(client.get(url), headers, url)
         .header(RANGE, "bytes=0-0")
@@ -2650,6 +2684,7 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
         file_name: cd_name.or(url_name).map(|n| util::sanitize_filename(&n)),
         checksum: checksum::from_headers(headers),
         validator: etag.or(modified),
+        page: crate::share_links::is_web_page(headers),
     })
 }
 
@@ -3128,6 +3163,18 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         )
     };
 
+    // A share link (Google Drive, Dropbox, SharePoint): the file behind it, worked out again at
+    // every start because Drive's confirmation expires. The record keeps the link as given.
+    let url = if crate::ftp::is_ftp(&url) {
+        url
+    } else {
+        tokio::select! {
+            r = crate::share_links::resolve(&inner.client, &url, &headers) => r?,
+            _ = token.cancelled() => bail!("cancelled"),
+        }
+    };
+    *item.fetch_url.lock() = Some(url.clone());
+
     let mut has_segments = has_segments;
     // Resuming: the server must still have the same file, or the parts would mix two versions.
     if has_segments && resumable && path.exists() && !crate::ftp::is_ftp(&url) {
@@ -3136,7 +3183,8 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
             _ = token.cancelled() => bail!("cancelled"),
         };
         if let Ok(info) = probed {
-            let rec = item.rec.lock().clone();
+            let mut rec = item.rec.lock().clone();
+            rec.url = url.clone();
             let changed = tokio::select! {
                 c = server_file_changed(&inner.client, &rec, &info) => c,
                 _ = token.cancelled() => bail!("cancelled"),
@@ -3405,10 +3453,11 @@ async fn fetch_segment(
     idx: usize,
     token: &CancellationToken,
 ) -> Result<()> {
+    let fetch_url = item.fetch_url.lock().clone();
     let (url, path, resumable, pos, end, headers) = {
         let r = item.rec.lock();
         let s = &r.segments[idx];
-        (r.url.clone(), r.path(), r.resumable, s.pos(), s.end, r.headers.clone())
+        (fetch_url.unwrap_or_else(|| r.url.clone()), r.path(), r.resumable, s.pos(), s.end, r.headers.clone())
     };
     if end != OPEN_END && pos >= end {
         return Ok(());

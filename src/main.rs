@@ -11,6 +11,7 @@ mod logins;
 mod model;
 mod notify;
 mod perf;
+mod share_links;
 mod ui;
 mod util;
 mod win32;
@@ -47,6 +48,10 @@ fn main() -> eframe::Result<()> {
 
     let engine = engine::Engine::new(rt.handle().clone());
     notify::init();
+    // A test copy with its own data folder must not take the `downtrail:` link over.
+    if !engine::isolated() {
+        autostart::register_link_type();
+    }
     // The registry is the source of truth for "start with Windows": it can be switched off
     // in Task Manager, and the portable build can be moved.
     {
@@ -187,6 +192,8 @@ fn cli_links() -> Vec<String> {
                 }
             }
             "--autostart" | "--new" | "--paste" | "--open-folder" => {}
+            // `downtrail:open` from the browser extension: just start (or show) Downtrail.
+            _ if autostart::is_app_link(&s) => {}
             _ if s.starts_with("http://") || s.starts_with("https://") || ftp::is_ftp(&s) => links.extend(dropzone::links_in(&s)),
             _ => {
                 let p = std::path::PathBuf::from(&a);

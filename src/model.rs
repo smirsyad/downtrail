@@ -554,6 +554,9 @@ pub struct Settings {
     pub compact_rows: bool,
     /// Offer to download links to files copied in other apps.
     pub clipboard_watch: bool,
+    /// A single link from the browser extension starts at once, without the New download
+    /// dialog (`integration::accept` decides). Off unless the user turns it on.
+    pub silent_start: bool,
     /// Save new downloads into subfolders by file type (Video, Music, Documents...).
     pub sort_by_type: bool,
     /// Look for a newer Downtrail release on GitHub (at start, then daily).
@@ -708,6 +711,7 @@ impl Default for Settings {
             columns: Vec::new(),
             compact_rows: false,
             clipboard_watch: false,
+            silent_start: false,
             sort_by_type: false,
             check_updates: true,
             ui_zoom: 1.0,

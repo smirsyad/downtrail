@@ -846,11 +846,32 @@ impl App {
                 Event::SchedulerStopped(name) => {
                     self.toasts.push(trf("toast.sched_stopped", &[("name", &name)]), ToastKind::Info, now)
                 }
-                Event::AddRequest { urls, name, headers, checksum, checksums } => {
+                Event::AddRequest { urls, name, headers, checksum, checksums, silent: true, .. } if urls.len() == 1 => {
+                    // Settings → Integration: one link from the extension starts at once, as the
+                    // dialog would have added it, with Undo on the toast.
+                    let queue = match self.filter {
+                        Filter::Queue(q) => q,
+                        _ => MAIN_QUEUE,
+                    };
+                    let _ = checksums;
+                    let url = urls.into_iter().next().unwrap_or_default();
+                    if let AddResult::Add(mut req) = AddDialog::quick(url, name, headers, checksum, &self.settings, queue) {
+                        req.silent = true;
+                        self.actions.push(Action::Add(req));
+                    }
+                }
+                Event::AddRequest { urls, name, headers, checksum, checksums, page, silent: _, unchecked } => {
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                     let fresh = !self.add_dialog.as_ref().is_some_and(|d| d.open);
                     self.open_add(urls.join("\n"), name, headers);
+                    // Links a web page sent (not the extension): the dialog names the page.
+                    if let (Some(site), Some(d)) = (page, self.add_dialog.as_mut()) {
+                        d.set_sent_by(site);
+                    }
+                    if let (false, Some(d)) = (unchecked.is_empty(), self.add_dialog.as_mut()) {
+                        d.untick(unchecked);
+                    }
                     // The page's checksums belong to these links, so only a new dialog takes them.
                     if let (true, Some(d)) = (fresh, self.add_dialog.as_mut()) {
                         if let Some(hash) = checksum {
@@ -1427,6 +1448,15 @@ impl App {
                     }
                     if count > 1 {
                         self.toasts.push(trf("toast.added_n", &[("n", &count)]), ToastKind::Info, now);
+                    } else if let (true, Some(id)) = (req.silent, last_new) {
+                        // Started without the dialog: say so, and let it be taken back.
+                        let file = self.engine.items().iter().find(|i| i.id == id).map(|i| i.rec.lock().file_name.clone()).unwrap_or_default();
+                        self.toasts.push_with(
+                            trf("toast.started", &[("name", &file)]),
+                            ToastKind::Info,
+                            now,
+                            vec![(tr("toast.undo").into(), ToastAction::CancelAdded(id))],
+                        );
                     } else if !req.start {
                         self.toasts.push(tr("toast.added_queue"), ToastKind::Info, now);
                     }
@@ -1838,6 +1868,12 @@ impl eframe::App for App {
                     }
                 }
                 ToastAction::AskDelete(id) => self.actions.push(Action::AskDelete(vec![id], true)),
+                ToastAction::CancelAdded(id) => {
+                    self.engine.remove(&[id], true);
+                    self.selected.remove(&id);
+                    // Its "Finished" toast would offer to open a file that's gone.
+                    self.toasts.dismiss_for(id, now);
+                }
                 ToastAction::OpenFolder(id) => self.actions.push(Action::OpenFolder(id)),
                 ToastAction::ShowCompleted => {
                     self.filter = Filter::Completed;

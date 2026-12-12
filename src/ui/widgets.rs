@@ -1022,6 +1022,10 @@ pub fn error_kind(raw: &str) -> Option<&'static str> {
         Some(401 | 530) => "err.auth",
         Some(403) => "err.denied",
         Some(408 | 429 | 500..=599) => "err.server",
+        // From share_links.rs.
+        _ if l.contains("google drive: download limit") => "err.drive_quota",
+        _ if l.contains("google drive: this file needs a sign-in") => "err.drive_sign_in",
+        _ if l.contains("google drive: unreadable download page") => "err.drive_page",
         _ if l.contains("rate limited") => "err.server",
         _ if ["dns error", "connection failed", "connection lost", "connection closed", "timed out", "error sending request"]
             .iter()

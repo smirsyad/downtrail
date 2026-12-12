@@ -96,8 +96,9 @@ cargo run --example gen_icons --features icons
 | Mark of the Web | Finished files are marked as coming from the internet, as browsers do, so SmartScreen and Office's Protected View check them before they run or open. Files unpacked from a marked archive get the mark too |
 | Unpack archives | Optional (Settings → General): a finished `.zip`, `.7z`, `.tar` or `.tar.gz` is unpacked into a folder named after it, and optionally deleted afterwards; an archive whose checksum doesn't match isn't unpacked, and nothing is written outside the new folder |
 | **Adding downloads** | |
-| File info probing | The New download dialog fetches name, size and resume support before you start, and warns about duplicates |
-| Batch add | Paste many links at once, drop links or link files on the window, or let Downtrail offer links you copy in other apps |
+| File info probing | The New download dialog fetches name, size and resume support before you start, warns about duplicates, and says when a link opens a web page (a sign-in or "click here to download" page) instead of a file |
+| Share links | Google Drive links to large files get the file past Drive's virus-scan warning page (and say so in plain words when Drive refuses); Dropbox, SharePoint and OneDrive for work share links download the file instead of the preview page |
+| Batch add | Paste many links at once, drop links or link files on the window, or let Downtrail offer links you copy in other apps. Several links show as a list to tick, with filters by type, Select all and Select none |
 | Links from a range | `photo[001-120].jpg` (or `[a-z]`) becomes every link in the range, counted in the dialog (up to 1,000 at once) |
 | Name templates | Settings → General: name downloads you don't name yourself from `{name}`, `{ext}`, `{date}`, `{site}` and `{n}`, previewed in the dialog |
 | When it finishes | Per download: open it, show it in its folder, or run your own command (`{file}`, `{folder}`, `{name}`; only if you allow commands in Settings) |
@@ -132,11 +133,13 @@ The [extension/](extension) folder holds a Manifest V3 extension for Chrome, Edg
 What it does:
 
 - **Captures downloads.** When you click a download link whose type is in the list (zip, exe, mp4, pdf…) or that is larger than 25 MB, the browser download is cancelled and the link opens in Downtrail's *New download* dialog, together with the page's cookies. If the app isn't running, the browser keeps the download.
-- **Context menu.** *Download link with Downtrail*, *Download media with Downtrail* (images, video, audio) and *Download all links on this page…*
-- **Popup.** Shows the connection status, a capture on/off switch, a button that lets just the next download stay in the browser, a box to send a link, and a button to send every downloadable link on the current page.
+- **Context menu.** *Download link with Downtrail*, *Download media with Downtrail* (images, video, audio) and *Download all links on this page…*, which sends every file link on the page to a list in Downtrail; links of types not in your list come unticked.
+- **Opens the app.** Sending a link from the menu or the popup while Downtrail isn't running opens it first (the browser asks once), then hands the link over. Captured downloads never open it. Switchable in the options.
+- **Start without asking.** With Settings → Integration → "Start downloads from the browser without asking" on in the app, a single link from the extension starts right away, with Undo. Off by default.
+- **Popup.** Shows the connection status (with an Open Downtrail button when the app isn't running), a capture on/off switch, a button that lets just the next download stay in the browser, a box to send a link, and a button to send every downloadable link on the current page.
 - **Videos on this page.** The popup lists the video files the page plays (also inside embedded players) with a Download button each. Video that's streamed in pieces (HLS/DASH) isn't supported yet; the popup says so.
 - **Checksums from the page.** When it sends a link, or all links on a page, it looks on that page for the checksum shown next to each link or on a line naming its file, and passes just those hashes along, so Downtrail can check the finished files. If it can't tell which hash belongs to a file (several next to it, or one shared by two links), that file gets none.
-- **Options page.** App port, file types, size threshold, a size below which files stay in the browser, excluded sites and cookie sharing.
+- **Options page.** App port, opening the app when it isn't running, file types, size threshold, a size below which files stay in the browser, excluded sites and cookie sharing.
 
 ### Install (unpacked)
 
@@ -178,7 +181,9 @@ Bump `version` in `extension/manifest.json` before each upload; the stores rejec
 - Cookies are sent only for single-link sends, only to that link's site, and can be turned off in the options.
 - From the page itself, only the checksums for the links being sent are passed on, never the page's text.
 - The app removes a download's cookie from its saved state once the download finishes.
-- Nothing downloads without your confirmation in the app.
+- Nothing downloads without your confirmation in the app, unless you turn on "Start downloads from the browser without asking" there; even then, only a single link sent by the extension starts by itself.
+- The `downtrail:` link the extension uses to open the app carries no links or cookies; those go to `127.0.0.1` once the app answers.
+- Links that a web page (not the extension) sends to the app are marked as such in New download, never start by themselves, can't bring their own cookies, and are limited to one dialog every 3 seconds per page.
 
 ## Performance
 

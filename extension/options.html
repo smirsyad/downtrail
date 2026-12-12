@@ -97,6 +97,13 @@
             <span id="saved">Saved ✓</span>
           </div>
           <div class="sub">Must match <b>Settings → Integration → Port</b> in the Downtrail app (default 15160).</div>
+          <div class="row">
+            <div>
+              <div class="title">Open Downtrail if it isn't running</div>
+              <div class="sub">When you send a link from the menu or this extension's window, the app starts first. The browser asks once before it opens the app. Captured downloads never start it.</div>
+            </div>
+            <button id="openApp" class="switch" role="switch" aria-checked="true" aria-label="Open Downtrail if it isn't running"><span class="knob"></span></button>
+          </div>
         </div>
       </section>
 
@@ -150,10 +157,10 @@
         <h2>How to use</h2>
         <div class="card">
           <ol>
-            <li>Keep the Downtrail app running.</li>
+            <li>Keep the Downtrail app running, or let the extension open it when you send a link.</li>
             <li>Click a download link as usual. Matching files open in Downtrail's <i>New download</i> dialog.</li>
             <li>Right-click a link, image or video and choose <b>Download with Downtrail</b>.</li>
-            <li>Right-click a page and choose <b>Download all links on this page…</b> to send every matching file.</li>
+            <li>Right-click a page and choose <b>Download all links on this page…</b> to pick from its files in a list. Files of your types are ticked.</li>
           </ol>
         </div>
       </section>

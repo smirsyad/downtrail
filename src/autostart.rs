@@ -99,6 +99,32 @@ mod imp {
         }
         on
     }
+
+    /// The `downtrail:` link type, per user. The browser extension opens `downtrail:open` to
+    /// start Downtrail when it isn't running; the link never carries links or cookies (a
+    /// command line is readable by other programs), the extension sends those afterwards.
+    /// Registered by the app rather than the installer so the portable build works too;
+    /// rewritten only when it points elsewhere. Removed by the uninstaller (downtrail.iss).
+    pub fn register_link_type() {
+        const KEY: &str = r"Software\Classes\downtrail";
+        let Ok(exe) = std::env::current_exe() else { return };
+        let cmd = format!("\"{}\" \"%1\"", exe.display());
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let current = hkcu.open_subkey(format!(r"{KEY}\shell\open\command")).and_then(|k| k.get_value::<String, _>("")).ok();
+        if current.as_deref() == Some(cmd.as_str()) {
+            return;
+        }
+        if let Ok((k, _)) = hkcu.create_subkey(KEY) {
+            let _ = k.set_value("", &"URL:Downtrail");
+            let _ = k.set_value("URL Protocol", &"");
+        }
+        if let Ok((k, _)) = hkcu.create_subkey(format!(r"{KEY}\DefaultIcon")) {
+            let _ = k.set_value("", &format!("\"{}\",0", exe.display()));
+        }
+        if let Ok((k, _)) = hkcu.create_subkey(format!(r"{KEY}\shell\open\command")) {
+            let _ = k.set_value("", &cmd);
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -112,6 +138,13 @@ mod imp {
     pub fn refresh() -> bool {
         false
     }
+    pub fn register_link_type() {}
+}
+
+/// A `downtrail:` link on the command line (from the browser extension): start or show
+/// Downtrail, nothing else.
+pub fn is_app_link(arg: &str) -> bool {
+    arg.get(..10).is_some_and(|p| p.eq_ignore_ascii_case("downtrail:"))
 }
 
 pub use imp::*;

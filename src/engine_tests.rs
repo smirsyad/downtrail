@@ -1016,6 +1016,81 @@ fn new_download_dialog_lookup_reports_the_checksum() {
     assert_eq!(*lookup.lock(), ChecksumLookup::Done(url, Some((sha256_hex(&data), ChecksumSource::File("CHECKSUMS".into())))));
 }
 
+// Share links and web pages
+
+/// Google Drive's "can't scan this file for viruses" page, imitated: the resolver reads its
+/// download form, and the address it builds serves the file.
+#[test]
+fn drive_warning_page_leads_to_the_file() {
+    let e = env("drive");
+    let data = Arc::new(pattern(300_000));
+    let page = r#"<html><body>Google Drive can't scan this file for viruses.
+        <form id="download-form" action="/download" method="get">
+        <input type="hidden" name="id" value="1AbC"><input type="hidden" name="export" value="download">
+        <input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="u1"></form></body></html>"#;
+    let mut routes = Routes::new();
+    routes.insert("/download?id=1AbC&export=download".into(), (200, "text/html; charset=utf-8", String::new(), page.as_bytes().to_vec()));
+    routes.insert(
+        "/download?id=1AbC&export=download&confirm=t&uuid=u1".into(),
+        (200, "application/octet-stream", "Content-Disposition: attachment; filename=\"big.iso\"\r\n".into(), data.to_vec()),
+    );
+    let quota = "<title>Google Drive - Quota exceeded</title>Too many users have viewed or downloaded this file recently.";
+    routes.insert("/download?id=2Full&export=download".into(), (200, "text/html", String::new(), quota.as_bytes().to_vec()));
+    let port = e.rt.block_on(serve_paths(Arc::new(routes), false, Arc::new(std::sync::atomic::AtomicUsize::new(0))));
+    let base = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::new();
+
+    let link = "https://drive.google.com/file/d/1AbC/view?usp=sharing";
+    let target = e.rt.block_on(crate::share_links::resolve_with(&client, link, &Vec::new(), &base)).unwrap();
+    assert_eq!(target, format!("{base}/download?id=1AbC&export=download&confirm=t&uuid=u1"));
+    let info = e.rt.block_on(probe(&client, &target, &Vec::new())).unwrap();
+    assert_eq!((info.file_name.as_deref(), info.size, info.page), (Some("big.iso"), Some(300_000), false));
+
+    // The resolved address downloads the file itself.
+    let id = e.engine.add(AddOptions {
+        after: 0,
+        checksum: None,
+        checksum_source: None,
+        find_checksum: false,
+        overwrite: false,
+        url: target,
+        file_name: None,
+        save_dir: e.dir.clone(),
+        connections: 2,
+        queue_id: None,
+        start: true,
+        size_hint: None,
+        resumable_hint: false,
+        headers: Vec::new(),
+    });
+    let rec = wait(&e, id, 20, |i| matches!(i.rec.lock().status, Status::Completed));
+    assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+
+    // Drive's download-limit page is an error in plain words, not a file.
+    let err = e.rt.block_on(crate::share_links::resolve_with(&client, "https://drive.google.com/uc?id=2Full", &Vec::new(), &base)).unwrap_err();
+    assert_eq!(err.to_string(), crate::share_links::DRIVE_QUOTA);
+    // Not a share link: unchanged, no request made.
+    let plain = "http://127.0.0.1:1/file.zip";
+    assert_eq!(e.rt.block_on(crate::share_links::resolve_with(&client, plain, &Vec::new(), &base)).unwrap(), plain);
+}
+
+/// A link that answers with a web page is reported as one (the New download dialog warns);
+/// an HTML file sent as an attachment and an ordinary file are not.
+#[test]
+fn probe_tells_web_pages_from_files() {
+    let e = env("webpage");
+    let mut routes = Routes::new();
+    routes.insert("/login".into(), (200, "text/html; charset=utf-8", String::new(), b"<html>Sign in</html>".to_vec()));
+    routes.insert("/report.html".into(), (200, "text/html", "Content-Disposition: attachment; filename=\"report.html\"\r\n".into(), b"<html>r</html>".to_vec()));
+    routes.insert("/app.zip".into(), (200, "application/zip", String::new(), pattern(1000)));
+    let port = e.rt.block_on(serve_paths(Arc::new(routes), false, Arc::new(std::sync::atomic::AtomicUsize::new(0))));
+    let client = reqwest::Client::new();
+    let page = |p: &str| e.rt.block_on(probe(&client, &format!("http://127.0.0.1:{port}{p}"), &Vec::new())).unwrap().page;
+    assert!(page("/login"));
+    assert!(!page("/report.html"));
+    assert!(!page("/app.zip"));
+}
+
 /// Live check against real sites (GitHub's asset digest, Node.js's SHASUMS256.txt, Ubuntu's
 /// SHA256SUMS): `cargo test --release live_checksum_lookup -- --ignored --nocapture`.
 #[test]

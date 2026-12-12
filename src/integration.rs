@@ -1,6 +1,13 @@
 //! Localhost HTTP endpoint so browser extensions, bookmarklets or scripts can
-//! hand links to the app. Links are never downloaded silently: they open the
-//! "New download" dialog so the user confirms them.
+//! hand links to the app. Links open the "New download" dialog so the user confirms
+//! them. The one exception is opt-in (Settings → Integration, `silent_start`): a single
+//! link from the browser extension then starts at once.
+//!
+//! Who sent a request comes from its `Origin` header, which browsers set themselves and
+//! a page can't change: the extension (`chrome-extension://`, `moz-extension://`), a web
+//! page (any other origin), or a program on this PC (none). A web page's links say so in
+//! the dialog, its `cookie` header is dropped (a page shouldn't pick another site's
+//! cookies), and it can open the dialog once every few seconds.
 //!
 //!   GET  /ping                      -> {"ok":true,"app":"byterush","name":"Downtrail","version":"x.y.z"}
 //!                                      ("app" keeps the old id: extension 0.1.5 checks for it)
@@ -86,13 +93,27 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
     let body_end = (head_end + content_len).min(buf.len());
     let body = String::from_utf8_lossy(&buf[head_end..body_end]).into_owned();
     let (path, query) = target.split_once('?').unwrap_or((target.as_str(), ""));
-    // Requests from the browser extension carry its origin (used by the first-run checklist).
-    let from_extension = head.split("\r\n").filter_map(|l| l.split_once(':')).any(|(k, v)| {
-        k.trim().eq_ignore_ascii_case("origin")
-            && (v.trim().starts_with("chrome-extension://") || v.trim().starts_with("moz-extension://"))
-    });
-    if from_extension {
+    let origin = head
+        .split("\r\n")
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("origin"))
+        .map(|(_, v)| v.trim().to_string());
+    let sender = Sender::from_origin(origin.as_deref());
+    // The first-run checklist notes that the extension has been in touch.
+    if sender == Sender::Extension {
         inner.extension_seen.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    let adding = path == "/add" && (method == "GET" || method == "POST");
+    if let (true, Sender::Page(site)) = (adding, &sender) {
+        if too_soon(site) {
+            let payload = r#"{"ok":false,"error":"too many requests"}"#;
+            let resp = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+            sock.write_all(resp.as_bytes()).await?;
+            return sock.shutdown().await;
+        }
     }
 
     let (status, payload): (&str, String) = match (method.as_str(), path) {
@@ -108,11 +129,12 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
                     _ => {}
                 }
             }
-            accept(&inner, urls, name, Headers::new(), None, Vec::new())
+            accept(&inner, &sender, urls, name, Headers::new(), None, Vec::new(), Vec::new())
         }
         ("POST", "/add") => {
             let (urls, name, headers, checksum, checksums) = parse_body(&body);
-            accept(&inner, urls, name, headers, checksum, checksums)
+            let unchecked = parse_unchecked(&body, &urls);
+            accept(&inner, &sender, urls, name, headers, checksum, checksums, unchecked)
         }
         _ => ("404 Not Found", r#"{"ok":false,"error":"not found"}"#.into()),
     };
@@ -195,13 +217,73 @@ fn parse_body(body: &str) -> Body {
     (urls, None, Headers::new(), None, Vec::new())
 }
 
+/// Who sent a request, from its `Origin` header.
+#[derive(Debug, PartialEq)]
+enum Sender {
+    /// The Downtrail browser extension.
+    Extension,
+    /// A web page, named by its site ("example.com"; "a local page" for `null`).
+    Page(String),
+    /// A program on this PC (Send to, the command line, curl): no origin.
+    Local,
+}
+
+impl Sender {
+    fn from_origin(origin: Option<&str>) -> Self {
+        match origin {
+            None | Some("") => Sender::Local,
+            Some(o) if o.starts_with("chrome-extension://") || o.starts_with("moz-extension://") => Sender::Extension,
+            Some(o) => Sender::Page(
+                url::Url::parse(o)
+                    .ok()
+                    .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+                    .unwrap_or_else(|| "a local page".into()),
+            ),
+        }
+    }
+}
+
+/// A web page may open the dialog once every this many seconds; more is refused (429).
+const PAGE_GAP: Duration = Duration::from_secs(3);
+
+/// Whether `site` sent links less than `PAGE_GAP` ago (and if not, notes this request).
+fn too_soon(site: &str) -> bool {
+    static LAST: parking_lot::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> = parking_lot::Mutex::new(None);
+    let mut last = LAST.lock();
+    let map = last.get_or_insert_with(Default::default);
+    let now = std::time::Instant::now();
+    map.retain(|_, t| now.duration_since(*t) < PAGE_GAP);
+    if map.contains_key(site) {
+        return true;
+    }
+    map.insert(site.to_string(), now);
+    false
+}
+
+/// `"unchecked": [links]`: links of this request to show unticked in the dialog's list (the
+/// extension sends a page's file links of types outside the capture list this way).
+fn parse_unchecked(body: &str, urls: &[String]) -> Vec<String> {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("unchecked")?.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|u| u.as_str())
+        .filter(|u| urls.iter().any(|x| x == u))
+        .map(String::from)
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn accept(
     inner: &Inner,
+    sender: &Sender,
     urls: Vec<String>,
     name: Option<String>,
-    headers: Headers,
+    mut headers: Headers,
     checksum: Option<String>,
     checksums: Vec<(String, String)>,
+    unchecked: Vec<String>,
 ) -> (&'static str, String) {
     let urls: Vec<String> = urls
         .into_iter()
@@ -211,16 +293,42 @@ fn accept(
     if urls.is_empty() {
         return ("400 Bad Request", r#"{"ok":false,"error":"no valid url"}"#.into());
     }
+    let page = match sender {
+        Sender::Page(site) => Some(site.clone()),
+        _ => None,
+    };
+    if page.is_some() {
+        headers.retain(|(k, _)| k != "cookie");
+    }
     let n = urls.len();
     let checksum = checksum.filter(|_| urls.len() == 1);
     let checksums = if urls.len() > 1 { checksums } else { Vec::new() };
-    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums });
-    ("200 OK", format!(r#"{{"ok":true,"accepted":{n}}}"#))
+    // Without the dialog only when the user turned it on, for one link from the extension that
+    // isn't in the list already (a duplicate needs the dialog's choice).
+    let silent = *sender == Sender::Extension && n == 1 && inner.may_start_silently(&urls[0]);
+    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked });
+    ("200 OK", format!(r#"{{"ok":true,"accepted":{n},"started":{silent}}}"#))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_body;
+    use super::{parse_body, too_soon, Sender};
+
+    #[test]
+    fn senders() {
+        assert_eq!(Sender::from_origin(None), Sender::Local);
+        assert_eq!(Sender::from_origin(Some("moz-extension://1234-abcd")), Sender::Extension);
+        assert_eq!(Sender::from_origin(Some("chrome-extension://abcdef")), Sender::Extension);
+        assert_eq!(Sender::from_origin(Some("https://www.example.com")), Sender::Page("example.com".into()));
+        assert_eq!(Sender::from_origin(Some("null")), Sender::Page("a local page".into()));
+    }
+
+    #[test]
+    fn pages_wait_between_requests() {
+        assert!(!too_soon("throttle-test.example"));
+        assert!(too_soon("throttle-test.example"));
+        assert!(!too_soon("other-site.example"));
+    }
 
     #[test]
     fn checksum_field() {

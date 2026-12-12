@@ -87,6 +87,11 @@
       body.is-offline .offline-note {
         display: block;
       }
+      .open-app {
+        margin-top: 10px;
+        padding: 8px 12px;
+        font-size: 12.5px;
+      }
       .skip {
         width: 100%;
         margin-top: 10px;
@@ -114,7 +119,8 @@
     </header>
 
     <div class="offline-note anim card" style="--i: 1">
-      The Downtrail app isn't running. Start it on this computer to send downloads. Until then, the browser keeps handling downloads itself.
+      <span id="offlineText">The Downtrail app isn't running. Start it on this computer to send downloads. Until then, the browser keeps handling downloads itself.</span>
+      <button id="openApp" class="btn wide open-app" type="button">Open Downtrail</button>
     </div>
 
     <section class="card anim" style="--i: 1">

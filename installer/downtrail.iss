@@ -155,6 +155,8 @@ begin
   begin
     { Registered by the app at startup for notifications (src/notify.rs). }
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AppUserModelId\{#AppUserModelId}');
+    { The downtrail: link type the browser extension opens to start the app (src/autostart.rs). }
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\downtrail');
     { "Start with Windows" entry and Task Manager's on/off record for it (src/autostart.rs). }
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Downtrail');
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ByteRush');

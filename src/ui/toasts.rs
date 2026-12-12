@@ -28,6 +28,8 @@ pub enum ToastAction {
     ShowLog(u64),
     /// Open the folder a download's zip was unpacked into.
     OpenExtracted(u64),
+    /// Take back a download started without the dialog: remove it and its file.
+    CancelAdded(u64),
 }
 
 struct Toast {
@@ -72,6 +74,20 @@ const H: f32 = 58.0;
 const H_ACTIONS: f32 = 92.0;
 
 impl Toasts {
+    /// Closes the toasts whose buttons act on download `id` (it was just removed), such as
+    /// "Finished" with Open and Show in folder after an Undo.
+    pub fn dismiss_for(&mut self, id: u64, now: f64) {
+        for t in &mut self.list {
+            let about = t.actions.iter().any(|(_, a)| {
+                matches!(a, ToastAction::OpenFile(i) | ToastAction::OpenFolder(i) | ToastAction::Restart(i) | ToastAction::AskDelete(i)
+                    | ToastAction::ShowLog(i) | ToastAction::OpenExtracted(i) | ToastAction::CancelAdded(i) if *i == id)
+            });
+            if about && t.dismissed.is_none() {
+                t.dismissed = Some(now);
+            }
+        }
+    }
+
     pub fn push(&mut self, text: impl Into<String>, kind: ToastKind, now: f64) {
         self.push_with(text, kind, now, Vec::new());
     }

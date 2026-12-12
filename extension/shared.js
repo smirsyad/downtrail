@@ -13,7 +13,13 @@ const BR = {
     // Files smaller than this stay in the browser, listed types too (0: no lower limit).
     smallerThanMB: 0,
     excludedHosts: "",
+    // Links sent by a click (menu, popup) start the app first when it isn't running.
+    openApp: true,
   },
+
+  NOT_RUNNING: "Downtrail is not running",
+  /** Most links "Download all links on this page" sends (the app takes up to 1000 too). */
+  MAX_LINKS: 1000,
 
   async settings() {
     return chrome.storage.local.get(BR.DEFAULTS);
@@ -50,10 +56,37 @@ const BR = {
   },
 
   /**
-   * Sends links to the app, which opens its "New download" dialog.
-   * Returns {ok: true, accepted} or {ok: false, error}.
+   * Starts the app through its `downtrail:` link type (registered by the app itself) and waits
+   * until it answers. The link carries no data: the links and cookies go over /add as usual.
+   * The browser asks once whether to open Downtrail; the helper tab it needs for that is closed
+   * again. Resolves to true when the app answers within `waitMs`.
    */
-  async send({ urls, name, referrer, checksum, checksums }) {
+  async openApp(port, waitMs = 15000) {
+    let tab = null;
+    try {
+      tab = await chrome.tabs.create({ url: "downtrail:open", active: true });
+    } catch {
+      return false;
+    }
+    let up = false;
+    for (const end = Date.now() + waitMs; !up && Date.now() < end; ) {
+      await new Promise((r) => setTimeout(r, 500));
+      up = !!(await BR.ping(port, 400));
+    }
+    // Close the helper tab, unless the user has since gone somewhere else in it.
+    try {
+      const now = await chrome.tabs.get(tab.id);
+      if (!now.url || /^(about:blank|downtrail:)/i.test(now.url)) await chrome.tabs.remove(tab.id);
+    } catch {}
+    return up;
+  },
+
+  /**
+   * Sends links to the app, which opens its "New download" dialog (or, if the user allowed it
+   * in the app, starts a single link right away: `started`). `unchecked`: links the dialog
+   * lists unticked. Returns {ok: true, accepted, started} or {ok: false, error}.
+   */
+  async send({ urls, name, referrer, checksum, checksums, unchecked }) {
     const s = await BR.settings();
     const list = [...new Set(urls.filter((u) => /^https?:\/\//i.test(u)))];
     if (!list.length) return { ok: false, error: "No downloadable links" };
@@ -73,6 +106,10 @@ const BR = {
       const own = Object.fromEntries(Object.entries(checksums).filter(([u, h]) => list.includes(u) && typeof h === "string"));
       if (Object.keys(own).length) body.checksums = own;
     }
+    if (unchecked && list.length > 1) {
+      const off = unchecked.filter((u) => list.includes(u));
+      if (off.length) body.unchecked = off;
+    }
     try {
       const res = await fetch(`${BR.base(s.port)}/add`, {
         method: "POST",
@@ -80,18 +117,35 @@ const BR = {
         body: JSON.stringify(body),
       });
       const json = await res.json().catch(() => ({}));
-      return res.ok ? { ok: true, accepted: json.accepted ?? list.length } : { ok: false, error: json.error || `HTTP ${res.status}` };
+      return res.ok
+        ? { ok: true, accepted: json.accepted ?? list.length, started: json.started === true }
+        : { ok: false, error: json.error || `HTTP ${res.status}` };
     } catch {
-      return { ok: false, error: "Downtrail is not running" };
+      return { ok: false, error: BR.NOT_RUNNING };
     }
   },
+
+  /**
+   * Whether a link looks like a file rather than a page: its name has an extension that isn't a
+   * web page's (html, php, ...). Used to pick a page's links for the list in the app.
+   */
+  isFileLink(url) {
+    if (!/^https?:\/\//i.test(url)) return false;
+    const ext = BR.extOf(url);
+    return /^[a-z0-9]{1,5}$/.test(ext) && /[a-z]/.test(ext) && !BR.PAGE_EXTS.has(ext);
+  },
+
+  PAGE_EXTS: new Set("html htm shtml xhtml php php3 php5 asp aspx jsp jspx cgi pl cfm do action".split(" ")),
 
   extOf(nameOrUrl) {
     let path = nameOrUrl || "";
     try {
       path = new URL(nameOrUrl).pathname;
     } catch {}
-    const base = decodeURIComponent(path.split(/[\\/]/).pop() || "");
+    let base = path.split(/[\\/]/).pop() || "";
+    try {
+      base = decodeURIComponent(base);
+    } catch {} // a stray "%" in the name
     const dot = base.lastIndexOf(".");
     return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
   },
