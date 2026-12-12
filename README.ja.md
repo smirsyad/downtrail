@@ -9,9 +9,31 @@ Downtrail は Rust で書かれています。機能は [AB Download Manager](ht
 
 バージョン 0.3.0 までは **ByteRush** という名前でした。更新してもダウンロード一覧と設定はそのまま引き継がれます。
 
-**[Windows 版をダウンロード](https://github.com/smirsyad/downtrail/releases/latest)**（インストーラーまたはポータブル zip、Windows 10 / 11、x64）。インストール済みの場合は、設定 → バージョン情報 → **今すぐ更新** で最新版が同じ場所にインストールされます。
+## ダウンロード
 
-連携ブラウザー拡張機能（Chrome、Edge などの Chromium 系ブラウザーと Firefox）は各リリースに添付されています。[ブラウザー拡張機能](#browser-extension)をご覧ください。
+Windows 10 / 11（x64）向け Downtrail 0.3.8。
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">インストーラー</a></b><br>
+      <sub>7.6 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">ポータブル zip</a></b><br>
+      <sub>7.9 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
+      <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+    </td>
+  </tr>
+</table>
+
+インストール済みの場合は、設定 → バージョン情報 → **今すぐ更新** で最新版が同じ場所にインストールされます。以前のバージョンとチェックサムは[リリースページ](https://github.com/smirsyad/downtrail/releases)にあります。
 
 ## 主な機能の紹介
 
@@ -139,15 +161,18 @@ cargo run --example gen_icons --features icons
 - **ページ上のチェックサム。** リンク 1 つ、またはページ上のすべてのリンクを送るとき、各リンクの横やファイル名を含む行に表示されたチェックサムをページから探し、そのハッシュだけを渡して、Downtrail が完了したファイルを検証できるようにします。どのハッシュがどのファイルのものか判断できない場合（横に複数ある、2 つのリンクで共有されているなど）、そのファイルにはチェックサムを付けません。
 - **オプションページ。** アプリのポート、ファイルの種類、サイズのしきい値、除外するサイト、Cookie の共有を設定できます。
 
+<a id="install-unpacked"></a>
 ### インストール（パッケージ化せずに）
 
 **Chrome / Edge / Brave**
 1. `chrome://extensions`（または `edge://extensions`）を開きます。
 2. **デベロッパーモード** をオンにします。
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、`extension` フォルダーを選びます。
+3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
 4. Downtrail のアイコンをツールバーに固定します。
 
 **Firefox**
+
+[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/downtrail/) からインストールしてください。ソースからビルドしたものを試す場合：
 1. `about:debugging#/runtime/this-firefox` を開きます。
 2. `scripts\package-extension.ps1` を実行し（[パッケージ化](#packaging-for-the-stores)を参照）、**Load Temporary Add-on…** をクリックして `dist\downtrail-extension-firefox-<バージョン>.zip` を選びます。
 3. サイトへのアクセス許可を求められたら許可してください。拡張機能がアプリにつながり、Cookie を読めるようになります。

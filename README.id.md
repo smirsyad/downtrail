@@ -9,9 +9,31 @@ Downtrail ditulis dengan Rust. Fiturnya mengikuti [AB Download Manager](https://
 
 Sebelum versi 0.3.0, Downtrail bernama **ByteRush**; pembaruan tetap mempertahankan daftar unduhan dan pengaturan Anda.
 
-**[Unduh untuk Windows](https://github.com/smirsyad/downtrail/releases/latest)** (penginstal atau zip portabel, Windows 10 dan 11, x64). Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi terbaru di tempat yang sama.
+## Unduh
 
-Ekstensi peramban pendamping (Chrome, Edge, peramban Chromium lainnya, dan Firefox) disertakan di setiap rilis; lihat [Ekstensi peramban](#browser-extension).
+Downtrail 0.3.8 untuk Windows 10 dan 11 (x64).
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">Penginstal</a></b><br>
+      <sub>7,6 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">Zip portabel</a></b><br>
+      <sub>7,9 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
+      <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Add-on Firefox</a></b><br>
+      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
+    </td>
+  </tr>
+</table>
+
+Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi terbaru di tempat yang sama. Versi lama dan checksum ada di [halaman rilis](https://github.com/smirsyad/downtrail/releases).
 
 ## Sorotan fitur
 
@@ -139,15 +161,18 @@ Fungsinya:
 - **Checksum dari halaman.** Saat mengirim tautan, atau semua tautan di halaman, ekstensi mencari checksum yang ditampilkan di samping setiap tautan atau di baris yang menyebut nama berkasnya, dan hanya meneruskan hash tersebut agar Downtrail dapat memeriksa berkas yang selesai. Jika tidak jelas hash mana milik suatu berkas (beberapa hash di sampingnya, atau satu hash untuk dua tautan), berkas itu tidak mendapat checksum.
 - **Halaman opsi.** Port aplikasi, jenis berkas, ambang ukuran, situs yang dikecualikan dan berbagi cookie.
 
+<a id="install-unpacked"></a>
 ### Pasang (tanpa paket)
 
 **Chrome / Edge / Brave**
 1. Buka `chrome://extensions` (atau `edge://extensions`).
 2. Aktifkan **Mode pengembang**.
-3. Klik **Muat yang belum dikemas** lalu pilih folder `extension`.
+3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip) dari rilis, atau pakai folder `extension` dari repositori.
 4. Sematkan ikon Downtrail di bilah alat.
 
 **Firefox**
+
+Pasang dari [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/downtrail/). Untuk mencoba build dari kode sumber:
 1. Buka `about:debugging#/runtime/this-firefox`.
 2. Jalankan `scripts\package-extension.ps1` (lihat [Pengemasan](#packaging-for-the-stores)), lalu klik **Load Temporary Add-on…** dan pilih `dist\downtrail-extension-firefox-<versi>.zip`.
 3. Firefox meminta izin sebelum memberi akses situs; izinkan agar ekstensi dapat menjangkau aplikasi dan membaca cookie.

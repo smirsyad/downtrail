@@ -9,9 +9,31 @@ Downtrail ist in Rust geschrieben. Der Funktionsumfang orientiert sich am [AB Do
 
 Bis Version 0.3.0 hieß Downtrail **ByteRush**; beim Aktualisieren bleiben Downloadliste und Einstellungen erhalten.
 
-**[Für Windows herunterladen](https://github.com/smirsyad/downtrail/releases/latest)** (Installer oder portables ZIP, Windows 10 und 11, x64). Schon installiert? Einstellungen → Über → **Jetzt aktualisieren** installiert die neueste Version an derselben Stelle.
+## Download
 
-Die Browser-Erweiterung (Chrome, Edge und andere Chromium-Browser sowie Firefox) liegt jeder Version bei; siehe [Browser-Erweiterung](#browser-extension).
+Downtrail 0.3.8 für Windows 10 und 11 (x64).
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">Installer</a></b><br>
+      <sub>7,6 MB. Trägt Downtrail ins Startmenü und in „Senden an“ ein. Aktualisiert sich über Einstellungen → Über.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">Portables ZIP</a></b><br>
+      <sub>7,9 MB. Ohne Installation: entpacken und Downtrail.exe starten. Für einen USB-Stick eine leere Datei namens <code>portable</code> daneben anlegen.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
+      <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox-Add-on</a></b><br>
+      <sub>Aus Firefox Add-ons. Für Chrome, Edge und andere Chromium-Browser gibt es das <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">Erweiterungs-ZIP</a> (<a href="#install-unpacked">Installation</a>).</sub>
+    </td>
+  </tr>
+</table>
+
+Schon installiert? Einstellungen → Über → **Jetzt aktualisieren** installiert die neueste Version an derselben Stelle. Ältere Versionen und Prüfsummen stehen auf der [Release-Seite](https://github.com/smirsyad/downtrail/releases).
 
 ## Highlights
 
@@ -139,15 +161,18 @@ Was sie tut:
 - **Prüfsummen von der Seite.** Beim Senden eines Links oder aller Links einer Seite sucht sie auf der Seite nach der Prüfsumme neben jedem Link oder in einer Zeile mit dem Dateinamen und gibt nur diese Hashes weiter, damit Downtrail die fertigen Dateien prüfen kann. Ist unklar, welcher Hash zu einer Datei gehört (mehrere daneben oder einer für zwei Links), bekommt die Datei keinen.
 - **Optionsseite.** Port der App, Dateitypen, Größenschwelle, ausgenommene Seiten und Cookie-Weitergabe.
 
+<a id="install-unpacked"></a>
 ### Installieren (entpackt)
 
 **Chrome / Edge / Brave**
 1. `chrome://extensions` (oder `edge://extensions`) öffnen.
 2. Den **Entwicklermodus** einschalten.
-3. **Entpackte Erweiterung laden** klicken und den Ordner `extension` wählen.
+3. **Entpackte Erweiterung laden** klicken und den Ordner wählen: vorher das [Erweiterungs-ZIP](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip) aus dem Release entpacken, oder den Ordner `extension` des Repositorys nehmen.
 4. Das Downtrail-Symbol an die Symbolleiste anheften.
 
 **Firefox**
+
+Aus [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/downtrail/) installieren. Um stattdessen einen Build aus dem Quellcode auszuprobieren:
 1. `about:debugging#/runtime/this-firefox` öffnen.
 2. `scripts\package-extension.ps1` ausführen (siehe [Paketieren](#packaging-for-the-stores)), dann **Load Temporary Add-on…** klicken und `dist\downtrail-extension-firefox-<Version>.zip` wählen.
 3. Firefox fragt vor dem Zugriff auf Seiten nach; erlaube ihn, damit die Erweiterung die App erreicht und Cookies lesen kann.

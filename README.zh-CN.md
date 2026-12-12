@@ -9,9 +9,31 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 在 0.3.0 版本之前，Downtrail 名为 **ByteRush**；更新后下载列表和设置都会保留。
 
-**[下载 Windows 版](https://github.com/smirsyad/downtrail/releases/latest)**（安装程序或便携 zip，Windows 10 和 11，x64）。已经安装？设置 → 关于 → **立即更新** 会在原位置安装最新版本。
+## 下载
 
-配套的浏览器扩展（Chrome、Edge 等 Chromium 浏览器以及 Firefox）随每个版本一同发布；请参阅[浏览器扩展](#browser-extension)。
+适用于 Windows 10 和 11（x64）的 Downtrail 0.3.8。
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">安装程序</a></b><br>
+      <sub>7.6 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">便携 zip</a></b><br>
+      <sub>7.9 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
+      <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
+    </td>
+  </tr>
+</table>
+
+已经安装？设置 → 关于 → **立即更新** 会在原位置安装最新版本。旧版本和校验和见[发布页面](https://github.com/smirsyad/downtrail/releases)。
 
 ## 功能亮点
 
@@ -139,15 +161,18 @@ cargo run --example gen_icons --features icons
 - **来自网页的校验和。** 发送一个链接或页面上的所有链接时，扩展会在该页面查找每个链接旁边或注明其文件名的行中显示的校验和，只传递这些哈希，让 Downtrail 校验下载完成的文件。如果无法判断哪个哈希属于哪个文件（旁边有多个，或两个链接共用一个），该文件不会附带校验和。
 - **选项页。** 应用端口、文件类型、大小阈值、排除的网站和 Cookie 共享。
 
+<a id="install-unpacked"></a>
 ### 安装（未打包）
 
 **Chrome / Edge / Brave**
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序**，选择 `extension` 文件夹。
+3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip)，或者使用仓库中的 `extension` 文件夹。
 4. 将 Downtrail 图标固定到工具栏。
 
 **Firefox**
+
+请从 [Firefox 附加组件商店](https://addons.mozilla.org/firefox/addon/downtrail/)安装。如果想试用从源代码构建的版本：
 1. 打开 `about:debugging#/runtime/this-firefox`。
 2. 运行 `scripts\package-extension.ps1`（参见[打包](#packaging-for-the-stores)），然后点击 **Load Temporary Add-on…** 并选择 `dist\downtrail-extension-firefox-<版本>.zip`。
 3. Firefox 会在授予网站访问权限前询问；请允许，以便扩展访问应用并读取 Cookie。
