@@ -74,6 +74,13 @@ async function shouldTake(item) {
   const s = await BR.settings();
   const url = item.finalUrl || item.url;
   if (!s.capture || isPassThrough(url) || !BR.shouldCapture(item, s)) return false;
+  // "Let the next download stay in the browser" (popup): this one is it. Used up only by a
+  // download that would otherwise have been taken.
+  const { skipUntil = 0 } = await chrome.storage.local.get("skipUntil");
+  if (Date.now() < skipUntil) {
+    await chrome.storage.local.remove("skipUntil");
+    return false;
+  }
   // Only take over when the app is actually there; otherwise the browser keeps the download.
   return BR.ping(s.port, 900);
 }

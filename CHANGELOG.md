@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.7 (2026-12-12)
+
+Move or copy several finished files at once, make your own categories, and let a queue put the PC to sleep when it's done.
+
+- Move several finished files at once: select them and choose Move to folder… from the right-click menu. Like moving one, each file keeps its "from the internet" mark and nothing already in the folder is overwritten; files that couldn't move are named, with the reason.
+- Copy file and Copy path in a finished file's right-click menu: paste the file itself into a folder, a mail or a chat, or its full path anywhere. With several selected, they go in the order the list shows them (Copy link too).
+- Your own categories (Settings → General → Your categories): a name, its file types and a folder. Those file types leave the built-in categories, the category gets its place in the sidebar, and "Sort into folders by type" saves into its folder.
+- A queue can put the PC to sleep or shut it down when it finishes (Queues → When it finishes), with the same countdown and Cancel as the tray's option.
+- The details panel opens and closes on one smooth curve, and the list moves with it: no more slow crawl at the end and final snap when it closes, and the selected download stays in view above it when it opens.
+- Placeholder text in fields (the link box, Save as, Settings) is dimmed, so it no longer looks like something already typed in.
+- Settings → Network shows a speed limit typed in KB/s in MB/s as well ("24000 KB/s = 23.4 MB/s"), the unit the status bar uses.
+- Ctrl+K "Resume all" resumes paused downloads, like the toolbar and tray buttons. "Retry failed" is still there for the failed ones.
+- The logo effect in Settings → About takes about a third less processor time on fast screens (measured on a 144 Hz screen: from about 52% to about 32% of one core while it plays).
+- The program no longer holds the folder paths of the PC it was built on, and is smaller: Downtrail.exe from 25.7 MB to 18.4 MB, the installer from 8.6 MB to 7.9 MB.
+- Browser extension 0.1.7: files smaller than a size you set stay in the browser, listed file types too (Options → "Leave files smaller than"; off by default), and the popup can let just the next download stay in the browser (for two minutes, or until that download).
+
 ## 0.3.6 (2026-12-11)
 
 Start a download at a time you choose, retry everything that failed in one go, and a quieter app when nothing is happening.

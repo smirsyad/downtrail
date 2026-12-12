@@ -57,6 +57,7 @@ async function init() {
   $("port").value = s.port;
   $("extensions").value = s.extensions;
   $("largerThanMB").value = s.largerThanMB;
+  $("smallerThanMB").value = s.smallerThanMB;
   $("excludedHosts").value = s.excludedHosts;
   $("capture").setAttribute("aria-checked", String(s.capture));
   $("sendCookies").setAttribute("aria-checked", String(s.sendCookies));
@@ -66,6 +67,7 @@ async function init() {
   bindText("extensions");
   bindText("excludedHosts");
   bindText("largerThanMB", (v) => Math.max(0, Number(v) || 0));
+  bindText("smallerThanMB", (v) => Math.max(0, Number(v) || 0));
   $("port").addEventListener("change", async () => {
     const p = Number($("port").value);
     if (!Number.isInteger(p) || p < 1024 || p > 65535) {

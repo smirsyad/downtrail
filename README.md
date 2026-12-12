@@ -87,7 +87,7 @@ cargo run --example gen_icons --features icons
 | Start at a time | One download can wait for its own time of day (New download → At a time); a time missed while the PC was off starts at the next launch |
 | After a failure | Retry every failed download at once from the status bar or Ctrl+K |
 | Open with… | Right-click a finished file to open it with another program, through Windows' own chooser |
-| When downloads finish | Tray menu: do nothing, sleep or shut down once everything is done |
+| When downloads finish | Tray menu: do nothing, sleep or shut down once everything is done. A queue can do the same when it finishes (Queues → When it finishes) |
 | Existing files | Keep both (the new one is renamed) or replace; set per download in the New download dialog, with a default in Settings → General |
 | Site rules and logins | Settings → Rules: a website's own folder, connections, speed limit and queue, used by the New download dialog (which says when a rule applies). A rule can hold a login for sites and FTP servers that need one; the password is kept in Windows Credential Manager and only sent to that site |
 | Deleting | "Delete with file" moves files to the Recycle Bin (Settings → General can delete for good instead); removing from the list has Undo |
@@ -102,7 +102,7 @@ cargo run --example gen_icons --features icons
 | Name templates | Settings → General: name downloads you don't name yourself from `{name}`, `{ext}`, `{date}`, `{site}` and `{n}`, previewed in the dialog |
 | When it finishes | Per download: open it, show it in its folder, or run your own command (`{file}`, `{folder}`, `{name}`; only if you allow commands in Settings) |
 | Command line and Send to | `Downtrail.exe --add <link>`, link lists and `.url` shortcuts, and Explorer's **Send to → Downtrail** (see [Using the app](#using-the-app)) |
-| Categories | Compressed, Documents, Music, Programs, Video, Images, Other; optionally saves each type into its own subfolder of the download folder, with folder names you can change (Settings → General) |
+| Categories | Compressed, Documents, Music, Programs, Video, Images, Other, plus your own (a name, its file types and a folder); optionally saves each type into its own subfolder of the download folder, with folder names you can change (Settings → General) |
 | **Living with it** | |
 | The list | Sorted by date added, downloads are grouped under Today, Yesterday, Earlier this week and Older (click a heading to fold it). Finished files show Windows' own icon for them, search highlights the match, and selecting several rows brings up a bar with their total size and actions for all of them |
 | Usage page | Click the usage card at the bottom of the sidebar, or find it with Ctrl+K: how much you downloaded over the last 7 days, 30 days or 12 months, the top sites (with their average speed), file types and busiest hours. Counted on your PC only |
@@ -133,10 +133,10 @@ What it does:
 
 - **Captures downloads.** When you click a download link whose type is in the list (zip, exe, mp4, pdf…) or that is larger than 25 MB, the browser download is cancelled and the link opens in Downtrail's *New download* dialog, together with the page's cookies. If the app isn't running, the browser keeps the download.
 - **Context menu.** *Download link with Downtrail*, *Download media with Downtrail* (images, video, audio) and *Download all links on this page…*
-- **Popup.** Shows the connection status, a capture on/off switch, a box to send a link, and a button to send every downloadable link on the current page.
+- **Popup.** Shows the connection status, a capture on/off switch, a button that lets just the next download stay in the browser, a box to send a link, and a button to send every downloadable link on the current page.
 - **Videos on this page.** The popup lists the video files the page plays (also inside embedded players) with a Download button each. Video that's streamed in pieces (HLS/DASH) isn't supported yet; the popup says so.
 - **Checksums from the page.** When it sends a link, or all links on a page, it looks on that page for the checksum shown next to each link or on a line naming its file, and passes just those hashes along, so Downtrail can check the finished files. If it can't tell which hash belongs to a file (several next to it, or one shared by two links), that file gets none.
-- **Options page.** App port, file types, size threshold, excluded sites and cookie sharing.
+- **Options page.** App port, file types, size threshold, a size below which files stay in the browser, excluded sites and cookie sharing.
 
 ### Install (unpacked)
 
@@ -228,7 +228,7 @@ Chinese and Japanese use Windows’ own fonts (Microsoft YaHei, Yu Gothic) as fa
 - **Delete** removes the selection from the list (files stay), **Shift+Delete** deletes the files too
 - **Ctrl+K** opens the command palette, **Ctrl+D** shows or hides the details panel, **Ctrl+Q** opens Queues, **Ctrl+,** opens Settings; **Ctrl +**, **Ctrl −**, **Ctrl 0** change the interface size
 - **Drag** rows onto a queue in the sidebar to move them there; a finished file dragged out of the window goes to Explorer or another app
-- **Right-click** a row for open, show in folder, show log, resume, pause, refresh link, download again, move to queue, speed limit, copy link, check file again, copy checksum and delete
+- **Right-click** a row for open, show in folder, rename or move, move to folder (several at once), show log, resume, pause, refresh link, download again, move to queue, speed limit, copy link, copy file, copy path, check file again, copy checksum and delete
 - **F1** (or `?`) lists every shortcut
 
 From the command line, or from scripts:

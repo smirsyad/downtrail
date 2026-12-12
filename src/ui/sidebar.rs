@@ -41,6 +41,7 @@ fn cat_icon(c: Category) -> Icon {
         Category::Video => Icon::CatVideo,
         Category::Images => Icon::CatImage,
         Category::Other => Icon::CatOther,
+        Category::Custom(_) => Icon::Tag,
     }
 }
 
@@ -118,13 +119,14 @@ impl App {
                 }
 
                 section(ui, pal, tr("nav.categories"), None, None, narrow);
-                for c in Category::ALL {
+                for c in Category::all() {
                     let count = cache.counts.categories.get(&c).copied().unwrap_or(0);
                     let filter = Filter::Category(c);
+                    let label = c.label();
                     let item = NavItem {
                         filter,
                         icon: cat_icon(c),
-                        label: c.label(),
+                        label: &label,
                         count,
                         live: false,
                         visible: count > 0 || self.filter == filter,

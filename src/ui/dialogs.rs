@@ -143,6 +143,14 @@ fn kbps_parse(t: &str) -> Option<f64> {
     n.parse::<f64>().ok()
 }
 
+/// "= 23.4 MB/s" beside a limit in KB/s that isn't a whole number of megabytes, in the units the
+/// status bar and the list use for speeds.
+fn mb_hint(ui: &mut Ui, pal: &Palette, kbps: u64) {
+    if kbps >= 1024 && kbps % 1024 != 0 {
+        ui.label(RichText::new(format!("= {}", util::format_speed(kbps as f64 * 1024.0))).color(pal.text_dim));
+    }
+}
+
 fn help(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(pal.text_faint));
 }
@@ -183,10 +191,12 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
         }
         let until = ui.ctx().data(|d| d.get_temp::<f64>(id.with("until"))).unwrap_or(f64::NEG_INFINITY);
         // Eases in and out of the streaming: the S-curve over the approach starts it gently too.
-        let ramp = anim::bool_anim(ui.ctx(), id.with("act"), now < until, 3.0);
+        // Paced like download progress (60 fps, 30 in the background), not at the screen's
+        // full rate, which is far more often on a 120 or 144 Hz screen.
+        let ramp = anim::smooth_live(ui.ctx(), id.with("act"), if now < until { 1.0 } else { 0.0 }, 3.0);
         let activity = ramp * ramp * (3.0 - 2.0 * ramp);
         if ramp > 0.0 || now < until {
-            ui.ctx().request_repaint();
+            anim::request_live_frame(ui.ctx());
         }
         // While it streams, warp stars fly out of the arrow across the logo's band (its
         // height, the page's width), behind the name; they thin out as it eases off.
@@ -749,7 +759,7 @@ impl AddDialog {
                                     .desired_rows(3)
                                     .desired_width(f32::INFINITY)
                                     .margin(Margin::ZERO)
-                                    .hint_text("https://example.com/file.zip")
+                                    .hint_text(widgets::hint(pal, "https://example.com/file.zip"))
                                     .layouter(&mut layouter),
                             )
                         })
@@ -845,11 +855,11 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
 
             if urls.len() <= 1 {
                 let lbl_add_save_as = field_label(ui, pal, tr("add.save_as"));
-                if widgets::named(ui.add(input(&mut self.name).hint_text(tr("add.save_as_hint"))), tr("add.save_as")).labelled_by(lbl_add_save_as.id).changed() {
+                if widgets::named(ui.add(input(&mut self.name).hint_text(widgets::hint(pal, tr("add.save_as_hint")))), tr("add.save_as")).labelled_by(lbl_add_save_as.id).changed() {
                     self.name_edited = true;
                 }
                 let lbl_add_checksum = field_label(ui, pal, tr("add.checksum"));
-                let r = widgets::named(ui.add(input(&mut self.checksum).hint_text(tr("add.checksum_hint"))), tr("add.checksum")).labelled_by(lbl_add_checksum.id);
+                let r = widgets::named(ui.add(input(&mut self.checksum).hint_text(widgets::hint(pal, tr("add.checksum_hint")))), tr("add.checksum")).labelled_by(lbl_add_checksum.id);
                 if r.changed() && self.checksum.trim().is_empty() && self.checksum_auto.is_some() {
                     self.checksum_cleared = true;
                 }
@@ -1210,7 +1220,7 @@ impl SettingsDialog {
                 let r = &mut self.s.site_rules[i];
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("rule.site")).color(pal.text_dim));
-                    ui.add(input(&mut r.site).hint_text("github.com").desired_width(200.0));
+                    ui.add(input(&mut r.site).hint_text(widgets::hint(pal, "github.com")).desired_width(200.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if widgets::button(ui, pal, tr("rule.remove"), Kind::Ghost, true).clicked() {
                             remove = Some(i);
@@ -1219,7 +1229,7 @@ impl SettingsDialog {
                 });
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("rule.folder")).color(pal.text_dim));
-                    ui.add(input(&mut r.folder).hint_text(tr("rule.usual")).desired_width(ui.available_width() - 90.0));
+                    ui.add(input(&mut r.folder).hint_text(widgets::hint(pal, tr("rule.usual"))).desired_width(ui.available_width() - 90.0));
                     if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
                         if let Some(p) = super::file_dialog().pick_folder() {
                             r.folder = p.display().to_string();
@@ -1250,9 +1260,9 @@ impl SettingsDialog {
                 });
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("rule.login")).color(pal.text_dim));
-                    ui.add(input(&mut r.login_user).hint_text(tr("rule.user")).desired_width(140.0));
+                    ui.add(input(&mut r.login_user).hint_text(widgets::hint(pal, tr("rule.user"))).desired_width(140.0));
                     let hint = if self.rule_saved[i] { tr("rule.pw_saved") } else { tr("rule.pw") };
-                    ui.add(egui::TextEdit::singleline(&mut self.rule_pw[i]).password(true).hint_text(hint).desired_width(140.0).margin(Margin::symmetric(10, 7)));
+                    ui.add(egui::TextEdit::singleline(&mut self.rule_pw[i]).password(true).hint_text(widgets::hint(pal, hint)).desired_width(140.0).margin(Margin::symmetric(10, 7)));
                     let can = !r.site.trim().is_empty() && !r.login_user.trim().is_empty() && !self.rule_pw[i].is_empty();
                     if widgets::button(ui, pal, tr("rule.save_pw"), Kind::Secondary, can).clicked() && can {
                         let pw = std::mem::take(&mut self.rule_pw[i]);
@@ -1379,8 +1389,8 @@ impl SettingsDialog {
                                 ui.add(egui::Label::new(RichText::new(cat.label()).size(12.0).color(pal.text_faint)).truncate());
                             });
                             let name = self.s.type_folders.entry(default.to_string()).or_default();
-                            let r = ui.add(TextEdit::singleline(name).hint_text(default).desired_width(140.0));
-                            widgets::named(r, cat.label());
+                            let r = ui.add(TextEdit::singleline(name).hint_text(widgets::hint(pal, default)).desired_width(140.0));
+                            widgets::named(r, &cat.label());
                             ui.add_space(12.0);
                         }
                     });
@@ -1389,9 +1399,50 @@ impl SettingsDialog {
                 self.s.type_folders.retain(|_, v| !v.trim().is_empty());
             });
         }
+        // The user's own categories: a name, its extensions (taken out of the built-in types)
+        // and its folder for "sort by type".
+        ui.add_space(8.0);
+        field_label(ui, pal, tr("set.own_cats"));
+        help(ui, pal, tr("set.own_cats_sub"));
+        ui.add_space(2.0);
+        // Column names over the fields, since a filled-in field shows no hint. Each field is
+        // its text width plus TextEdit's 4 px margin on either side.
+        if !self.s.custom_categories.is_empty() {
+            ui.horizontal(|ui| {
+                for (w, key) in [(110.0, "set.cat_name"), (170.0, "set.cat_exts"), (110.0, "set.cat_folder")] {
+                    ui.allocate_ui_with_layout(vec2(w + 8.0, 16.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(w + 8.0);
+                        ui.add_space(4.0);
+                        ui.add(egui::Label::new(RichText::new(tr(key)).size(12.0).color(pal.text_faint)).truncate());
+                    });
+                }
+            });
+        }
+        let mut remove = None;
+        for (i, c) in self.s.custom_categories.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                let r = ui.add(TextEdit::singleline(&mut c.name).hint_text(widgets::hint(pal, tr("set.cat_name"))).desired_width(110.0));
+                widgets::named(r, tr("set.cat_name"));
+                let r = ui.add(TextEdit::singleline(&mut c.exts).hint_text(widgets::hint(pal, tr("set.cat_exts_hint"))).desired_width(170.0));
+                widgets::named(r, tr("set.cat_exts"));
+                let hint = c.display_name();
+                let r = ui.add(TextEdit::singleline(&mut c.folder).hint_text(widgets::hint(pal, hint)).desired_width(110.0));
+                widgets::named(r, tr("set.cat_folder"));
+                if widgets::icon_button(ui, pal, Id::new(("cat_remove", c.id)), widgets::Icon::Close, tr("set.cat_remove"), true, false).clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+        if let Some(i) = remove {
+            self.s.custom_categories.remove(i);
+        }
+        if widgets::icon_text_button(ui, pal, widgets::Icon::Plus, tr("set.cat_add"), Kind::Secondary, true).clicked() {
+            let id = self.s.custom_categories.iter().map(|c| c.id).max().map_or(1, |m| m.saturating_add(1));
+            self.s.custom_categories.push(CustomCategory { id, ..Default::default() });
+        }
         ui.add_space(8.0);
         field_label(ui, pal, tr("set.template"));
-        let tl = ui.add(input(&mut self.s.name_template).hint_text(tr("set.template_hint")));
+        let tl = ui.add(input(&mut self.s.name_template).hint_text(widgets::hint(pal, tr("set.template_hint"))));
         widgets::named(tl, tr("set.template"));
         help(ui, pal, tr("set.template_sub"));
         ui.add_space(8.0);
@@ -1443,7 +1494,7 @@ impl SettingsDialog {
         }
         ui.add_space(8.0);
         field_label(ui, pal, tr("set.command"));
-        let cl = ui.add(input(&mut self.s.after_command).hint_text("\"C:\\Tools\\scan.exe\" {file}"));
+        let cl = ui.add(input(&mut self.s.after_command).hint_text(widgets::hint(pal, "\"C:\\Tools\\scan.exe\" {file}")));
         widgets::named(cl, tr("set.command"));
         help(ui, pal, tr("set.command_sub"));
         ui.add_space(4.0);
@@ -1516,6 +1567,8 @@ impl SettingsDialog {
                             self.s.speed_limit_kbps = v;
                         }
                     }
+                    // After the chips, so they don't move when it comes and goes.
+                    mb_hint(ui, pal, self.s.speed_limit_kbps);
                 });
             });
         }
@@ -1539,6 +1592,7 @@ impl SettingsDialog {
                     ui.label(RichText::new(tr("set.max_speed")).color(pal.text_dim));
                     let r = ui.add(egui::DragValue::new(&mut t.kbps).range(16..=10_000_000).speed(16.0).custom_formatter(|v, _| kbps_text(v)).custom_parser(kbps_parse));
                     widgets::named(r, tr("set.max_speed"));
+                    mb_hint(ui, pal, t.kbps);
                 });
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -1865,9 +1919,25 @@ impl QueueDialog {
                         if r.changed() {
                             edit.speed_limit_kbps = kbps;
                         }
+                        mb_hint(ui, pal, edit.speed_limit_kbps);
                     })
                     .response
                     .on_hover_text(tr("q.limit_tip"));
+                    // What the PC does once this queue has nothing left.
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.label(RichText::new(tr("q.when_done")).color(pal.text_dim));
+                        ui.add_space(4.0);
+                        let id = edit.id;
+                        for (v, key) in [(0u8, "tray.after_none"), (1, "tray.after_sleep"), (2, "tray.after_shutdown")] {
+                            if widgets::chip(ui, pal, Id::new(("q_when", id, v)), tr(key), edit.when_done == v).clicked() {
+                                edit.when_done = v;
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(tr("q.when_done_tip"));
                     ui.add_space(8.0);
                     toggle_row(ui, pal, tr("q.scheduler"), tr("q.scheduler_sub"), &mut edit.schedule.enabled);
                     let reveal = anim::bool_anim(ui.ctx(), Id::new(("sched_reveal", edit.id)), edit.schedule.enabled, 12.0);
@@ -1918,6 +1988,7 @@ impl QueueDialog {
                             || l.max_concurrent != edit.max_concurrent
                             || l.schedule != edit.schedule
                             || l.speed_limit_kbps != edit.speed_limit_kbps
+                            || l.when_done != edit.when_done
                         {
                             engine.update_queue(edit);
                         }
@@ -2331,7 +2402,7 @@ fn breakdown_section(ui: &mut Ui, pal: &Palette, b: &Breakdown) {
     heading(r, tr("usage.types"));
     let top = b.types.first().map_or(1, |t| t.1.max(1)) as f32;
     for (k, (cat, bytes)) in b.types.iter().take(4).enumerate() {
-        row(r, k, cat.label(), &util::format_size(*bytes), *bytes as f32 / top);
+        row(r, k, &cat.label(), &util::format_size(*bytes), *bytes as f32 / top);
     }
     if b.types.is_empty() {
         empty(r);

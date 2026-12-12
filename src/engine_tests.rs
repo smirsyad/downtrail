@@ -1568,6 +1568,78 @@ fn move_to(e: &Env, id: u64, name: &str, dir: &std::path::Path) -> MoveState {
 }
 
 #[test]
+fn several_finished_files_move_together_and_nothing_is_replaced() {
+    let e = env("movemany");
+    let data = Arc::new(pattern(50_000));
+    let port = e.rt.block_on(serve(data.clone(), true, 0));
+    let url = |n: &str| format!("http://127.0.0.1:{port}/files/{n}");
+    let (a, b, c) = (add_to(&e, url("a.bin"), None), add_to(&e, url("b.bin"), None), add_to(&e, url("c.bin"), None));
+    e.engine.start(a);
+    e.engine.start(b);
+    wait(&e, a, 30, |i| i.rec.lock().status == Status::Completed);
+    let old_b = wait(&e, b, 30, |i| i.rec.lock().status == Status::Completed).path();
+    // A file of the same name is already in the folder; c isn't finished.
+    let dest = e.dir.join("together");
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("b.bin"), b"already here").unwrap();
+    let state = Arc::new(Mutex::new(MoveBatch::default()));
+    e.engine.move_files(vec![a, b, c], dest.clone(), state.clone());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !state.lock().finished {
+        assert!(Instant::now() < deadline, "move timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let s = state.lock().clone();
+    assert_eq!((s.total, s.done, s.moved), (3, 3, 1));
+    assert_eq!(s.failed, vec![("b.bin".to_string(), FileError::Exists), ("c.bin".to_string(), FileError::Busy)]);
+    assert_eq!(e.engine.file_path(a).unwrap(), dest.join("a.bin"));
+    assert_eq!(std::fs::read(dest.join("a.bin")).unwrap(), *data);
+    // The one in the way is untouched, and b stays where it was.
+    assert_eq!(std::fs::read(dest.join("b.bin")).unwrap(), b"already here");
+    assert_eq!(e.engine.file_path(b).unwrap(), old_b);
+    assert!(old_b.is_file());
+}
+
+#[test]
+fn a_queue_that_ran_asks_for_its_finish_action_and_an_empty_one_does_not() {
+    let e = env("queuedone");
+    let data = Arc::new(pattern(32 * 1024));
+    let port = e.rt.block_on(serve(data.clone(), true, 0));
+    let qid = e.engine.add_queue("Night");
+    let mut q = e.engine.queues().into_iter().find(|q| q.id == qid).unwrap();
+    q.when_done = 2;
+    e.engine.update_queue(&q);
+    let finished = |e: &Env| -> Option<u8> {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            e.engine.0.tick_queues();
+            if let Some(then) = e.engine.drain_events().into_iter().find_map(|ev| match ev {
+                Event::QueueFinished(name, then) if name == "Night" => Some(then),
+                _ => None,
+            }) {
+                return Some(then);
+            }
+            if Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let _guard = e.rt.enter();
+    // Nothing in it: it finishes at once and asks for nothing.
+    e.engine.start_queue(qid);
+    assert_eq!(finished(&e), Some(0));
+    // With a download: it asks for its choice once that is done.
+    let id = add_to(&e, format!("http://127.0.0.1:{port}/files/n.bin"), Some(qid));
+    e.engine.start_queue(qid);
+    assert_eq!(finished(&e), Some(2));
+    assert_eq!(e.engine.0.find(id).unwrap().rec.lock().status, Status::Completed);
+    // Kept across a restart.
+    let again = Engine::with_data_file(e.rt.handle().clone(), { e.engine.0.save(); e.dir.join("state.json") });
+    assert_eq!(again.queues().iter().find(|q| q.id == qid).unwrap().when_done, 2);
+}
+
+#[test]
 fn a_download_set_for_a_time_waits_then_starts_and_failed_ones_can_be_retried_together() {
     let e = env("startat");
     let data = Arc::new(pattern(64 * 1024));

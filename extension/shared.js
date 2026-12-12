@@ -10,6 +10,8 @@ const BR = {
       "zip rar 7z tar gz tgz bz2 xz zst iso img exe msi msix apk dmg pkg deb rpm appimage " +
       "mp4 mkv avi mov wmv webm m4v flv mp3 flac wav m4a aac ogg opus pdf epub torrent bin",
     largerThanMB: 25,
+    // Files smaller than this stay in the browser, listed types too (0: no lower limit).
+    smallerThanMB: 0,
     excludedHosts: "",
   },
 
@@ -120,10 +122,12 @@ const BR = {
     const url = item.finalUrl || item.url || "";
     if (!/^https?:\/\//i.test(url)) return false; // blob:, data:, file: stay in the browser
     if (BR.isExcluded(url, s) || (item.referrer && BR.isExcluded(item.referrer, s))) return false;
+    const size = item.fileSize > 0 ? item.fileSize : item.totalBytes;
+    // A small file is quicker left to the browser. An unknown size (0) doesn't count as small.
+    if (s.smallerThanMB > 0 && size > 0 && size < s.smallerThanMB * 1024 * 1024) return false;
     const exts = new Set(BR.words(s.extensions));
     const ext = BR.extOf(item.filename) || BR.extOf(url);
     if (ext && exts.has(ext)) return true;
-    const size = item.fileSize > 0 ? item.fileSize : item.totalBytes;
     return s.largerThanMB > 0 && size > 0 && size >= s.largerThanMB * 1024 * 1024;
   },
 };

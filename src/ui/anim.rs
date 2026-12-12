@@ -155,6 +155,32 @@ pub fn bool_anim(ctx: &Context, id: Id, on: bool, rate: f32) -> f32 {
     smooth(ctx, id, if on { 1.0 } else { 0.0 }, rate)
 }
 
+/// 0..1 that moves at a constant rate, taking `secs` end to end, toward 1 while `on` and toward
+/// 0 otherwise; switched halfway, it turns back from where it is. Ease it once (`ease_in_out`).
+/// Unlike `bool_anim` it arrives exactly, with no slow tail: for something that must not creep
+/// and then jump the last pixels, such as a panel the list follows.
+#[track_caller]
+pub fn timed_toggle(ctx: &Context, id: Id, on: bool, secs: f32) -> f32 {
+    let target = if on { 1.0 } else { 0.0 };
+    let sp = speed();
+    // stable_dt: the first frame after an idle spell isn't counted as a long one.
+    let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 1.0 / 20.0);
+    let (value, moving) = ctx.data_mut(|d| {
+        let v: &mut f32 = d.get_temp_mut_or_insert_with(id, || target);
+        if sp <= 0.01 || !v.is_finite() {
+            *v = target;
+            return (target, false);
+        }
+        let step = dt * sp / secs.max(0.001);
+        *v = if *v < target { (*v + step).min(target) } else { (*v - step).max(target) };
+        (*v, *v != target)
+    });
+    if moving {
+        request_frame(ctx);
+    }
+    value
+}
+
 #[track_caller]
 pub fn smooth_color(ctx: &Context, id: Id, target: Color32, rate: f32) -> Color32 {
     let a = target.to_array();

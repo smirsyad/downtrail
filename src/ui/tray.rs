@@ -32,6 +32,19 @@ pub fn set_after_done(mode: u8) {
     sync_after_done();
 }
 
+/// A queue set to sleep (1) or shut down (2) the PC has finished: arms that like the tray's
+/// choice, so it happens once no other download is running, after the same countdown. A
+/// stronger choice already armed (shut down over sleep) is kept. UI thread only.
+pub fn arm_after_done(mode: u8) {
+    if mode == 0 {
+        return;
+    }
+    AFTER_DONE.fetch_max(mode.min(2), Relaxed);
+    SEEN_ACTIVE.store(true, Relaxed);
+    sync_after_done();
+    after_done_tick(LAST_ACTIVE.load(Relaxed));
+}
+
 /// Shows the current "When downloads finish" choice in the menu. UI thread only.
 pub fn sync_after_done() {
     let mode = AFTER_DONE.load(Relaxed);

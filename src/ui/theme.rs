@@ -202,7 +202,8 @@ impl Palette {
         // Text and status colours must stay readable on every surface and row they're drawn
         // on (secondary text 5.5:1, the rest 4.5:1, WCAG AA for small text), and in a status
         // pill, whose fill is a 15% tint of the text's own colour over the row.
-        let backs = [bg, rgb(b.sidebar), surface, rgb(b.surface2), row_hover, row_sel];
+        // Text fields too: their placeholders are faint text.
+        let backs = [bg, rgb(b.sidebar), surface, rgb(b.surface2), rgb(b.input), row_hover, row_sel];
         let fit = |c: Color32, target: f32| {
             let mut x = ensure_contrast(c, &backs, target, b.dark);
             for _ in 0..4 {
@@ -329,6 +330,15 @@ pub fn category_color(c: Category) -> Color32 {
         Category::Video => Color32::from_rgb(239, 68, 68),
         Category::Images => Color32::from_rgb(20, 184, 166),
         Category::Other => Color32::from_rgb(148, 163, 184),
+        // The user's own: hues the built-in types don't use, in turn.
+        Category::Custom(id) => [
+            Color32::from_rgb(132, 204, 22),
+            Color32::from_rgb(14, 165, 233),
+            Color32::from_rgb(249, 115, 22),
+            Color32::from_rgb(217, 70, 239),
+            Color32::from_rgb(234, 179, 8),
+            Color32::from_rgb(16, 185, 129),
+        ][id as usize % 6],
     }
 }
 
@@ -396,7 +406,7 @@ mod contrast_tests {
         ];
         for id in themes {
             let p = Palette::for_theme(id, ACCENTS[0].1, true);
-            for (name, bg) in [("bg", p.bg), ("sidebar", p.sidebar), ("surface", p.surface), ("surface2", p.surface2)] {
+            for (name, bg) in [("bg", p.bg), ("sidebar", p.sidebar), ("surface", p.surface), ("surface2", p.surface2), ("input", p.input)] {
                 for (what, c, min) in [
                     ("text", p.text, 7.0),
                     ("text_dim", p.text_dim, 5.5),

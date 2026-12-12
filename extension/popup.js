@@ -35,11 +35,25 @@ function setStatus(info, port) {
 
 function setCapture(on) {
   $("capture").setAttribute("aria-checked", String(on));
+  // Only meaningful while downloads are being taken.
+  $("skipNext").hidden = !on;
+}
+
+/** How long "Let the next download stay in the browser" waits for that download. */
+const SKIP_MS = 2 * 60 * 1000;
+
+function setSkip(armed) {
+  const b = $("skipNext");
+  b.setAttribute("aria-pressed", String(armed));
+  // Both the same length, so the button keeps one line and the cards below don't move.
+  b.textContent = armed ? "Next download stays in the browser · Undo" : "Let the next download stay in the browser";
 }
 
 async function init() {
   const s = await BR.settings();
   setCapture(s.capture);
+  const { skipUntil = 0 } = await chrome.storage.local.get("skipUntil");
+  setSkip(Date.now() < skipUntil);
   [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   setStatus(await BR.ping(s.port), s.port);
   $("link").focus();
@@ -90,6 +104,17 @@ $("capture").addEventListener("click", async () => {
   setCapture(on);
   await chrome.storage.local.set({ capture: on });
   toast(on ? "Downloads will go to Downtrail" : "Browser keeps its downloads");
+});
+
+$("skipNext").addEventListener("click", async () => {
+  const armed = $("skipNext").getAttribute("aria-pressed") !== "true";
+  if (armed) {
+    await chrome.storage.local.set({ skipUntil: Date.now() + SKIP_MS });
+  } else {
+    await chrome.storage.local.remove("skipUntil");
+  }
+  setSkip(armed);
+  toast(armed ? "Start the download within 2 minutes" : "Downloads will go to Downtrail");
 });
 
 $("sendForm").addEventListener("submit", async (e) => {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Downtrail Download Manager",
   "short_name": "Downtrail",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Send downloads, links and media to the Downtrail desktop download manager for fast multi-connection downloading.",
   "icons": {
     "16": "icons/icon-16.png",

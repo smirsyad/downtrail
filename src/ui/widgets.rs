@@ -100,6 +100,12 @@ fn slider_handle(ui: &Ui, s: &Response, value: f64, min: f64, max: f64) {
     }
 }
 
+/// A text field's placeholder, in faint text (4.5:1 on the field). It must be coloured here: the
+/// theme sets one colour for all text, and egui would draw the hint in it, like typed text.
+pub fn hint(pal: &Palette, text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text).color(pal.text_faint)
+}
+
 /// Names a widget for screen readers (a text field or number box whose visible label sits
 /// beside it). Returns the response, so it can wrap `ui.add(...)`.
 pub fn named(resp: Response, name: &str) -> Response {
@@ -835,7 +841,7 @@ pub fn pill_field(ui: &mut Ui, pal: &Palette, id: Id, icon: Option<Icon>, text: 
                 .frame(false)
                 .font(font)
                 .margin(egui::Margin::ZERO)
-                .hint_text(egui::RichText::new(hint).color(pal.text_faint))
+                .hint_text(self::hint(pal, hint))
                 .desired_width(edit_rect.width()),
         ),
         hint,

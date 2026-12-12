@@ -13,9 +13,57 @@ pub enum Category {
     Video,
     Images,
     Other,
+    /// One of the user's own (Settings → General), by `CustomCategory::id`.
+    Custom(u16),
+}
+
+/// A category the user made: its name, the file extensions in it and the subfolder "sort by
+/// type" saves them into. Its extensions are taken out of the built-in types.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomCategory {
+    pub id: u16,
+    pub name: String,
+    /// Extensions as typed: "psd ai sketch" or ".psd, .ai".
+    pub exts: String,
+    /// Subfolder; empty: the category's name.
+    pub folder: String,
+}
+
+impl CustomCategory {
+    /// Its extensions, lower case, without dots.
+    pub fn ext_list(&self) -> Vec<String> {
+        self.exts
+            .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+            .map(|w| w.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|w| !w.is_empty())
+            .collect()
+    }
+
+    pub fn display_name(&self) -> String {
+        let n = self.name.trim();
+        if n.is_empty() { crate::i18n::tr("cat.unnamed").to_string() } else { n.to_string() }
+    }
+}
+
+/// The user's categories, read by `Category::from_file_name` and `label` wherever they run.
+/// Set from the settings at start and whenever they change (`set_custom_categories`).
+static CUSTOM: std::sync::RwLock<Vec<(u16, String, Vec<String>)>> = std::sync::RwLock::new(Vec::new());
+
+pub fn set_custom_categories(list: &[CustomCategory]) {
+    let v = list.iter().map(|c| (c.id, c.display_name(), c.ext_list())).collect();
+    *CUSTOM.write().unwrap_or_else(|e| e.into_inner()) = v;
 }
 
 impl Category {
+    /// The built-in types, then the user's own, with Other last: the order of the sidebar.
+    pub fn all() -> Vec<Category> {
+        let mut v: Vec<Category> = Self::ALL[..6].to_vec();
+        v.extend(CUSTOM.read().unwrap_or_else(|e| e.into_inner()).iter().map(|c| Category::Custom(c.0)));
+        v.push(Category::Other);
+        v
+    }
+
     pub const ALL: [Category; 7] = [
         Category::Compressed,
         Category::Documents,
@@ -36,7 +84,8 @@ impl Category {
             Category::Programs => Some("Programs"),
             Category::Video => Some("Video"),
             Category::Images => Some("Images"),
-            Category::Other => None,
+            // Its folder is in the settings (`Settings::type_folder`).
+            Category::Other | Category::Custom(_) => None,
         }
     }
 
@@ -44,7 +93,12 @@ impl Category {
         let Some((_, ext)) = name.rsplit_once('.') else {
             return Category::Other;
         };
-        match ext.to_ascii_lowercase().as_str() {
+        let ext = ext.to_ascii_lowercase();
+        // The user's lists come first: that is how an extension moves out of a built-in type.
+        if let Some(c) = CUSTOM.read().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.2.contains(&ext)) {
+            return Category::Custom(c.0);
+        }
+        match ext.as_str() {
             "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "tgz" | "zst" | "iso" | "cab"
             | "lz" | "lzma" => Category::Compressed,
             "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "rtf" | "odt"
@@ -62,8 +116,8 @@ impl Category {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        crate::i18n::tr(match self {
+    pub fn label(self) -> String {
+        let key = match self {
             Category::Compressed => "cat.compressed",
             Category::Documents => "cat.documents",
             Category::Music => "cat.music",
@@ -71,7 +125,12 @@ impl Category {
             Category::Video => "cat.video",
             Category::Images => "cat.images",
             Category::Other => "cat.other",
-        })
+            Category::Custom(id) => {
+                let list = CUSTOM.read().unwrap_or_else(|e| e.into_inner());
+                return list.iter().find(|c| c.0 == id).map_or_else(|| crate::i18n::tr("cat.unnamed").to_string(), |c| c.1.clone());
+            }
+        };
+        crate::i18n::tr(key).to_string()
     }
 
     pub fn icon(self) -> &'static str {
@@ -82,7 +141,7 @@ impl Category {
             Category::Programs => "💾",
             Category::Video => "🎬",
             Category::Images => "🖼",
-            Category::Other => "📎",
+            Category::Other | Category::Custom(_) => "📎",
         }
     }
 }
@@ -350,8 +409,16 @@ pub struct Queue {
     /// Shared by all of this queue's running downloads (KB/s, 0 = none).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub speed_limit_kbps: u64,
+    /// When it finishes: 0 nothing, 1 sleep, 2 shut down (after a 30-second countdown that can
+    /// be cancelled, and once no other download is running).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub when_done: u8,
     #[serde(skip)]
     pub active: bool,
+    /// A download of this queue ran since it was started (a queue started with nothing to do
+    /// doesn't sleep or shut down the PC).
+    #[serde(skip)]
+    pub ran: bool,
     #[serde(skip)]
     pub last_start_key: Option<i64>,
     #[serde(skip)]
@@ -366,7 +433,9 @@ impl Queue {
             max_concurrent: 2,
             schedule: Schedule::default(),
             speed_limit_kbps: 0,
+            when_done: 0,
             active: false,
+            ran: false,
             last_start_key: None,
             last_stop_key: None,
         }
@@ -543,6 +612,8 @@ pub struct Settings {
     /// Folder names for "sort by type", by the default name ("Video" → "Videos"). Missing or
     /// empty: the default.
     pub type_folders: std::collections::BTreeMap<String, String>,
+    /// The user's own categories, after the built-in types in the sidebar.
+    pub custom_categories: Vec<CustomCategory>,
 }
 
 /// A speed limit that applies at set hours on set days.
@@ -665,6 +736,7 @@ impl Default for Settings {
             find_checksums: true,
             timed_limit: TimedLimit::default(),
             type_folders: Default::default(),
+            custom_categories: Vec::new(),
         }
     }
 }
@@ -682,6 +754,12 @@ impl Settings {
     /// The subfolder "sort by type" uses for `cat`: the user's name for it, or the default.
     /// None for Other, which stays in the download folder.
     pub fn type_folder(&self, cat: Category) -> Option<String> {
+        if let Category::Custom(id) = cat {
+            // Its own folder, or its name.
+            let c = self.custom_categories.iter().find(|c| c.id == id)?;
+            let name = if c.folder.trim().is_empty() { c.display_name() } else { c.folder.trim().to_string() };
+            return Some(crate::util::sanitize_filename(&name));
+        }
         let default = cat.folder()?;
         let custom = self.type_folders.get(default).map(|n| n.trim()).filter(|n| !n.is_empty()).map(crate::util::sanitize_filename);
         Some(custom.unwrap_or_else(|| default.to_string()))
@@ -732,6 +810,29 @@ mod tests {
         assert_eq!(s.folder_for("a.mp4"), PathBuf::from("D:/dl").join("Videos"));
         assert_eq!(s.folder_for("a.mp3"), PathBuf::from("D:/dl").join("Music"));
         assert_eq!(s.type_folder(Category::Other), None);
+    }
+
+    #[test]
+    fn own_categories() {
+        // Extensions no other test uses: the list is shared by every test running at once.
+        let design = CustomCategory { id: 4, name: "Design".into(), exts: ".PSD, blend;  fig".into(), folder: String::new() };
+        let raw = CustomCategory { id: 7, name: "Raw".into(), exts: "cr3 nef".into(), folder: "Camera raw".into() };
+        let mut s = Settings { download_dir: PathBuf::from("D:/dl"), sort_by_type: true, ..Settings::default() };
+        s.custom_categories = vec![design.clone(), raw];
+        set_custom_categories(&s.custom_categories);
+        assert_eq!(design.ext_list(), ["psd", "blend", "fig"]);
+        // Out of Images and into the user's own.
+        assert_eq!(Category::from_file_name("poster.PSD"), Category::Custom(4));
+        assert_eq!(Category::from_file_name("scene.blend"), Category::Custom(4));
+        assert_eq!(Category::Custom(4).label(), "Design");
+        // No folder of its own: its name.
+        assert_eq!(s.folder_for("poster.psd"), PathBuf::from("D:/dl").join("Design"));
+        assert_eq!(s.folder_for("img.cr3"), PathBuf::from("D:/dl").join("Camera raw"));
+        let all = Category::all();
+        assert_eq!(all.last(), Some(&Category::Other));
+        assert!(all.contains(&Category::Custom(7)));
+        set_custom_categories(&[]);
+        assert_eq!(Category::from_file_name("poster.psd"), Category::Images);
     }
 }
 

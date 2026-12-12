@@ -40,7 +40,8 @@ pub enum Event {
     /// `checksum`: one the download page shows for a single link (browser extension).
     /// `checksums`: several links' own ones from the page ("Download all links").
     AddRequest { urls: Vec<String>, name: Option<String>, headers: Headers, checksum: Option<String>, checksums: Vec<(String, String)> },
-    QueueFinished(String),
+    /// A queue ran out of downloads: its name, and what it asks for then (`Queue::when_done`).
+    QueueFinished(String, u8),
     SchedulerStarted(String),
     SchedulerStopped(String),
     /// The update check found a newer release.
@@ -106,6 +107,17 @@ pub enum MoveState {
     Moving,
     Done,
     Failed(FileError),
+}
+
+/// Progress of moving several finished files into one folder.
+#[derive(Clone, Debug, Default)]
+pub struct MoveBatch {
+    pub total: usize,
+    pub done: usize,
+    pub moved: usize,
+    /// File name and why, for each one that stayed where it was.
+    pub failed: Vec<(String, FileError)>,
+    pub finished: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -628,6 +640,7 @@ impl Engine {
     pub fn new(rt: Handle) -> Self {
         let e = Self::with_data_file(rt, data_dir().join("state.json"));
         crate::logins::set_rules(&e.settings().site_rules);
+        crate::model::set_custom_categories(&e.settings().custom_categories);
         e
     }
 
@@ -933,6 +946,34 @@ impl Engine {
                 Ok(()) => MoveState::Done,
                 Err(e) => MoveState::Failed(e),
             };
+            inner.repaint();
+        });
+    }
+
+    /// Moves finished downloads' files into `dir`, keeping their names, one after another and off
+    /// this thread, with the same care as `move_file`: nothing there is replaced, and the Mark of
+    /// the Web stays. `state` follows along.
+    pub fn move_files(&self, ids: Vec<u64>, dir: std::path::PathBuf, state: Arc<Mutex<MoveBatch>>) {
+        let inner = self.0.clone();
+        *state.lock() = MoveBatch { total: ids.len(), ..Default::default() };
+        self.0.rt.spawn_blocking(move || {
+            for id in ids {
+                let name = inner.find(id).map(|i| i.rec.lock().file_name.clone());
+                let result = match &name {
+                    Some(n) => inner.move_file_now(id, n, &dir),
+                    None => Err(FileError::Missing),
+                };
+                {
+                    let mut s = state.lock();
+                    s.done += 1;
+                    match result {
+                        Ok(()) => s.moved += 1,
+                        Err(e) => s.failed.push((name.unwrap_or_default(), e)),
+                    }
+                }
+                inner.repaint();
+            }
+            state.lock().finished = true;
             inner.repaint();
         });
     }
@@ -1269,6 +1310,12 @@ impl Engine {
     pub fn update_settings(&self, s: Settings) {
         crate::logins::set_rules(&s.site_rules);
         let old = std::mem::replace(&mut *self.0.settings.write(), s.clone());
+        if old.custom_categories != s.custom_categories {
+            crate::model::set_custom_categories(&s.custom_categories);
+            // Every row's category is worked out again.
+            self.0.generation.fetch_add(1, Relaxed);
+            self.0.repaint();
+        }
         self.0.apply_global_rate();
         if old.integration != s.integration || old.port != s.port {
             self.restart_integration();
@@ -1570,6 +1617,7 @@ impl Engine {
             e.max_concurrent = q.max_concurrent.max(1);
             e.schedule = q.schedule.clone();
             e.speed_limit_kbps = q.speed_limit_kbps;
+            e.when_done = q.when_done.min(2);
         }
         self.0.sync_queue_limits();
         self.0.mark_dirty();
@@ -2215,6 +2263,7 @@ impl Inner {
     fn start_queue(self: &Arc<Self>, id: u64) {
         if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == id) {
             q.active = true;
+            q.ran = false;
         }
         for item in self.items.read().iter() {
             if item.rec.lock().queue_id == Some(id) {
@@ -2269,11 +2318,16 @@ impl Inner {
                 .map(|i| i.id)
                 .collect();
             if running == 0 && candidates.is_empty() {
+                let mut then = 0;
                 if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
                     q.active = false;
+                    then = if q.ran { q.when_done } else { 0 };
                 }
-                self.push_event(Event::QueueFinished(name));
+                self.push_event(Event::QueueFinished(name, then));
                 continue;
+            }
+            if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
+                q.ran = true;
             }
             for id in candidates.into_iter().take(max.saturating_sub(running)) {
                 self.start(id);

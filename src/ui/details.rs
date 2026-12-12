@@ -11,6 +11,8 @@ use egui::{pos2, vec2, Align, Align2, Color32, Context, CursorIcon, FontId, Fram
 /// Default and smallest height of the details panel.
 const PANEL_H: f32 = 246.0;
 const MIN_H: f32 = 200.0;
+/// How long the panel takes to slide open or shut.
+const PANEL_SECS: f32 = 0.22;
 
 impl App {
     /// Bottom panel that slides up when exactly one download is selected.
@@ -20,26 +22,31 @@ impl App {
         }
         let row = self.details_id.and_then(|id| cache.row(id));
         let open = self.details_open && self.selected.len() == 1 && row.is_some();
-        let t = anim::bool_anim(ctx, Id::new("details_t"), open, 11.0);
+        // A constant-rate timer eased once: it arrives exactly, so the list that follows the
+        // panel's edge doesn't creep for a while and then jump the last pixels.
+        let t = anim::timed_toggle(ctx, Id::new("details_t"), open, PANEL_SECS);
         self.details_shown = 0.0;
-        if t < 0.003 {
+        if t <= 0.0 {
             return;
         }
         let Some(row) = row else { return };
-        // The panel takes its height from the bottom of the list, which keeps its scroll
-        // position: a selected row near the bottom would end up underneath. While the panel
-        // slides up, or its edge is dragged higher, the list follows to keep the row in view.
-        if open && (t < 0.999 || self.details_drag.is_some()) {
-            self.scroll_to = Some(row.id);
+        // The panel takes its height from the bottom of the list: a selected row near the
+        // bottom would end up underneath. While the panel slides up, or its edge is dragged
+        // higher, the list keeps the row above it, in the same frame (see `App::list`).
+        if open && (t < 1.0 || self.details_drag.is_some()) {
+            self.keep_in_view = Some(row.id);
         }
-        let ease = anim::ease_out_cubic(t);
+        let ease = anim::ease_in_out(t);
         // Drag the top edge to resize; the height is remembered (double-click: back to default).
         let max_h = (ctx.screen_rect().height() * 0.55).max(MIN_H + 20.0);
         let panel_h = self.details_drag.unwrap_or(self.settings.details_h).clamp(MIN_H, max_h);
 
-        self.details_shown = panel_h * ease;
+        // In whole pixels: on fractions, the rows above it round different ways each frame.
+        let ppp = ctx.pixels_per_point();
+        let shown = ((panel_h * ease * ppp).round() / ppp).max(1.0);
+        self.details_shown = shown;
         egui::TopBottomPanel::bottom("details")
-            .exact_height((panel_h * ease).max(1.0))
+            .exact_height(shown)
             .resizable(false)
             .show_separator_line(false)
             .frame(Frame::default().fill(pal.surface))

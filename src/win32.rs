@@ -745,6 +745,88 @@ mod imp {
         }
     }
 
+    /// Puts files on the clipboard as Explorer's Copy does, so Paste in a folder, a mail or a
+    /// chat app copies them. False if the clipboard couldn't be opened.
+    pub fn copy_files(paths: &[std::path::PathBuf]) -> bool {
+        #[link(name = "user32")]
+        extern "system" {
+            fn OpenClipboard(hwnd: isize) -> i32;
+            fn CloseClipboard() -> i32;
+            fn EmptyClipboard() -> i32;
+            fn SetClipboardData(format: u32, mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+            fn RegisterClipboardFormatW(name: *const u16) -> u32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalAlloc(flags: u32, bytes: usize) -> *mut core::ffi::c_void;
+            fn GlobalLock(h: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+            fn GlobalUnlock(h: *mut core::ffi::c_void) -> i32;
+            fn GlobalFree(h: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        }
+        const CF_HDROP: u32 = 15;
+        const GMEM_MOVEABLE: u32 = 0x0002;
+        const GMEM_ZEROINIT: u32 = 0x0040;
+        // DROPFILES: offset of the list (20 bytes, the size of this header), a point, two BOOLs
+        // (fNC, fWide), then the paths in UTF-16, each ending in a NUL, with one more at the end.
+        let mut list: Vec<u16> = Vec::new();
+        for p in paths {
+            list.extend(std::os::windows::ffi::OsStrExt::encode_wide(p.as_os_str()));
+            list.push(0);
+        }
+        list.push(0);
+        let mut bytes: Vec<u8> = Vec::with_capacity(20 + list.len() * 2);
+        for v in [20u32, 0, 0, 0, 1] {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        bytes.extend(list.iter().flat_map(|u| u.to_le_bytes()));
+        // Pasting copies the files rather than moving them.
+        let effect = 1u32.to_le_bytes(); // DROPEFFECT_COPY
+        let Some(h) = main() else { return false };
+        unsafe {
+            let global = |data: &[u8]| -> *mut core::ffi::c_void {
+                let mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, data.len());
+                if !mem.is_null() {
+                    let p = GlobalLock(mem) as *mut u8;
+                    if p.is_null() {
+                        GlobalFree(mem);
+                        return std::ptr::null_mut();
+                    }
+                    std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
+                    GlobalUnlock(mem);
+                }
+                mem
+            };
+            let mut opened = false;
+            for _ in 0..5 {
+                if OpenClipboard(h) != 0 {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            if !opened {
+                return false;
+            }
+            EmptyClipboard();
+            let drop = global(&bytes);
+            // The clipboard owns the memory once it is set; free it only if that failed.
+            let ok = !drop.is_null() && !SetClipboardData(CF_HDROP, drop).is_null();
+            if !ok && !drop.is_null() {
+                GlobalFree(drop);
+            }
+            if ok {
+                let name: Vec<u16> = "Preferred DropEffect".encode_utf16().chain(Some(0)).collect();
+                let format = RegisterClipboardFormatW(name.as_ptr());
+                let fx = global(&effect);
+                if format != 0 && !fx.is_null() && SetClipboardData(format, fx).is_null() {
+                    GlobalFree(fx);
+                }
+            }
+            CloseClipboard();
+            ok
+        }
+    }
+
     /// Drags files out of the window (to Explorer, chat apps, editors) with the shell's own data
     /// object, as if dragged from Explorer. All files must be in one folder. Blocks until the
     /// drop. Copy and link only: moving would take the file away from under Downtrail.

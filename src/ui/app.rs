@@ -54,7 +54,8 @@ impl Filter {
             "unfinished" => Filter::Unfinished,
             _ => {
                 if let Some(c) = k.strip_prefix("cat:") {
-                    Category::ALL.iter().copied().find(|x| format!("{x:?}") == c).map_or(Filter::All, Filter::Category)
+                    // "cat:Custom(3)" for the user's own (gone since: all downloads).
+                    Category::all().into_iter().find(|x| format!("{x:?}") == c).map_or(Filter::All, Filter::Category)
                 } else if let Some(q) = k.strip_prefix("queue:").and_then(|q| q.parse().ok()) {
                     Filter::Queue(q)
                 } else if let Some(t) = k.strip_prefix("tag:").and_then(|t| t.parse().ok()) {
@@ -112,6 +113,12 @@ pub(crate) enum Action {
     RenameFile(u64),
     /// Point at the file of a finished download that was moved or renamed elsewhere.
     LocateFile(u64),
+    /// Pick a folder and move the finished files among these into it.
+    MoveFiles(Vec<u64>),
+    /// Put the finished files among these on the clipboard, as Explorer's Copy does.
+    CopyFiles(Vec<u64>),
+    /// Copy where these downloads' files are (one path per line).
+    CopyPath(Vec<u64>),
     CopyLink(Vec<u64>),
     MoveToQueue(Vec<u64>, u64),
     Add(AddRequest),
@@ -142,6 +149,12 @@ pub struct App {
     pub(crate) cursor: Option<u64>,
     /// A row the list should scroll into view on the next frame.
     pub(crate) scroll_to: Option<u64>,
+    /// A row to keep above the bottom of the list while its view changes height (the details
+    /// panel sliding open or being resized); applied in the same frame, without a scroll animation.
+    pub(crate) keep_in_view: Option<u64>,
+    /// The list's scroll position, view height, content height and the screen top of its
+    /// content, as of the last frame.
+    pub(crate) list_scroll: Option<[f32; 4]>,
     pub(crate) cache: RowCache,
     pub(crate) seen: HashMap<u64, f64>,
     pub(crate) removing: HashMap<u64, (f64, bool)>,
@@ -155,6 +168,9 @@ pub struct App {
     pub(crate) delete_dialog: Option<DeleteDialog>,
     refresh_dialog: Option<RefreshDialog>,
     rename_dialog: Option<RenameDialog>,
+    /// Files being moved together ("Move to folder…"): progress, the folder, when it started,
+    /// and whether "Moving…" has been shown.
+    move_batch: Option<(std::sync::Arc<parking_lot::Mutex<crate::engine::MoveBatch>>, std::path::PathBuf, std::time::Instant, bool)>,
     /// The window had focus last frame (files are looked for again when it gets it back).
     was_focused: bool,
     /// Column layout while a header is being dragged (saved on release).
@@ -230,7 +246,8 @@ pub struct App {
     pub(crate) details_id: Option<u64>,
     /// Details panel tab: 0 Info, 1 Connections, 2 Log.
     pub(crate) details_tab: usize,
-    pal: Option<Palette>,
+    /// The palette this frame is drawn with (set at the start of each frame).
+    pub(crate) pal: Option<Palette>,
     applied_pal: Option<Palette>,
     japanese_fonts: Option<bool>,
     compact_applied: Option<bool>,
@@ -383,6 +400,8 @@ impl App {
             anchor: None,
             cursor: None,
             scroll_to: None,
+            keep_in_view: None,
+            list_scroll: None,
             cache: RowCache::default(),
             seen: HashMap::new(),
             removing: HashMap::new(),
@@ -395,6 +414,7 @@ impl App {
             delete_dialog: None,
             refresh_dialog: None,
             rename_dialog: None,
+            move_batch: None,
             was_focused: true,
             col_override: None,
             drag_out: None,
@@ -807,7 +827,10 @@ impl App {
                     self.toasts.push(trf("toast.extract_failed", &[("name", &name)]), ToastKind::Error, now);
                     self.toasts.set_detail(error);
                 }
-                Event::QueueFinished(name) => {
+                Event::QueueFinished(name, then) => {
+                    // Sleep or shut down: armed like the tray's "When downloads finish", so it
+                    // waits for any other running download and counts down with a way to cancel.
+                    super::tray::arm_after_done(then);
                     if self.settings.celebrate {
                         let c = ctx.screen_rect().center_top() + egui::vec2(0.0, 90.0);
                         self.burst(c, now);
@@ -1112,6 +1135,46 @@ impl App {
         }
     }
 
+    /// Reports how "Move to folder…" went: "Moving…" when it takes more than a second (another
+    /// drive), then how many moved and, for any that didn't, why.
+    fn move_batch_progress(&mut self, ctx: &Context) {
+        let Some((state, dir, started, announced)) = &mut self.move_batch else { return };
+        let now = ctx.input(|i| i.time);
+        let s = state.lock().clone();
+        if !s.finished {
+            // Wall time from when the folder was picked: the frame's time was read before the
+            // picker opened, and the engine only wakes the window after each file.
+            let wait = std::time::Duration::from_secs(1).saturating_sub(started.elapsed());
+            if !*announced && !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+            } else if !*announced {
+                *announced = true;
+                let text = if s.total == 1 { tr("ren.moving").to_string() } else { trf("toast.moving_files", &[("n", &s.total)]) };
+                self.toasts.push(text, ToastKind::Info, now);
+            }
+            return;
+        }
+        let folder = short_path(dir);
+        if s.failed.is_empty() {
+            let key = if s.moved == 1 { "toast.one_moved" } else { "toast.files_moved" };
+            self.toasts.push(trf(key, &[("n", &s.moved), ("path", &folder)]), ToastKind::Success, now);
+        } else {
+            let text = if s.moved == 0 {
+                tr("toast.moved_none").to_string()
+            } else {
+                trf("toast.moved_some", &[("moved", &s.moved), ("total", &s.total), ("path", &folder)])
+            };
+            self.toasts.push(text, ToastKind::Error, now);
+            let (name, e) = &s.failed[0];
+            let mut detail = format!("{name}: {}", super::dialogs::file_error_text(e));
+            if s.failed.len() > 1 {
+                detail.push_str(&trf("toast.and_more", &[("n", &(s.failed.len() - 1))]));
+            }
+            self.toasts.set_detail(detail);
+        }
+        self.move_batch = None;
+    }
+
     fn apply_actions(&mut self, ctx: &Context, cache: &RowCache, now: f64) {
         // egui runs a frame twice when a pass asks to be discarded (e.g. something new laid out
         // for the first time), with the same input: the clicks come again in the next pass.
@@ -1121,6 +1184,15 @@ impl App {
             return;
         }
         let find = |id: u64| cache.row(id);
+        // Several rows go onto the clipboard in the order the list shows them.
+        let in_list_order = |ids: &[u64]| -> Vec<&RowData> {
+            let mut rows: Vec<&RowData> = ids.iter().filter_map(|id| find(*id)).collect();
+            if rows.len() > 1 {
+                let pos: std::collections::HashMap<u64, usize> = cache.visible_ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+                rows.sort_by_key(|r| pos.get(&r.id).copied().unwrap_or(usize::MAX));
+            }
+            rows
+        };
         for action in std::mem::take(&mut self.actions) {
             match action {
                 Action::Start(ids) => {
@@ -1220,11 +1292,59 @@ impl App {
                         util::reveal_in_folder(&r.rec.path());
                     }
                 }
-                Action::CopyLink(ids) => {
-                    let links: Vec<String> = ids
+                Action::MoveFiles(ids) => {
+                    // Finished files that are there and not being checked; the others stay.
+                    let rows: Vec<&RowData> = ids
                         .iter()
-                        .filter_map(|id| find(*id).map(|r| r.rec.url.clone()))
+                        .filter_map(|id| find(*id))
+                        .filter(|r| r.rec.status == Status::Completed && !r.missing && !r.rec.checksum_checking)
                         .collect();
+                    let busy = self.move_batch.as_ref().is_some_and(|(s, ..)| !s.lock().finished);
+                    if rows.is_empty() || busy {
+                        let key = if busy { "file.busy" } else { "toast.nothing_to_move" };
+                        self.toasts.push(tr(key), ToastKind::Error, now);
+                    } else if let Some(first) = rows.first() {
+                        let mut pick = super::file_dialog();
+                        if first.rec.save_dir.is_dir() {
+                            pick = pick.set_directory(&first.rec.save_dir);
+                        }
+                        if let Some(dir) = pick.pick_folder() {
+                            let state = std::sync::Arc::default();
+                            self.engine.move_files(rows.iter().map(|r| r.id).collect(), dir.clone(), std::sync::Arc::clone(&state));
+                            self.move_batch = Some((state, dir, std::time::Instant::now(), false));
+                        }
+                    }
+                }
+                Action::CopyFiles(ids) => {
+                    let paths: Vec<std::path::PathBuf> = in_list_order(&ids)
+                        .into_iter()
+                        .filter(|r| r.rec.status == Status::Completed && !r.missing)
+                        .map(|r| r.rec.path())
+                        .filter(|p| p.is_file())
+                        .collect();
+                    if paths.is_empty() {
+                        self.engine.check_files();
+                        self.toasts.push(tr("toast.file_missing"), ToastKind::Error, now);
+                    } else if crate::win32::copy_files(&paths) {
+                        let msg = if paths.len() == 1 { tr("toast.file_copied").to_string() } else { trf("toast.files_copied", &[("n", &paths.len())]) };
+                        self.toasts.push(msg, ToastKind::Info, now);
+                    } else {
+                        self.toasts.push(tr("toast.clipboard_busy"), ToastKind::Error, now);
+                    }
+                }
+                Action::CopyPath(ids) => {
+                    let paths: Vec<String> = in_list_order(&ids).into_iter().map(|r| r.rec.path().display().to_string()).collect();
+                    if !paths.is_empty() {
+                        let text = paths.join("\n");
+                        // Not offered back as a link to download.
+                        crate::dropzone::ignore_clipboard(&text);
+                        ctx.copy_text(text);
+                        let msg = if paths.len() == 1 { tr("toast.path_copied").to_string() } else { trf("toast.paths_copied", &[("n", &paths.len())]) };
+                        self.toasts.push(msg, ToastKind::Info, now);
+                    }
+                }
+                Action::CopyLink(ids) => {
+                    let links: Vec<String> = in_list_order(&ids).into_iter().map(|r| r.rec.url.clone()).collect();
                     if !links.is_empty() {
                         crate::dropzone::ignore_clipboard(&links.join("\n"));
                         ctx.copy_text(links.join("\n"));
@@ -1482,6 +1602,7 @@ impl App {
                 self.rename_dialog = None;
             }
         }
+        self.move_batch_progress(ctx);
         if let Some(d) = &mut self.delete_dialog {
             if let Some(confirm) = d.show(ctx, pal) {
                 d.open = false;
@@ -2091,7 +2212,7 @@ impl App {
         if cache.counts.failed > 0 {
             items.insert(9, (tr("pal.retry_failed").into(), "", PaletteCmd::RetryFailed));
         }
-        for c in Category::ALL {
+        for c in Category::all() {
             items.push((trf("pal.go", &[("place", &c.label())]), "", PaletteCmd::Go(Filter::Category(c))));
         }
         for qu in &self.queues {
@@ -2183,7 +2304,7 @@ impl App {
                     ui.set_width(w - 20.0);
                     let edit = ui.add(
                         egui::TextEdit::singleline(&mut query)
-                            .hint_text(tr("pal.hint"))
+                            .hint_text(super::widgets::hint(&pal, tr("pal.hint")))
                             .desired_width(f32::INFINITY)
                             .font(egui::FontId::proportional(16.0))
                             .frame(false)
@@ -2250,11 +2371,9 @@ impl App {
                 }
                 PaletteCmd::Usage => self.usage_dialog = Some(super::dialogs::UsageDialog::new()),
                 PaletteCmd::Filters => self.filter_bar = !self.filter_bar,
-                PaletteCmd::ResumeAll => {
-                    // One waiting for its own time keeps waiting.
-                    let ids: Vec<u64> = cache.rows.iter().filter(|r| r.rec.status != Status::Completed && !r.running && r.rec.start_at.is_none()).map(|r| r.id).collect();
-                    self.actions.push(Action::Start(ids));
-                }
+                // The same as the toolbar's and the tray's: paused downloads only. Failed ones
+                // have "Retry failed".
+                PaletteCmd::ResumeAll => self.engine.resume_all(),
                 PaletteCmd::RetryFailed => self.engine.retry_failed(),
                 PaletteCmd::StartQueue(q) => self.actions.push(Action::StartQueue(q)),
                 PaletteCmd::StopQueue(q) => self.actions.push(Action::StopQueue(q)),

@@ -133,6 +133,16 @@ impl App {
         let cols = columns(&ctx, ui.available_width(), &prefs);
         let row_h = if self.settings.compact_rows { ROW_H_COMPACT } else { ROW_H };
         self.file_icons.poll(&ctx);
+        // Where the row to keep in view was last frame (on screen), before that is cleared. One
+        // that wasn't on screen (End just jumped to it) is scrolled to the ordinary way.
+        let keep_id = self.keep_in_view.take();
+        let keep = keep_id.and_then(|id| self.row_rects.get(&id).copied());
+        if let (Some(id), None) = (keep_id, keep) {
+            self.scroll_to = Some(id);
+        }
+        // While the view changes height, scrolling to a row is immediate: a scroll animation
+        // runs on its own and would pull against the position worked out below.
+        let instant = keep_id.is_some();
         self.row_rects.clear();
         self.filter_bar_ui(ui, pal);
         self.header(ui, pal, &cols, &prefs);
@@ -165,10 +175,25 @@ impl App {
         let folding = fold.iter().any(|o| *o > 0.0 && *o < 1.0);
         let ppp = ctx.pixels_per_point();
 
-        ScrollArea::vertical()
-            .drag_to_scroll(false)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
+        // The view changes height while the details panel slides or is resized. A scroll area
+        // corrects its position only at the end of a frame, so the rows would trail the panel's
+        // edge by a frame. Work out the position for the new height here instead: a list
+        // scrolled to its end stays at its end, and the row to keep in view stays above the edge.
+        let mut scroll = ScrollArea::vertical().drag_to_scroll(false).auto_shrink([false, false]);
+        if let Some([offset, view_h, content_h, content_top]) = self.list_scroll {
+            let new_h = list_rect.height();
+            if (new_h - view_h).abs() > 0.01 {
+                let max = (content_h - new_h).max(0.0);
+                let at_end = offset >= content_h - view_h - 0.5;
+                let mut off = if at_end { max } else { offset.min(max) };
+                if let Some(r) = keep {
+                    off = off.max(r.bottom() - content_top - new_h);
+                }
+                scroll = scroll.vertical_scroll_offset(off.clamp(0.0, max));
+            }
+        }
+
+        let out = scroll.show(ui, |ui| {
                 let width = ui.available_width();
                 // Rows only shrink while a removal animates; otherwise every row is row_h tall and
                 // the on-screen range can be computed directly instead of walking the whole list.
@@ -252,7 +277,11 @@ impl App {
                         // scrolling only as far as the row left the heading cut off above.
                         let head = if group_heads.iter().any(|(hy, ..)| (hy + GROUP_H - y).abs() < 0.5) { GROUP_H } else { 0.0 };
                         let row = Rect::from_min_size(area.min + vec2(0.0, y - head), vec2(width, row_h + head));
-                        ui.scroll_to_rect(row, None);
+                        if instant {
+                            ui.scroll_to_rect_animation(row, None, egui::style::ScrollAnimation::none());
+                        } else {
+                            ui.scroll_to_rect(row, None);
+                        }
                     }
                 }
                 let clip = ui.clip_rect();
@@ -332,7 +361,9 @@ impl App {
                         self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]);
                     }
                 }
+                area.top()
             });
+        self.list_scroll = Some([out.state.offset.y, out.inner_rect.height(), out.content_size.y, out.inner]);
         if bar_t > 0.01 {
             self.selection_bar(ui, pal, cache, list_rect, bar_t);
         }
@@ -1032,6 +1063,11 @@ impl App {
                 self.actions.push(Action::RenameFile(row.id));
                 ui.close_menu();
             }
+            // Any number at once; unfinished ones in the selection stay where they are.
+            if item(ui, (completed && !row.rec.checksum_checking) || ids.len() > 1, Icon::Folder, tr("menu.move_files"), "") {
+                self.actions.push(Action::MoveFiles(ids.clone()));
+                ui.close_menu();
+            }
         }
         if item(ui, true, Icon::CatDocument, tr("menu.log"), "") {
             self.actions.push(Action::ShowLog(row.id));
@@ -1084,7 +1120,12 @@ impl App {
             if !all_tags.is_empty() {
                 ui.separator();
             }
-            let resp = ui.add(egui::TextEdit::singleline(&mut self.new_tag).hint_text(tr("menu.new_tag")).desired_width(170.0));
+            let mut edit = egui::TextEdit::singleline(&mut self.new_tag).desired_width(170.0);
+            edit = match self.pal {
+                Some(pal) => edit.hint_text(widgets::hint(&pal, tr("menu.new_tag"))),
+                None => edit.hint_text(tr("menu.new_tag")),
+            };
+            let resp = ui.add(edit);
             if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.new_tag.trim().is_empty() {
                 let t = std::mem::take(&mut self.new_tag);
                 self.engine.set_tag(&ids, &t, true);
@@ -1114,6 +1155,15 @@ impl App {
         widgets::menu_icon(ui, &r.response, Icon::Gauge, None);
         if item(ui, true, Icon::Link, tr("menu.copy"), "Ctrl+C") {
             self.actions.push(Action::CopyLink(ids.clone()));
+            ui.close_menu();
+        }
+        // The file itself, to paste into a folder, a mail or a chat; and where it is.
+        if item(ui, (completed && !row.missing) || ids.len() > 1, Icon::OpenFile, tr("menu.copy_file"), "") {
+            self.actions.push(Action::CopyFiles(ids.clone()));
+            ui.close_menu();
+        }
+        if item(ui, true, Icon::CatOther, tr("menu.copy_path"), "") {
+            self.actions.push(Action::CopyPath(ids.clone()));
             ui.close_menu();
         }
         let has_ck = row.rec.checksum.is_some();

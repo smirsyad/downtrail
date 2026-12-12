@@ -328,7 +328,7 @@ impl App {
                 .frame(false)
                 .font(font)
                 .margin(egui::Margin::ZERO)
-                .hint_text(hint)
+                .hint_text(widgets::hint(pal, hint))
                 .desired_width(edit_rect.width()),
         ), tr("search.hint"));
         if let Some(g) = count {

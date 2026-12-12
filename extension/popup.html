@@ -87,6 +87,20 @@
       body.is-offline .offline-note {
         display: block;
       }
+      .skip {
+        width: 100%;
+        margin-top: 10px;
+        padding: 7px 10px;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .skip[aria-pressed="true"] {
+        color: var(--text);
+        border-color: var(--accent);
+      }
+      .skip[hidden] {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -113,6 +127,7 @@
           <span class="knob"></span>
         </button>
       </div>
+      <button id="skipNext" class="btn skip" type="button" aria-pressed="false">Let the next download stay in the browser</button>
     </section>
 
     <section class="card anim" style="--i: 2">
