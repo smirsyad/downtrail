@@ -40,7 +40,14 @@ foreach ($s in 1, 2) {
     $fmt.Alignment = 'Center'
     $title = New-Object System.Drawing.Font 'Segoe UI Semibold', (17 * $s), ([System.Drawing.GraphicsUnit]::Pixel)
     $sub = New-Object System.Drawing.Font 'Segoe UI', (10.5 * $s), ([System.Drawing.GraphicsUnit]::Pixel)
-    $g.DrawString('Downtrail', $title, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(231, 234, 241))), (New-Object System.Drawing.RectangleF 0, (186 * $s), $w, (30 * $s)), $fmt)
+    # The wordmark as in the app: "Down" in the text colour, "trail" in the accent (a lighter
+    # #8C96FF, about 6.5:1 on this background, where the plain accent would be too dark).
+    $typo = [System.Drawing.StringFormat]::GenericTypographic
+    $wDown = $g.MeasureString('Down', $title, 1000, $typo).Width
+    $wTrail = $g.MeasureString('trail', $title, 1000, $typo).Width
+    $x = ($w - $wDown - $wTrail) / 2
+    $g.DrawString('Down', $title, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(231, 234, 241))), $x, (186 * $s), $typo)
+    $g.DrawString('trail', $title, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(140, 150, 255))), ($x + $wDown), (186 * $s), $typo)
     $g.DrawString('Download manager', $sub, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(152, 158, 174))), (New-Object System.Drawing.RectangleF 0, (212 * $s), $w, (20 * $s)), $fmt)
     $bmp.Save((Join-Path $out "wizard-$($s * 100).png"), [System.Drawing.Imaging.ImageFormat]::Png)
     $g.Dispose(); $bmp.Dispose()
