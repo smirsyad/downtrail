@@ -15,7 +15,7 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 ## 功能亮点
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60 秒的 Downtrail 功能演示：单个文件多连接、单连接与八连接对比、CPU 与内存占用、连接详情面板、立即或定时开始下载、队列与计划任务、切换主题以及下载用量。视频中的文字为英文。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60 秒的 Downtrail 功能演示：单个文件多连接、单连接与八连接对比、连接详情面板、立即或定时开始下载、队列与计划任务、切换主题、下载用量以及 CPU 与内存占用。视频中的文字为英文。" width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">观看有声版（MP4，60 秒）</a></p>
 
 ## 截图

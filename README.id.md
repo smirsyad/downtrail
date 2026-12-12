@@ -15,7 +15,7 @@ Ekstensi peramban pendamping (Chrome, Edge, peramban Chromium lainnya, dan Firef
 
 ## Sorotan fitur
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail selama 60 detik: beberapa koneksi per berkas, satu koneksi dibanding delapan, pemakaian CPU dan memori, panel detail koneksi, memulai unduhan sekarang atau pada waktu tertentu, antrean dan penjadwal, mengganti tema, dan pemakaian unduhan. Teks di video berbahasa Inggris." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail selama 60 detik: beberapa koneksi per berkas, satu koneksi dibanding delapan, panel detail koneksi, memulai unduhan sekarang atau pada waktu tertentu, antrean dan penjadwal, mengganti tema, pemakaian unduhan, serta pemakaian CPU dan memori. Teks di video berbahasa Inggris." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 60 dtk)</a></p>
 
 ## Tangkapan layar

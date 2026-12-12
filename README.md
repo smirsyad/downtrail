@@ -15,7 +15,7 @@ The companion browser extension (Chrome, Edge and other Chromium browsers, and F
 
 ## Highlights
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="A 60-second tour of Downtrail: several connections per file, one connection against eight, CPU and memory use, the connection details panel, starting a download now or at a set time, queues and the scheduler, switching themes, and download usage." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="A 60-second tour of Downtrail: several connections per file, one connection against eight, the connection details panel, starting a download now or at a set time, queues and the scheduler, switching themes, download usage, and CPU and memory use." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Watch with sound (MP4, 60 s)</a></p>
 
 ## Screenshots
