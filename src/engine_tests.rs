@@ -1091,6 +1091,370 @@ fn probe_tells_web_pages_from_files() {
     assert!(!page("/app.zip"));
 }
 
+// Streams (HLS and DASH)
+
+fn stream_opts(e: &Env, url: String, name: &str, conns: u8) -> AddOptions {
+    AddOptions {
+        after: 0,
+        checksum: None,
+        checksum_source: None,
+        find_checksum: false,
+        overwrite: false,
+        url,
+        file_name: Some(name.into()),
+        save_dir: e.dir.clone(),
+        connections: conns,
+        queue_id: None,
+        start: true,
+        size_hint: None,
+        resumable_hint: false,
+        headers: Vec::new(),
+    }
+}
+
+fn piece_bytes(seed: usize, len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i.wrapping_mul(7) ^ (seed * 41) ^ (i >> 7)) as u8).collect()
+}
+
+/// A `Routes` entry for a plain file.
+fn route(routes: &mut Routes, path: &str, ctype: &'static str, body: Vec<u8>) {
+    routes.insert(path.into(), (200, ctype, String::new(), body));
+}
+
+fn serve_routes(e: &Env, routes: Routes) -> u16 {
+    e.rt.block_on(serve_paths(Arc::new(routes), false, Arc::new(std::sync::atomic::AtomicUsize::new(0))))
+}
+
+fn wait_error(e: &Env, id: u64, secs: u64) -> String {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        let item = e.engine.items().into_iter().find(|i| i.id == id).unwrap();
+        if let Status::Failed(err) = &item.rec.lock().status {
+            return err.clone();
+        }
+        assert!(Instant::now() < deadline, "no failure; status {:?}", item.rec.lock().status);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn hls_playlist(pieces: usize, ext: &str, extra: &str) -> String {
+    let mut s = format!("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n{extra}");
+    for i in 0..pieces {
+        s.push_str(&format!("#EXTINF:4.0,\n/p/{i}.{ext}\n"));
+    }
+    s.push_str("#EXT-X-ENDLIST\n");
+    s
+}
+
+#[test]
+fn hls_pieces_are_joined_in_order_into_a_ts_file() {
+    let e = env("hls_ts");
+    let mut routes = Routes::new();
+    let parts: Vec<Vec<u8>> = (0..9).map(|i| piece_bytes(i, 30_000 + i * 777)).collect();
+    for (i, p) in parts.iter().enumerate() {
+        route(&mut routes, &format!("/p/{i}.ts"), "video/mp2t", p.clone());
+    }
+    route(&mut routes, "/show/index.m3u8", "application/vnd.apple.mpegurl", hls_playlist(9, "ts", "").into_bytes());
+    let port = serve_routes(&e, routes);
+    // Added as a plain link: the engine sees the playlist by its name.
+    let id = e.engine.add(stream_opts(&e, format!("http://127.0.0.1:{port}/show/index.m3u8"), "index.m3u8", 4));
+    let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "index.ts");
+    let all: Vec<u8> = parts.concat();
+    assert_eq!(std::fs::read(rec.path()).unwrap(), all);
+    assert_eq!(rec.total_size, Some(all.len() as u64));
+    assert!(rec.segments.is_empty());
+}
+
+#[test]
+fn hls_master_playlist_picks_the_quality() {
+    let e = env("hls_master");
+    let mut routes = Routes::new();
+    let master = "#EXTM3U\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n/v/360.m3u8\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n/v/1080.m3u8\n\
+        #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\n/v/720.m3u8\n";
+    route(&mut routes, "/master.m3u8", "application/x-mpegURL", master.as_bytes().to_vec());
+    let mut expect = std::collections::HashMap::new();
+    for h in [360usize, 720, 1080] {
+        let body = piece_bytes(h, 20_000);
+        route(&mut routes, &format!("/v/{h}/0.ts"), "video/mp2t", body.clone());
+        expect.insert(h, body);
+        let pl = format!("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n/v/{h}/0.ts\n#EXT-X-ENDLIST\n");
+        route(&mut routes, &format!("/v/{h}.m3u8"), "application/x-mpegURL", pl.into_bytes());
+    }
+    let port = serve_routes(&e, routes);
+    let url = format!("http://127.0.0.1:{port}/master.m3u8");
+    for (choice, want) in [(StreamChoice::Best, 1080), (StreamChoice::Height(720), 720), (StreamChoice::Height(500), 360), (StreamChoice::Height(4000), 1080)] {
+        let job = StreamJob { source: url.clone(), choice, ..Default::default() };
+        let id = e.engine.add_stream(stream_opts(&e, url.clone(), &format!("clip{want}-{choice:?}.ts"), 2), job);
+        let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+        assert_eq!(std::fs::read(rec.path()).unwrap(), expect[&want], "{choice:?}");
+    }
+    // The dialog's list: best first, estimates from bitrate and length, no audio-only entry.
+    let info = e.rt.block_on(streams::inspect(&e.engine, &url, &Vec::new())).unwrap();
+    let labels: Vec<_> = info.qualities.iter().map(|q| q.label.as_str()).collect();
+    assert_eq!(labels, ["1080p", "720p", "360p"]);
+    assert_eq!(info.qualities[0].choice, StreamChoice::Best);
+    assert_eq!(info.qualities[1].choice, StreamChoice::Height(720));
+    assert_eq!(info.qualities[0].est_bytes, Some((5_000_000f64 * 4.0 / 8.0) as u64));
+    // No audio-only version in this one: a plain error.
+    let job = StreamJob { source: url.clone(), choice: StreamChoice::AudioOnly, ..Default::default() };
+    let id = e.engine.add_stream(stream_opts(&e, url, "audio.ts", 2), job);
+    assert!(wait_error(&e, id, 20).contains("no audio-only"));
+}
+
+#[test]
+fn hls_aes128_pieces_are_decrypted() {
+    use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
+    let e = env("hls_aes");
+    let key = *b"0123456789abcdef";
+    let explicit_iv = [7u8; 16];
+    let plain: Vec<Vec<u8>> = (0..5).map(|i| piece_bytes(i, 10_000 + i * 13)).collect();
+    let mut routes = Routes::new();
+    let mut pl = String::from("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:10\n");
+    for (i, p) in plain.iter().enumerate() {
+        // The first two use the playlist's IV, the rest the pieces' sequence numbers.
+        let (iv, line) = if i < 2 {
+            (explicit_iv, if i == 0 { "#EXT-X-KEY:METHOD=AES-128,URI=\"/key.bin\",IV=0x07070707070707070707070707070707\n" } else { "" }.to_string())
+        } else {
+            let seq = (10 + i) as u128;
+            (seq.to_be_bytes(), if i == 2 { "#EXT-X-KEY:METHOD=AES-128,URI=\"/key.bin\"\n".to_string() } else { String::new() })
+        };
+        let enc = cbc::Encryptor::<aes::Aes128>::new((&key).into(), (&iv).into()).encrypt_padded_vec_mut::<Pkcs7>(p);
+        route(&mut routes, &format!("/p/{i}.ts"), "video/mp2t", enc);
+        pl.push_str(&line);
+        pl.push_str(&format!("#EXTINF:4,\n/p/{i}.ts\n"));
+    }
+    pl.push_str("#EXT-X-ENDLIST\n");
+    route(&mut routes, "/key.bin", "application/octet-stream", key.to_vec());
+    route(&mut routes, "/enc.m3u8", "application/x-mpegURL", pl.into_bytes());
+    let port = serve_routes(&e, routes);
+    let id = e.engine.add(stream_opts(&e, format!("http://127.0.0.1:{port}/enc.m3u8"), "enc", 3));
+    let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), plain.concat());
+}
+
+#[test]
+fn hls_fragmented_mp4_gets_its_init_section_first_and_an_mp4_name() {
+    let e = env("hls_fmp4");
+    let mut routes = Routes::new();
+    let init = piece_bytes(99, 700);
+    let frags: Vec<Vec<u8>> = (0..4).map(|i| piece_bytes(i, 9_000)).collect();
+    route(&mut routes, "/init.mp4", "video/mp4", init.clone());
+    let mut pl = String::from("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI=\"init.mp4\"\n");
+    for (i, f) in frags.iter().enumerate() {
+        route(&mut routes, &format!("/seg{i}.m4s"), "video/iso.segment", f.clone());
+        pl.push_str(&format!("#EXTINF:4,\nseg{i}.m4s\n"));
+    }
+    pl.push_str("#EXT-X-ENDLIST\n");
+    route(&mut routes, "/movie.m3u8", "application/x-mpegURL", pl.into_bytes());
+    let port = serve_routes(&e, routes);
+    let id = e.engine.add(stream_opts(&e, format!("http://127.0.0.1:{port}/movie.m3u8"), "movie.m3u8", 2));
+    let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "movie.mp4");
+    let mut want = init;
+    want.extend(frags.concat());
+    assert_eq!(std::fs::read(rec.path()).unwrap(), want);
+}
+
+#[test]
+fn hls_byte_range_pieces_read_their_slices() {
+    let e = env("hls_range");
+    let data = Arc::new(pattern(60_000));
+    let file_port = e.rt.block_on(serve(data.clone(), true, 0));
+    let base = format!("http://127.0.0.1:{file_port}/files/data.bin");
+    // 0-19999, 20000-39999 (offset given), then 40000- by continuing from the previous end.
+    let pl = format!(
+        "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n#EXT-X-BYTERANGE:20000@0\n{base}\n#EXTINF:4,\n#EXT-X-BYTERANGE:20000@20000\n{base}\n#EXTINF:4,\n#EXT-X-BYTERANGE:20000\n{base}\n#EXT-X-ENDLIST\n"
+    );
+    let mut routes = Routes::new();
+    route(&mut routes, "/r.m3u8", "application/x-mpegURL", pl.into_bytes());
+    let port = serve_routes(&e, routes);
+    let id = e.engine.add(stream_opts(&e, format!("http://127.0.0.1:{port}/r.m3u8"), "ranges", 3));
+    let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+}
+
+#[test]
+fn live_and_protected_streams_are_refused_in_plain_words() {
+    let e = env("hls_refused");
+    let mut routes = Routes::new();
+    let live = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:5\n#EXTINF:4,\n/p/0.ts\n#EXTINF:4,\n/p/1.ts\n";
+    route(&mut routes, "/live.m3u8", "application/x-mpegURL", live.as_bytes().to_vec());
+    let sample = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\",KEYFORMAT=\"com.apple.streamingkeydelivery\"\n#EXTINF:4,\n/p/0.ts\n#EXT-X-ENDLIST\n";
+    route(&mut routes, "/drm.m3u8", "application/x-mpegURL", sample.as_bytes().to_vec());
+    let mpd_live = r#"<?xml version="1.0"?><MPD type="dynamic" xmlns="urn:mpeg:dash:schema:mpd:2011"><Period/></MPD>"#;
+    route(&mut routes, "/live.mpd", "application/dash+xml", mpd_live.as_bytes().to_vec());
+    let mpd_drm = r#"<MPD type="static" mediaPresentationDuration="PT8S" xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>
+        <AdaptationSet mimeType="video/mp4"><ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>
+        <Representation id="v" bandwidth="1000" height="720"><BaseURL>v.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"#;
+    route(&mut routes, "/drm.mpd", "application/dash+xml", mpd_drm.as_bytes().to_vec());
+    let port = serve_routes(&e, routes);
+    let token = CancellationToken::new();
+    let try_it = |path: &str| {
+        let url = format!("http://127.0.0.1:{port}{path}");
+        e.rt.block_on(streams::load_media(&e.engine.0, &url, StreamChoice::Best, &Vec::new(), &token)).unwrap_err().to_string()
+    };
+    assert!(try_it("/live.m3u8").contains("live stream"));
+    assert!(try_it("/live.mpd").contains("live stream"));
+    assert!(try_it("/drm.m3u8").contains("copy-protected"));
+    assert!(try_it("/drm.mpd").contains("copy-protected"));
+    // Through the engine, the same words end up on the row.
+    let id = e.engine.add(stream_opts(&e, format!("http://127.0.0.1:{port}/live.m3u8"), "live", 2));
+    assert!(wait_error(&e, id, 20).contains("live stream"));
+}
+
+#[test]
+fn dash_timeline_picks_video_or_audio_by_choice() {
+    let e = env("dash");
+    let mut routes = Routes::new();
+    let mpd = r#"<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT12S">
+ <Period>
+  <AdaptationSet mimeType="video/mp4" segmentAlignment="true">
+   <SegmentTemplate timescale="1000" initialization="v-$RepresentationID$-init.mp4" media="v-$RepresentationID$-$Time$.m4s">
+    <SegmentTimeline><S t="0" d="4000" r="2"/></SegmentTimeline>
+   </SegmentTemplate>
+   <Representation id="hi" bandwidth="3000000" width="1280" height="720" codecs="avc1.4d401f"/>
+   <Representation id="lo" bandwidth="800000" width="640" height="360" codecs="avc1.4d4015"/>
+  </AdaptationSet>
+  <AdaptationSet mimeType="audio/mp4" lang="en">
+   <Representation id="aud" bandwidth="128000" codecs="mp4a.40.2">
+    <SegmentTemplate timescale="48000" duration="192000" startNumber="1" initialization="a-init.mp4" media="a-$Number%03d$.m4s"/>
+   </Representation>
+  </AdaptationSet>
+ </Period>
+</MPD>"#;
+    route(&mut routes, "/m/stream.mpd", "application/dash+xml", mpd.as_bytes().to_vec());
+    let mut want: std::collections::HashMap<&str, Vec<u8>> = std::collections::HashMap::new();
+    for (id, seed) in [("hi", 1usize), ("lo", 2)] {
+        let init = piece_bytes(seed * 10, 300);
+        route(&mut routes, &format!("/m/v-{id}-init.mp4"), "video/mp4", init.clone());
+        let mut all = init;
+        for t in [0, 4000, 8000] {
+            let b = piece_bytes(seed * 100 + t, 5_000);
+            route(&mut routes, &format!("/m/v-{id}-{t}.m4s"), "video/iso.segment", b.clone());
+            all.extend(b);
+        }
+        want.insert(id, all);
+    }
+    let a_init = piece_bytes(77, 200);
+    route(&mut routes, "/m/a-init.mp4", "audio/mp4", a_init.clone());
+    let mut a_all = a_init;
+    for n in 1..=3 {
+        let b = piece_bytes(500 + n, 3_000);
+        route(&mut routes, &format!("/m/a-{n:03}.m4s"), "audio/iso.segment", b.clone());
+        a_all.extend(b);
+    }
+    let port = serve_routes(&e, routes);
+    let url = format!("http://127.0.0.1:{port}/m/stream.mpd");
+    let run = |choice: StreamChoice, name: &str| {
+        let job = StreamJob { source: url.clone(), choice, ..Default::default() };
+        let id = e.engine.add_stream(stream_opts(&e, url.clone(), name, 2), job);
+        wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed)
+    };
+    let hi = run(StreamChoice::Best, "best.mpd");
+    assert_eq!(hi.file_name, "best.mp4");
+    assert_eq!(std::fs::read(hi.path()).unwrap(), want["hi"]);
+    let lo = run(StreamChoice::Height(400), "small.mpd");
+    assert_eq!(std::fs::read(lo.path()).unwrap(), want["lo"]);
+    let au = run(StreamChoice::AudioOnly, "sound.mpd");
+    assert_eq!(au.file_name, "sound.m4a");
+    assert_eq!(std::fs::read(au.path()).unwrap(), a_all);
+    // The dialog's list: both heights and "Audio only"; the videos have their sound apart.
+    let info = e.rt.block_on(streams::inspect(&e.engine, &url, &Vec::new())).unwrap();
+    assert!(info.dash);
+    let labels: Vec<_> = info.qualities.iter().map(|q| (q.label.as_str(), q.no_sound)).collect();
+    assert_eq!(labels, [("720p", true), ("360p", true), ("Audio only", false)]);
+    assert_eq!(info.seconds, 12.0);
+}
+
+#[test]
+fn a_paused_stream_continues_where_it_stopped() {
+    let e = env("hls_resume");
+    let mut routes = Routes::new();
+    let parts: Vec<Vec<u8>> = (0..8).map(|i| piece_bytes(i, 40_000)).collect();
+    for (i, p) in parts.iter().enumerate() {
+        route(&mut routes, &format!("/p/{i}.ts"), "video/mp2t", p.clone());
+    }
+    route(&mut routes, "/slow.m3u8", "application/x-mpegURL", hls_playlist(8, "ts", "").into_bytes());
+    let port = serve_routes(&e, routes);
+    let id = e.engine.add(stream_opts(&e, format!("http://127.0.0.1:{port}/slow.m3u8"), "slow", 1));
+    e.engine.set_speed_limit(&[id], 80); // about 2 pieces a second at 80 KB/s... 40 KB each
+    let mid = wait(&e, id, 30, |i| i.rec.lock().stream.as_ref().is_some_and(|s| s.pieces_done >= 2));
+    e.engine.pause(id);
+    let stopped = wait(&e, id, 10, |i| i.rec.lock().status == Status::Stopped);
+    let done_before = stopped.stream.as_ref().unwrap().pieces_done;
+    assert!(done_before >= 2 && (done_before as usize) < 8, "paused part way: {done_before}");
+    assert_eq!(stopped.stream.as_ref().unwrap().out_len, mid.stream.as_ref().map(|s| s.out_len).unwrap().max(stopped.stream.as_ref().unwrap().out_len));
+    assert!(stopped.total_size.is_some_and(|t| t > stopped.downloaded()), "an estimate while it runs");
+    e.engine.set_speed_limit(&[id], 0);
+    e.engine.start(id);
+    let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), parts.concat());
+}
+
+#[test]
+fn stream_playlist_parsing_details() {
+    let base = url::Url::parse("https://cdn.example/a/b/list.m3u8?token=1").unwrap();
+    let a = streams::attr_list("BANDWIDTH=1000,CODECS=\"avc1.4d401f,mp4a.40.2\",RESOLUTION=1280x720");
+    assert_eq!(a.iter().find(|(k, _)| k == "CODECS").map(|(_, v)| v.as_str()), Some("avc1.4d401f,mp4a.40.2"));
+    assert_eq!(a.len(), 3);
+    // Relative links resolve against the playlist's own address.
+    let streams::Hls::Media(m) = streams::parse_hls("#EXTM3U\n#EXTINF:2.5,\nseg1.ts\n#EXTINF:2.5,\n../x/seg2.ts\n#EXT-X-ENDLIST\n", &base).unwrap() else { panic!() };
+    assert_eq!(m.pieces[0].url, "https://cdn.example/a/b/seg1.ts");
+    assert_eq!(m.pieces[1].url, "https://cdn.example/a/x/seg2.ts");
+    assert_eq!(m.seconds, 5.0);
+    assert!(m.ended && !m.fmp4);
+    // Not a playlist at all.
+    assert!(streams::parse_hls("<html>hi</html>", &base).is_err());
+    assert!(streams::parse_hls("#EXTM3U\n#EXT-X-ENDLIST\n", &base).is_err());
+    assert_eq!(streams::fill_template("v-$RepresentationID$-$Number%05d$-$Time$.m4s", "hd", 0, 7, 123), "v-hd-00007-123.m4s");
+    assert_eq!(streams::iso_seconds("PT1H2M3.5S"), Some(3723.5));
+    assert!(streams::looks_like_stream("https://x.org/a/b.M3U8?sig=abc"));
+    assert!(streams::looks_like_stream("https://x.org/manifest.mpd"));
+    assert!(!streams::looks_like_stream("https://x.org/file.zip?x=.m3u8"));
+}
+
+/// A silent start from the extension looks at the link first: a file passes (and gives its
+/// name), a web page, a missing link or a dead port send it to the dialog (None).
+#[test]
+fn silent_start_checks_the_link_first() {
+    let e = env("silent_look");
+    let mut routes = Routes::new();
+    routes.insert("/login".into(), (200, "text/html; charset=utf-8", String::new(), b"<html>Sign in</html>".to_vec()));
+    routes.insert("/dl/app.zip".into(), (200, "application/zip", String::new(), pattern(1000)));
+    routes.insert(
+        "/get?id=7".into(),
+        (200, "application/octet-stream", "Content-Disposition: attachment; filename=\"named.bin\"\r\n".into(), pattern(500)),
+    );
+    let port = e.rt.block_on(serve_paths(Arc::new(routes), false, Arc::new(std::sync::atomic::AtomicUsize::new(0))));
+    let inner = &e.engine.0;
+    let look = |p: &str| e.rt.block_on(inner.look_before_start(&format!("http://127.0.0.1:{port}{p}"), &Vec::new()));
+    assert!(look("/login").is_none(), "a web page opens the dialog");
+    assert!(look("/nothing.zip").is_none(), "a 404 opens the dialog");
+    assert_eq!(look("/dl/app.zip").map(|i| i.file_name), Some(Some("app.zip".to_string())));
+    assert_eq!(look("/get?id=7").map(|i| i.file_name), Some(Some("named.bin".to_string())), "the server's name wins");
+    // Nothing listening there at all.
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    assert!(e.rt.block_on(inner.look_before_start(&format!("http://127.0.0.1:{dead}/a.zip"), &Vec::new())).is_none());
+}
+
+/// The extensions that pinged are listed with a cleaned-up version and a known browser name.
+#[test]
+fn extension_pings_are_remembered() {
+    let e = env("ext_ping");
+    assert!(e.engine.extensions_seen().is_empty());
+    crate::integration::note_extension(&e.engine.0, "ext=0.1.9&browser=firefox");
+    crate::integration::note_extension(&e.engine.0, "ext=<b>0.1.8</b>&browser=weirdbrowser");
+    let seen = e.engine.extensions_seen();
+    let get = |b: &str| seen.iter().find(|s| s.0 == b).map(|s| s.1.clone());
+    assert_eq!(get("firefox").as_deref(), Some("0.1.9"));
+    assert_eq!(get("other").as_deref(), Some("0.1.8"));
+    assert!(seen.iter().all(|s| s.2 > 0));
+}
+
 /// Live check against real sites (GitHub's asset digest, Node.js's SHASUMS256.txt, Ubuntu's
 /// SHA256SUMS): `cargo test --release live_checksum_lookup -- --ignored --nocapture`.
 #[test]
@@ -1458,6 +1822,69 @@ fn tar_tgz_and_7z_are_unpacked_and_kept_inside_their_folder() {
     assert!(all.iter().any(|(n, d)| n == "a.txt" && d == b"seven") && all.iter().any(|(n, d)| n == "b.txt" && d == b"zip"), "{all:?}");
     assert_eq!(ArchiveKind::of("Data.TGZ").map(|k| k.1), Some("Data".to_string()));
     assert_eq!(ArchiveKind::of("movie.mp4"), None);
+}
+
+/// Stored (uncompressed) RAR files, written by hand: RAR 5 and RAR 4 with `readme.txt` and
+/// `docs/guide.txt`, and a RAR 5 with an extra `../escaped.txt`.
+const RAR5: [u8; 94] = [
+    0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00, 0xc5, 0x1a, 0x33, 0x32, 0x03, 0x01, 0x00, 0x00, 0x90, 0x9d, 0x74, 0x79, 0x17, 0x02, 0x02, 0x05, 0x04, 0x05,
+    0x00, 0x86, 0xa6, 0x10, 0x36, 0x00, 0x01, 0x0a, 0x72, 0x65, 0x61, 0x64, 0x6d, 0x65, 0x2e, 0x74, 0x78, 0x74, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x82, 0xae, 0x1f,
+    0xdf, 0x1b, 0x02, 0x02, 0x05, 0x04, 0x05, 0x00, 0x35, 0xc7, 0x9e, 0xca, 0x00, 0x01, 0x0e, 0x64, 0x6f, 0x63, 0x73, 0x2f, 0x67, 0x75, 0x69, 0x64, 0x65, 0x2e,
+    0x74, 0x78, 0x74, 0x67, 0x75, 0x69, 0x64, 0x65, 0x19, 0xb2, 0x3a, 0x35, 0x03, 0x05, 0x00, 0x00,
+];
+const RAR4: [u8; 125] = [
+    0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00, 0xcf, 0x90, 0x73, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1a, 0xd5, 0x74, 0x00, 0x80, 0x2a,
+    0x00, 0x05, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x02, 0x86, 0xa6, 0x10, 0x36, 0x00, 0x00, 0x21, 0x5a, 0x14, 0x30, 0x0a, 0x00, 0x20, 0x00, 0x00, 0x00,
+    0x72, 0x65, 0x61, 0x64, 0x6d, 0x65, 0x2e, 0x74, 0x78, 0x74, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x1f, 0x55, 0x74, 0x00, 0x80, 0x2e, 0x00, 0x05, 0x00, 0x00, 0x00,
+    0x05, 0x00, 0x00, 0x00, 0x02, 0x35, 0xc7, 0x9e, 0xca, 0x00, 0x00, 0x21, 0x5a, 0x14, 0x30, 0x0e, 0x00, 0x20, 0x00, 0x00, 0x00, 0x64, 0x6f, 0x63, 0x73, 0x2f,
+    0x67, 0x75, 0x69, 0x64, 0x65, 0x2e, 0x74, 0x78, 0x74, 0x67, 0x75, 0x69, 0x64, 0x65, 0xc4, 0x3d, 0x7b, 0x00, 0x40, 0x07, 0x00,
+];
+const RAR5_EVIL: [u8; 130] = [
+    0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00, 0xc5, 0x1a, 0x33, 0x32, 0x03, 0x01, 0x00, 0x00, 0x90, 0x9d, 0x74, 0x79, 0x17, 0x02, 0x02, 0x05, 0x04, 0x05,
+    0x00, 0x86, 0xa6, 0x10, 0x36, 0x00, 0x01, 0x0a, 0x72, 0x65, 0x61, 0x64, 0x6d, 0x65, 0x2e, 0x74, 0x78, 0x74, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x82, 0xae, 0x1f,
+    0xdf, 0x1b, 0x02, 0x02, 0x05, 0x04, 0x05, 0x00, 0x35, 0xc7, 0x9e, 0xca, 0x00, 0x01, 0x0e, 0x64, 0x6f, 0x63, 0x73, 0x2f, 0x67, 0x75, 0x69, 0x64, 0x65, 0x2e,
+    0x74, 0x78, 0x74, 0x67, 0x75, 0x69, 0x64, 0x65, 0xfa, 0x05, 0x1a, 0x46, 0x1b, 0x02, 0x02, 0x04, 0x04, 0x04, 0x00, 0x10, 0x3f, 0xd1, 0xab, 0x00, 0x01, 0x0e,
+    0x2e, 0x2e, 0x2f, 0x65, 0x73, 0x63, 0x61, 0x70, 0x65, 0x64, 0x2e, 0x74, 0x78, 0x74, 0x6e, 0x6f, 0x70, 0x65, 0x19, 0xb2, 0x3a, 0x35, 0x03, 0x05, 0x00, 0x00,
+];
+
+#[test]
+fn rar_names_and_parts_are_recognised() {
+    assert_eq!(ArchiveKind::of("pics.RAR"), Some((ArchiveKind::Rar, "pics".to_string())));
+    assert_eq!(ArchiveKind::of("set.part1.rar"), Some((ArchiveKind::Rar, "set".to_string())));
+    assert_eq!(ArchiveKind::of("set.part01.rar"), Some((ArchiveKind::Rar, "set".to_string())));
+    assert_eq!(ArchiveKind::of("set.part2.rar"), None, "later parts are not unpacked on their own");
+    assert_eq!(ArchiveKind::of("set.part10.rar"), None);
+    assert_eq!(ArchiveKind::of("party.rar").map(|k| k.1), Some("party".to_string()));
+    assert_eq!(ArchiveKind::of(".rar"), None);
+}
+
+#[test]
+fn rar_is_unpacked_with_windows_tar_and_stays_inside_its_folder() {
+    let e = env("unpack_rar");
+    for (file, bytes) in [("five.rar", &RAR5[..]), ("four.rar", &RAR4[..])] {
+        std::fs::write(e.dir.join(file), bytes).unwrap();
+    }
+    std::fs::write(e.dir.join("evil.rar"), RAR5_EVIL).unwrap();
+    let (folder, n) = match extract_archive(&e.dir.join("five.rar")) {
+        Ok(r) => r,
+        // An older Windows has no RAR support in its tar.exe; nothing to check there.
+        Err(err) if format!("{err:#}").contains("can't unpack RAR") || format!("{err:#}").contains("no tar.exe") => return,
+        Err(err) => panic!("{err:#}"),
+    };
+    assert_eq!((folder.clone(), n), (e.dir.join("five"), 2));
+    assert_eq!(std::fs::read(folder.join("readme.txt")).unwrap(), b"hello");
+    assert_eq!(std::fs::read(folder.join("docs").join("guide.txt")).unwrap(), b"guide");
+    let (f4, n4) = extract_archive(&e.dir.join("four.rar")).unwrap();
+    assert_eq!(n4, 2);
+    assert_eq!(std::fs::read(f4.join("docs").join("guide.txt")).unwrap(), b"guide");
+    // The "../escaped.txt" entry is left out; the other two come through.
+    let (fe, ne) = extract_archive(&e.dir.join("evil.rar")).unwrap();
+    assert_eq!(ne, 2);
+    assert!(!e.dir.join("escaped.txt").exists() && !fe.join("escaped.txt").exists());
+    // Not a RAR at all: an error, and no half-made folder left.
+    std::fs::write(e.dir.join("junk.rar"), b"this is not an archive").unwrap();
+    assert!(extract_archive(&e.dir.join("junk.rar")).is_err());
+    assert!(!e.dir.join("junk").exists());
 }
 
 fn walk(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
@@ -1839,4 +2266,188 @@ fn a_finished_file_can_be_renamed_moved_and_found_again() {
     assert_eq!(e.engine.locate_file(id, &elsewhere), Ok(()));
     assert_eq!(e.engine.file_path(id).unwrap(), elsewhere);
     assert!(!e.engine.items().iter().find(|i| i.id == id).unwrap().is_missing());
+}
+
+// Video sites (yt-dlp from the video pack)
+
+/// A stand-in for yt-dlp: a batch file that prints progress lines, writes the file named in
+/// `DT_FAKE_OUT` and reports it (or fails with the text in `DT_FAKE_ERR`).
+#[cfg(windows)]
+fn fake_ytdlp(e: &Env) -> PathBuf {
+    let path = e.dir.join("fake-yt-dlp.cmd");
+    let script = "@echo off\r\n\
+        if defined DT_FAKE_ERR (\r\n  echo %DT_FAKE_ERR% 1>&2\r\n  exit /b 1\r\n)\r\n\
+        echo DT^|downloading^|1000^|4000^|NA^|500^|NA\r\n\
+        echo DT^|downloading^|4000^|4000^|NA^|500^|NA\r\n\
+        echo DT^|downloading^|1000^|2000^|NA^|500^|NA\r\n\
+        echo DT^|downloading^|2000^|2000^|NA^|500^|NA\r\n\
+        echo DTP^|Merger^|started\r\n\
+        echo some bytes> \"%DT_FAKE_OUT%\"\r\n\
+        echo DTP^|MoveFiles^|started\r\n\
+        echo DTFILE^|%DT_FAKE_OUT%\r\n";
+    std::fs::write(&path, script).unwrap();
+    path
+}
+
+/// The stand-in reads its instructions from the environment, which the tests share.
+#[cfg(windows)]
+static FAKE_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(windows)]
+#[test]
+fn a_video_row_follows_what_yt_dlp_reports_and_ends_with_its_file() {
+    let _guard = FAKE_ENV.lock().unwrap_or_else(|p| p.into_inner());
+    let e = env("video-ok");
+    let fake = fake_ytdlp(&e);
+    let mut s = e.engine.settings();
+    s.video_pack = true;
+    s.ytdlp_path = fake.display().to_string();
+    e.engine.update_settings(s);
+    let out = e.dir.join("Clip title.mp4");
+    std::env::set_var("DT_FAKE_OUT", &out);
+    std::env::remove_var("DT_FAKE_ERR");
+    let job = VideoJob { choice: StreamChoice::Height(720), est_bytes: 9000, ..Default::default() };
+    let id = e.engine.add_video(stream_opts(&e, "https://video.example/watch?v=abc".into(), "Clip title.mp4", 4), job);
+    let rec = wait(&e, id, 20, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "Clip title.mp4");
+    assert_eq!(rec.save_dir, e.dir);
+    assert!(out.is_file());
+    // The second file (audio) counts after the first (video), so the total is both.
+    assert_eq!(rec.total_size, Some(std::fs::metadata(&out).unwrap().len()));
+    let counted = e.engine.items().into_iter().find(|i| i.id == id).unwrap().counter.load(Relaxed);
+    assert_eq!(counted, 4000 + 2000);
+    std::env::remove_var("DT_FAKE_OUT");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_video_that_cannot_be_saved_says_why_in_plain_words() {
+    let _guard = FAKE_ENV.lock().unwrap_or_else(|p| p.into_inner());
+    let e = env("video-err");
+    let fake = fake_ytdlp(&e);
+    let mut s = e.engine.settings();
+    s.video_pack = true;
+    s.ytdlp_path = fake.display().to_string();
+    s.max_retries = 0;
+    s.retry_failed = false;
+    e.engine.update_settings(s);
+    std::env::set_var("DT_FAKE_ERR", "ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video");
+    let id = e.engine.add_video(stream_opts(&e, "https://video.example/watch?v=abc".into(), "Clip.mp4", 4), VideoJob::default());
+    let msg = wait_error(&e, id, 20);
+    assert_eq!(msg, "this video is private");
+    std::env::remove_var("DT_FAKE_ERR");
+}
+
+#[test]
+fn yt_dlp_errors_become_plain_words() {
+    use super::video::friendly_error as say;
+    assert_eq!(say("WARNING: x\nERROR: [youtube] abc: Sign in to confirm you're not a bot"), "the site asks you to sign in to prove you're not a robot; send the video from your browser, where you're signed in");
+    assert_eq!(say("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader"), "this video is unavailable or was removed");
+    assert_eq!(say("ERROR: [youtube] abc: The uploader has not made this video available in your country"), "this video isn't available in your region");
+    assert_eq!(say("ERROR: Unsupported URL: https://example.com/x"), "no video was found on this page");
+    assert_eq!(say("ERROR: [youtube] abc: Unable to extract nsig function"), "the site may have changed; try Update yt-dlp in Settings → Video");
+    assert_eq!(say("ERROR: [youtube] abc: This live event will begin in 2 hours"), "this live stream or premiere hasn't started yet");
+    assert!(!say("ERROR: [vimeo] 1: something odd happened").contains("ERROR"));
+}
+
+#[test]
+fn the_quality_list_follows_what_ffmpeg_can_join() {
+    let info = serde_json::json!({
+        "duration": 100.0,
+        "formats": [
+            {"vcodec": "avc1", "acodec": "none", "height": 1080, "filesize": 80_000_000u64},
+            {"vcodec": "avc1", "acodec": "none", "height": 720, "filesize": 40_000_000u64},
+            {"vcodec": "avc1", "acodec": "mp4a", "height": 360, "filesize": 10_000_000u64},
+            {"vcodec": "none", "acodec": "mp4a", "filesize": 2_000_000u64}
+        ]
+    });
+    let both = super::video::video_qualities(&info, true);
+    let labels: Vec<&str> = both.iter().map(|q| q.label.as_str()).collect();
+    assert_eq!(labels, ["1080p", "720p", "360p", "Audio only"]);
+    assert_eq!(both[0].choice, StreamChoice::Best);
+    assert_eq!(both[0].est_bytes, Some(82_000_000));
+    assert_eq!(both[3].choice, StreamChoice::AudioOnly);
+    // Without ffmpeg only a format that holds the sound itself can be saved.
+    let alone = super::video::video_qualities(&info, false);
+    let labels: Vec<&str> = alone.iter().map(|q| q.label.as_str()).collect();
+    assert_eq!(labels, ["360p", "Audio only"]);
+}
+
+#[test]
+fn a_playlist_that_fills_the_lookup_offers_more() {
+    use super::video::parse_lookup;
+    let json = serde_json::json!({
+        "_type": "playlist", "title": "Mix",
+        "entries": [{"url": "https://v.example/1", "title": "One", "duration": 60.0}, {"url": "https://v.example/2", "title": "Two"}]
+    });
+    // Asked for two and got two: there may be more.
+    let MediaState::Playlist(_, full) = parse_lookup("https://v.example/list", &json, true, 2) else { panic!("a playlist") };
+    assert_eq!(full.entries.len(), 2);
+    assert!(full.may_have_more());
+    // Asked for more than came back: that is all of it.
+    let MediaState::Playlist(_, all) = parse_lookup("https://v.example/list", &json, true, 200) else { panic!("a playlist") };
+    assert!(!all.may_have_more());
+    assert!(!all.loading);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_stream_with_its_sound_apart_is_joined_by_ffmpeg() {
+    let e = env("join");
+    // A stand-in for ffmpeg: "ffmpeg -y -nostdin -loglevel error -i V -i A -c copy OUT" becomes V followed by A.
+    let fake = e.dir.join("fake-ffmpeg.cmd");
+    std::fs::write(
+        &fake,
+        "@echo off\r\nfor %%x in (%*) do set OUT=%%~x\r\ncopy /b \"%~6\"+\"%~8\" \"%OUT%\" >nul\r\n",
+    )
+    .unwrap();
+    let mut routes = Routes::new();
+    let mpd = r#"<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT8S">
+ <Period>
+  <AdaptationSet mimeType="video/mp4">
+   <SegmentTemplate timescale="1000" initialization="v-init.mp4" media="v-$Time$.m4s">
+    <SegmentTimeline><S t="0" d="4000" r="1"/></SegmentTimeline>
+   </SegmentTemplate>
+   <Representation id="v" bandwidth="2000000" width="1280" height="720" codecs="avc1.4d401f"/>
+  </AdaptationSet>
+  <AdaptationSet mimeType="audio/mp4">
+   <Representation id="a" bandwidth="128000" codecs="mp4a.40.2">
+    <SegmentTemplate timescale="1000" duration="4000" startNumber="1" initialization="a-init.mp4" media="a-$Number$.m4s"/>
+   </Representation>
+  </AdaptationSet>
+ </Period>
+</MPD>"#;
+    route(&mut routes, "/j/s.mpd", "application/dash+xml", mpd.as_bytes().to_vec());
+    let mut video = piece_bytes(1, 300);
+    route(&mut routes, "/j/v-init.mp4", "video/mp4", video.clone());
+    for t in [0, 4000] {
+        let b = piece_bytes(10 + t, 4_000);
+        route(&mut routes, &format!("/j/v-{t}.m4s"), "video/iso.segment", b.clone());
+        video.extend(b);
+    }
+    let mut sound = piece_bytes(2, 100);
+    route(&mut routes, "/j/a-init.mp4", "audio/mp4", sound.clone());
+    for n in 1..=2 {
+        let b = piece_bytes(50 + n, 1_500);
+        route(&mut routes, &format!("/j/a-{n}.m4s"), "audio/iso.segment", b.clone());
+        sound.extend(b);
+    }
+    let port = serve_routes(&e, routes);
+    let url = format!("http://127.0.0.1:{port}/j/s.mpd");
+    let mut s = e.engine.settings();
+    s.video_pack = true;
+    s.ffmpeg_path = fake.display().to_string();
+    e.engine.update_settings(s);
+    let job = StreamJob { source: url.clone(), choice: StreamChoice::Best, ..Default::default() };
+    let id = e.engine.add_stream(stream_opts(&e, url, "movie.mpd", 2), job);
+    let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "movie.mp4");
+    let mut want = video;
+    want.extend(sound);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), want);
+    assert_eq!(rec.total_size, Some(want.len() as u64));
+    // The two part files are gone.
+    assert!(std::fs::read_dir(&e.dir).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().ends_with(".part")));
+    assert_eq!(rec.stream.as_ref().map(|s| s.stage.as_str()), Some(""));
 }

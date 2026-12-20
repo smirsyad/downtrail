@@ -12,6 +12,7 @@ mod model;
 mod notify;
 mod perf;
 mod share_links;
+mod tools;
 mod ui;
 mod util;
 mod win32;

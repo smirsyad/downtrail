@@ -11,24 +11,24 @@ Downtrail は Rust で書かれています。機能は [AB Download Manager](ht
 
 ## ダウンロード
 
-Windows 10 / 11（x64）向け Downtrail 0.3.8。
+Windows 10 / 11（x64）向け Downtrail 0.4.0。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">インストーラー</a></b><br>
-      <sub>7.6 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe">インストーラー</a></b><br>
+      <sub>7.8 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">ポータブル zip</a></b><br>
-      <sub>7.9 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip">ポータブル zip</a></b><br>
+      <sub>8.2 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
-      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
     </td>
   </tr>
 </table>
@@ -116,15 +116,19 @@ cargo run --example gen_icons --features icons
 | チェックサム | Downtrail はダウンロード元が公開しているチェックサム（サーバーのヘッダー、ダウンロードの隣にある `SHA256SUMS` 形式のファイル、GitHub の各アセットの SHA-256、ダウンロードページでリンクの横に表示されたハッシュ。最後のものは拡張機能が読み取ります）を見つけるか、貼り付けたものを受け取り、完了したファイルを検証します。結果と出どころは一覧、詳細パネル、通知に表示され、一致しない場合は再ダウンロードまたはファイルの削除を選べます。右クリックで再検証やチェックサムのコピーもできます。設定 → 全般 で切り替え可能 |
 | ウイルススキャン | 任意：Microsoft Defender が完了した各ファイルをスキャンし、脅威が見つかると Downtrail が知らせます。スキャンはお使いの PC 上で行われます |
 | Mark of the Web | 完了したファイルには、ブラウザーと同じようにインターネットから来たことを示す印が付き、実行や表示の前に SmartScreen や Office の保護ビューが確認します。印の付いたアーカイブから展開したファイルにも付きます |
-| アーカイブの展開 | 任意（設定 → 全般）：完了した `.zip`、`.7z`、`.tar`、`.tar.gz` を同じ名前のフォルダーに展開し、必要なら元のファイルを削除します。チェックサムが一致しないアーカイブは展開されず、新しいフォルダーの外には何も書き込まれません |
+| アーカイブの展開 | 任意（設定 → 全般）：完了した `.zip`、`.7z`、`.rar`、`.tar`、`.tar.gz` を同じ名前のフォルダーに展開し、必要なら元のファイルを削除します。チェックサムが一致しないアーカイブは展開されず、新しいフォルダーの外には何も書き込まれません |
 | **ダウンロードの追加** | |
 | 事前の情報取得 | 「新しいダウンロード」は開始前にファイル名、サイズ、再開の可否を取得し、重複を警告します |
-| まとめて追加 | 複数のリンクを一度に貼り付ける、リンクやリンクファイルをウィンドウにドロップする、または他のアプリでコピーしたリンクを Downtrail に提案させることができます |
+| まとめて追加 | 複数のリンクを一度に貼り付ける、リンクやリンクファイルをウィンドウにドロップする、または他のアプリでコピーしたリンクを Downtrail に提案させることができます。複数のリンクは、各ファイルのサイズ、絞り込みボックス、種類別フィルターを備えたチェック付きの一覧で表示され、すでにあるリンクには「追加済み」と表示されます |
 | 範囲指定のリンク | `photo[001-120].jpg`（または `[a-z]`）は範囲内のすべてのリンクに展開され、ダイアログに件数が表示されます（一度に最大 1,000 件） |
 | 名前のテンプレート | 設定 → 全般：自分で名前を付けなかったダウンロードに `{name}`、`{ext}`、`{date}`、`{site}`、`{n}` から名前を付けます。ダイアログでプレビューできます |
 | 完了したら | ダウンロードごとに、開く、フォルダーで表示する、自分のコマンドを実行する（`{file}`、`{folder}`、`{name}`。設定でコマンドを許可した場合のみ）を選べます |
 | コマンドラインと「送る」 | `Downtrail.exe --add <リンク>`、リンク一覧や `.url` ショートカット、エクスプローラーの **送る → Downtrail**（[アプリの使い方](#using-the-app)を参照） |
 | カテゴリ | 圧縮ファイル、ドキュメント、音楽、プログラム、動画、画像、その他。必要に応じて種類ごとにダウンロードフォルダー内のサブフォルダーへ保存でき、フォルダー名も変更できます（設定 → 全般） |
+| **動画** | |
+| ストリーム（HLS・DASH） | `.m3u8` や `.mpd` のプレイリストのリンクは、Downtrail 自身が専用の接続、速度制限、一時停止と再開でダウンロードします。画質を選ぶと、断片が複数同時に取得され、順番に書き込まれます。暗号化（AES-128）と fMP4 のストリームにも対応します。HLS の断片は 1 つの `.ts` ファイルになり、別トラックの音声は動画パックの ffmpeg が結合します。ライブ配信や保護された（DRM）ストリームは、分かりやすい言葉で拒否されます。追加の準備は不要で、ブラウザー拡張機能はポップアップにページのストリームを一覧表示します |
+| 動画サイト（動画パック） | 任意で、初期状態ではオフです（設定 → 動画）。オンにすると取得するものが表示され、そのあと [yt-dlp](https://github.com/yt-dlp/yt-dlp)、LGPL ビルドの [ffmpeg](https://github.com/BtbN/FFmpeg-Builds)、[Deno](https://github.com/denoland/deno)（合計約 150 MB）をダウンロードし、それぞれリリースが公開する SHA-256 で確認します。PC にすでにあるプログラムを使うこともできます。YouTube や Vimeo などの動画ページのリンクを貼ると、新規ダウンロードにタイトル、長さ、サイズ付きの画質一覧が表示され（MP4 を優先）、動画は進行状況、一時停止、再開、キュー、スケジューラー、速度制限、「完了したら」を備えた通常の行になります。プレイリストとチャンネルはチェックボックス付きの一覧で開き、200 本ずつ、**さらに 200 本を読み込む** で続きを取得します。パックがオフのときは何もダウンロードされず、動画サイトのリンクには一行の控えめな案内だけが出ます。プログラムは単独で、コンソールウィンドウなしで動き、Downtrail の終了とともに止まります。パックをオフにしてもプログラムは残り、**取得したプログラムを削除** を選ぶと消えます |
+| 制限 | DRM で保護されたサービス（Netflix、Disney+、Spotify など）はダウンロードできず、ライブ配信には対応していません。サイトの利用規約とお住まいの地域の法律を守ってください |
 | **普段の使い勝手** | |
 | 一覧 | 追加日順に並び、今日、昨日、今週、それ以前にまとめられます（見出しをクリックで折りたたみ）。完了したファイルには Windows のアイコンが表示され、検索結果はハイライトされます。複数行を選ぶと、合計サイズと一括操作のバーが現れます |
 | 使用量ページ | サイドバー下部の使用量カードをクリックするか Ctrl+K で探します：過去 7 日・30 日・12 か月のダウンロード量、よく使うサイト（平均速度付き）、ファイルの種類、多い時間帯。集計はお使いの PC 上だけで行われます |
@@ -157,7 +161,8 @@ cargo run --example gen_icons --features icons
 - **ダウンロードの引き継ぎ。** 一覧にある種類（zip、exe、mp4、pdf…）のリンク、または 25 MB を超えるファイルのリンクをクリックすると、ブラウザーのダウンロードを取り消し、ページの Cookie とともに Downtrail の *新しいダウンロード* ダイアログで開きます。アプリが起動していなければ、ブラウザーが通常どおりダウンロードします。
 - **右クリックメニュー。** *Downtrail でリンクをダウンロード*、*Downtrail でメディアをダウンロード*（画像、動画、音声）、*このページのすべてのリンクをダウンロード…*
 - **ポップアップ。** 接続状態、引き継ぎのオン / オフ、リンクを送る入力欄、現在のページのダウンロード可能なリンクをすべて送るボタンがあります。
-- **このページの動画。** ページで再生されている動画ファイル（埋め込みプレーヤー内も含む）を一覧にし、それぞれにダウンロードボタンを付けます。分割配信される動画（HLS/DASH）はまだ対応しておらず、ポップアップにその旨が表示されます。
+- **このページの動画とストリーム。** ページで再生されている動画ファイル（埋め込みプレーヤー内も含む）と、ページが分割して読み込むストリーム（HLS・DASH）を一覧にし、それぞれにダウンロードボタンを付けます。ストリームは Downtrail 自身が取得します。動画パックがオンのときは、**このページの動画を送る** でページのリンクを送り、Downtrail に動画を探させます。Chromium 系ブラウザーでは YouTube でこのボタンを隠し、Firefox では表示します。
+- **選択範囲のリンク。** リンクを含む文字列を選択して右クリックし、*選択範囲のリンクをダウンロード* を選びます。
 - **ページ上のチェックサム。** リンク 1 つ、またはページ上のすべてのリンクを送るとき、各リンクの横やファイル名を含む行に表示されたチェックサムをページから探し、そのハッシュだけを渡して、Downtrail が完了したファイルを検証できるようにします。どのハッシュがどのファイルのものか判断できない場合（横に複数ある、2 つのリンクで共有されているなど）、そのファイルにはチェックサムを付けません。
 - **オプションページ。** アプリのポート、ファイルの種類、サイズのしきい値、除外するサイト、Cookie の共有を設定できます。
 
@@ -167,7 +172,7 @@ cargo run --example gen_icons --features icons
 **Chrome / Edge / Brave**
 1. `chrome://extensions`（または `edge://extensions`）を開きます。
 2. **デベロッパーモード** をオンにします。
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
+3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
 4. Downtrail のアイコンをツールバーに固定します。
 
 **Firefox**

@@ -1,12 +1,12 @@
 # Downtrail privacy policy
 
-**Effective date:** 1 December 2026
+**Effective date:** 20 December 2026
 
 This policy covers the Downtrail browser extension and the Downtrail desktop app.
 
 ## Summary
 
-Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads; you can turn both off. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
+Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads (you can turn both off), and, only if you turn on the optional video pack, to download its programs from GitHub. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
 
 ## What the extension handles
 
@@ -17,7 +17,7 @@ When you send a link to Downtrail (by clicking a captured download, using the ri
 - your browser’s user agent;
 - the cookies of the site the link belongs to, only for a single link, and only when “Share the site’s cookies with Downtrail” is on (it can be turned off in the extension’s options).
 
-When you choose “Download all links on this page…”, the extension reads the link addresses on that page and sends the ones matching your file types. When it sends links from a page (a captured download, “Download link with Downtrail” or “Download all links on this page…”), it also looks on that page for the checksum shown next to each link or on a line naming its file, and sends only those checksums, so the app can check the finished files. It does not send anything else from the page. When you open the extension's popup on a web page, it looks at the addresses of the video files that page plays, to list them under “Videos on this page”; they stay in the popup unless you click Download, which sends that one address to the app.
+When you choose “Download all links on this page…”, the extension reads the link addresses on that page and sends the ones matching your file types. When it sends links from a page (a captured download, “Download link with Downtrail” or “Download all links on this page…”), it also looks on that page for the checksum shown next to each link or on a line naming its file, and sends only those checksums, so the app can check the finished files. It does not send anything else from the page. When you open the extension's popup on a web page, it looks at the addresses of the video files and streams (HLS and DASH playlists) that page plays, to list them in the popup; they stay there unless you click Download, which sends that one address to the app. “Send this page’s video” sends the address of the page you are on. It appears only when the app reports that the video pack is on.
 
 The extension stores its settings in your browser’s local storage: the app port, whether capture is on, file types, the size threshold, excluded sites and the cookie-sharing choice.
 
@@ -28,6 +28,7 @@ The app uses the link, referrer, user agent and cookies only to download the fil
 The app also keeps, on your computer only:
 
 - a count of how much you downloaded per day, shown on its usage page;
+- on each finished file, a note that it came from the internet with the link it came from and the page that link was on, as browsers do (Windows’ “Mark of the Web”), so Windows can check the file before it runs. It stays with the file; the file’s Properties → Unblock removes it;
 - if you turn on “Offer to download copied links”, a look at text you copy in other apps, to offer the links in it. The text is checked on your computer and not stored or sent anywhere.
 
 If you use **Export** (Settings → General), the app writes your download list, queues, settings and usage counts to the file you choose. Downloads that haven’t finished may include their site cookies in that file, so keep it private.
@@ -52,6 +53,22 @@ The app’s releases are published on GitHub. For updates, the app contacts GitH
 
 These requests carry only the app’s name and version (for example `Downtrail/0.2.2`) as the user agent. They contain nothing about you or your downloads, but like any web request they reach GitHub from your IP address, and GitHub’s own [privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) applies to them.
 
+## Video downloads
+
+**Streams.** For a stream (an HLS or DASH playlist), Downtrail downloads the pieces itself from the site that serves them, the way it downloads any file. Nothing else is contacted. If the extension sent the site’s cookies with the link, they are used only in requests to that site and are deleted from the list when the download ends.
+
+**The video pack.** Video sites such as YouTube need extra programs, so Downtrail offers them as an option (Settings → Video). It is off by default, and while it is off nothing is downloaded and none of these programs is run. When you turn it on, the app first lists what it will fetch, and downloads nothing until you confirm. It then downloads three programs from their official GitHub releases (`github.com`):
+
+- yt-dlp, which finds the video on the site and downloads it;
+- ffmpeg, which joins the video and audio tracks;
+- Deno, which runs the scripts some sites need.
+
+Each file is checked against the SHA-256 checksum its release publishes, and one that doesn’t match is deleted. They are saved in `%LOCALAPPDATA%\Downtrail\tools`. If the programs are already on your computer you can use those instead, and then nothing is downloaded for them. The app never updates them by itself: it asks GitHub for a newer yt-dlp only when you click **Check for update** or **Update now** in Settings → Video. These requests carry only the app’s name and version, like the update checks above.
+
+When you add a link from a video site with the pack on, the app runs yt-dlp on your computer. yt-dlp contacts the video site, and the servers the site uses for the video, the way a browser would: they see your IP address and the page you asked for, and their own privacy policies apply. Nothing is sent to the authors of yt-dlp, ffmpeg or Deno. If the extension sent the site’s cookies with the link, the app writes them to a temporary file for that one download and deletes it when the download ends; any left after a crash are deleted the next time the app starts, once they are a day old.
+
+You can turn the pack off at any time, and remove the programs it downloaded in the same place. Copies of the programs that were already on your computer are never touched.
+
 ## Virus scanning
 
 If you turn on “Scan finished downloads”, the app asks Microsoft Defender on your computer to scan each finished file. Downtrail itself sends nothing anywhere for this. Microsoft Defender works according to your Windows security settings, which may include Microsoft’s cloud protection.
@@ -59,13 +76,14 @@ If you turn on “Scan finished downloads”, the app asks Microsoft Defender on
 ## What we don’t do
 
 - No analytics, telemetry, advertising or tracking.
-- No accounts, and no data about you sent to the developer or third parties (the update and checksum requests above carry only the app’s version).
+- No accounts, and no data about you sent to the developer or third parties (the update, checksum and video pack requests above carry only the app’s version).
 - No sale or transfer of data, and no use of data for anything other than your downloads.
 
 ## Your control
 
 - Turn download capture or cookie sharing off at any time in the extension’s options.
 - Turn off update checks (Settings → About) and checksum lookups (Settings → General) in the app, and leave clipboard links and virus scanning off (Settings → General).
+- Leave the video pack off, or turn it off and remove its programs (Settings → Video).
 - Add sites the extension should never capture from.
 - Remove downloads, and their saved details, in the app at any time, or uninstall the extension and app to remove everything they stored.
 

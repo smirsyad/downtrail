@@ -30,6 +30,8 @@ pub enum ToastAction {
     OpenExtracted(u64),
     /// Take back a download started without the dialog: remove it and its file.
     CancelAdded(u64),
+    /// Open Settings → About with the release notes unfolded (after an update).
+    WhatsNew,
 }
 
 struct Toast {

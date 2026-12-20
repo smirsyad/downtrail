@@ -11,24 +11,24 @@ Sebelum versi 0.3.0, Downtrail bernama **ByteRush**; pembaruan tetap mempertahan
 
 ## Unduh
 
-Downtrail 0.3.8 untuk Windows 10 dan 11 (x64).
+Downtrail 0.4.0 untuk Windows 10 dan 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">Penginstal</a></b><br>
-      <sub>7,6 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe">Penginstal</a></b><br>
+      <sub>7,8 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">Zip portabel</a></b><br>
-      <sub>7,9 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip">Zip portabel</a></b><br>
+      <sub>8,2 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Add-on Firefox</a></b><br>
-      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
+      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
     </td>
   </tr>
 </table>
@@ -116,15 +116,19 @@ cargo run --example gen_icons --features icons
 | Checksum | Downtrail menemukan checksum yang diterbitkan situs unduhan (header server, berkas bergaya `SHA256SUMS` di samping unduhan, SHA-256 per aset GitHub, atau hash yang ditampilkan halaman unduhan di samping tautan, dibaca oleh ekstensi peramban) atau menerima yang Anda tempelkan, lalu memeriksa berkas yang selesai. Daftar, panel detail dan notifikasi menunjukkan hasil dan asal checksum; jika tidak cocok, tersedia pilihan unduh ulang atau hapus berkas; klik kanan untuk memeriksa ulang atau menyalin checksum. Dapat diatur di Pengaturan → Umum |
 | Pemindaian virus | Opsional: Microsoft Defender memindai setiap berkas yang selesai dan Downtrail memperingatkan jika ditemukan ancaman. Pemindaian berjalan di PC Anda |
 | Mark of the Web | Berkas yang selesai ditandai berasal dari internet, seperti yang dilakukan peramban, sehingga SmartScreen dan Tampilan Terproteksi Office memeriksanya sebelum dijalankan atau dibuka. Berkas yang diekstrak dari arsip bertanda juga mendapat tanda itu |
-| Ekstrak arsip | Opsional (Pengaturan → Umum): `.zip`, `.7z`, `.tar` atau `.tar.gz` yang selesai diekstrak ke folder bernama sama, lalu dapat dihapus; arsip yang checksum-nya tidak cocok tidak diekstrak, dan tidak ada yang ditulis di luar folder baru |
+| Ekstrak arsip | Opsional (Pengaturan → Umum): `.zip`, `.7z`, `.rar`, `.tar` atau `.tar.gz` yang selesai diekstrak ke folder bernama sama, lalu dapat dihapus; arsip yang checksum-nya tidak cocok tidak diekstrak, dan tidak ada yang ditulis di luar folder baru |
 | **Menambah unduhan** | |
 | Pemeriksaan info berkas | Dialog Unduhan baru mengambil nama, ukuran dan dukungan pelanjutan sebelum dimulai, dan memperingatkan duplikat |
-| Tambah sekaligus | Tempel banyak tautan sekaligus, seret tautan atau berkas tautan ke jendela, atau biarkan Downtrail menawarkan tautan yang Anda salin di aplikasi lain |
+| Tambah sekaligus | Tempel banyak tautan sekaligus, seret tautan atau berkas tautan ke jendela, atau biarkan Downtrail menawarkan tautan yang Anda salin di aplikasi lain. Beberapa tautan tampil sebagai daftar untuk dicentang, dengan ukuran tiap berkas, kotak filter, filter menurut jenis, dan tautan yang sudah Anda miliki bertanda "Sudah ditambahkan" |
 | Tautan dari rentang | `photo[001-120].jpg` (atau `[a-z]`) menjadi setiap tautan dalam rentang, dihitung di dialog (hingga 1.000 sekaligus) |
 | Templat nama | Pengaturan → Umum: menamai unduhan yang tidak Anda namai sendiri dari `{name}`, `{ext}`, `{date}`, `{site}` dan `{n}`, dengan pratinjau di dialog |
 | Setelah selesai | Per unduhan: buka berkasnya, tampilkan di foldernya, atau jalankan perintah Anda sendiri (`{file}`, `{folder}`, `{name}`; hanya jika perintah diizinkan di Pengaturan) |
 | Baris perintah dan Kirim ke | `Downtrail.exe --add <tautan>`, daftar tautan dan pintasan `.url`, serta **Kirim ke → Downtrail** di Explorer (lihat [Menggunakan aplikasi](#using-the-app)) |
 | Kategori | Terkompresi, Dokumen, Musik, Program, Video, Gambar, Lainnya; secara opsional setiap jenis disimpan di subfolder sendiri, dengan nama folder yang dapat diubah (Pengaturan → Umum) |
+| **Video** | |
+| Aliran (HLS dan DASH) | Tautan daftar putar `.m3u8` atau `.mpd` diunduh oleh Downtrail sendiri, dengan koneksi, batas kecepatan, jeda dan lanjutnya sendiri: pilih kualitas, lalu potongannya diambil beberapa sekaligus dan ditulis berurutan. Aliran terenkripsi (AES-128) dan fMP4 didukung. Potongan HLS menjadi satu berkas `.ts`; trek suara yang terpisah digabung oleh ffmpeg dari paket video. Siaran langsung atau aliran yang dilindungi (DRM) ditolak dengan kata-kata yang jelas. Tidak butuh tambahan apa pun, dan ekstensi peramban menampilkan daftar aliran halaman di popup-nya |
+| Situs video (paket video) | Opsional dan mati secara bawaan (Pengaturan → Video). Saat dinyalakan, aplikasi menampilkan apa yang akan diambil, lalu mengunduh [yt-dlp](https://github.com/yt-dlp/yt-dlp), build LGPL [ffmpeg](https://github.com/BtbN/FFmpeg-Builds) dan [Deno](https://github.com/denoland/deno) (sekitar 150 MB), masing-masing diperiksa dengan SHA-256 yang diterbitkan rilisnya; program yang sudah ada di PC dapat dipakai. Tempel tautan halaman video YouTube, Vimeo atau situs lain, dan dialog Unduhan baru menampilkan judul, durasi dan daftar kualitas beserta ukurannya (MP4 diutamakan); videonya menjadi baris biasa dengan progres, jeda, lanjut, antrean, penjadwal, batas kecepatan dan "Saat selesai". Daftar putar dan kanal terbuka sebagai daftar untuk dicentang, 200 sekaligus dengan **Muat 200 lagi**. Saat paket mati, tidak ada yang diunduh dan tautan situs video hanya mendapat satu baris tenang yang menyebutnya. Programnya berjalan sendiri, tanpa jendela konsol, dan berhenti saat Downtrail berhenti. Mematikan paket tetap menyimpan program sampai Anda memilih **Hapus program yang diunduh** |
+| Batasan | Layanan berpelindung DRM (Netflix, Disney+, Spotify dan sejenisnya) tidak bisa diunduh, dan siaran langsung tidak didukung. Patuhi ketentuan situs dan hukum di tempat Anda |
 | **Penggunaan sehari-hari** | |
 | Daftar | Diurutkan menurut tanggal ditambahkan, unduhan dikelompokkan menjadi Hari ini, Kemarin, Awal minggu ini dan Lebih lama (klik judul untuk melipat). Berkas yang selesai memakai ikon Windows, pencarian menyorot kecocokan, dan memilih beberapa baris memunculkan bilah dengan total ukuran dan tindakan untuk semuanya |
 | Halaman penggunaan | Klik kartu penggunaan di bagian bawah bilah sisi, atau cari dengan Ctrl+K: berapa banyak yang diunduh selama 7 hari, 30 hari atau 12 bulan terakhir, situs teratas (dengan kecepatan rata-rata), jenis berkas dan jam tersibuk. Dihitung hanya di PC Anda |
@@ -157,7 +161,8 @@ Fungsinya:
 - **Menangkap unduhan.** Saat Anda mengklik tautan unduhan yang jenisnya ada di daftar (zip, exe, mp4, pdf…) atau berukuran lebih dari 25 MB, unduhan peramban dibatalkan dan tautan terbuka di dialog *Unduhan baru* Downtrail, beserta cookie halaman. Jika aplikasi tidak berjalan, peramban tetap mengunduhnya.
 - **Menu konteks.** *Unduh tautan dengan Downtrail*, *Unduh media dengan Downtrail* (gambar, video, audio) dan *Unduh semua tautan di halaman ini…*
 - **Popup.** Menunjukkan status koneksi, sakelar penangkapan, kotak untuk mengirim tautan, dan tombol untuk mengirim semua tautan yang dapat diunduh di halaman saat ini.
-- **Video di halaman ini.** Popup menampilkan berkas video yang diputar halaman (termasuk di pemutar tersemat) dengan tombol Unduh masing-masing. Video yang dialirkan per potongan (HLS/DASH) belum didukung; popup memberi tahu hal ini.
+- **Video dan aliran di halaman ini.** Popup menampilkan berkas video yang diputar halaman (termasuk di pemutar tersemat) dan aliran yang dimuat per potongan (HLS dan DASH), masing-masing dengan tombol Unduh; Downtrail mengambil aliran sendiri. Saat paket video menyala, **Kirim video halaman ini** mengirim tautan halaman agar Downtrail mencari videonya. Peramban Chromium menyembunyikan tombol itu di YouTube; Firefox menampilkannya.
+- **Tautan dalam pilihan.** Pilih teks yang berisi tautan, klik kanan dan pilih *Unduh tautan dalam pilihan*.
 - **Checksum dari halaman.** Saat mengirim tautan, atau semua tautan di halaman, ekstensi mencari checksum yang ditampilkan di samping setiap tautan atau di baris yang menyebut nama berkasnya, dan hanya meneruskan hash tersebut agar Downtrail dapat memeriksa berkas yang selesai. Jika tidak jelas hash mana milik suatu berkas (beberapa hash di sampingnya, atau satu hash untuk dua tautan), berkas itu tidak mendapat checksum.
 - **Halaman opsi.** Port aplikasi, jenis berkas, ambang ukuran, situs yang dikecualikan dan berbagi cookie.
 
@@ -167,7 +172,7 @@ Fungsinya:
 **Chrome / Edge / Brave**
 1. Buka `chrome://extensions` (atau `edge://extensions`).
 2. Aktifkan **Mode pengembang**.
-3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip) dari rilis, atau pakai folder `extension` dari repositori.
+3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip) dari rilis, atau pakai folder `extension` dari repositori.
 4. Sematkan ikon Downtrail di bilah alat.
 
 **Firefox**

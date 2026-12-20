@@ -6,6 +6,10 @@
     <title>Downtrail</title>
     <link rel="stylesheet" href="style.css" />
     <style>
+      /* "Send a link" is the input's label, styled as the card title. */
+      label.title {
+        display: block;
+      }
       body {
         width: 340px;
         padding: 16px;
@@ -37,7 +41,8 @@
         font-size: 12px;
         color: var(--faint);
       }
-      footer a {
+      footer .link {
+        font-size: 12px;
         display: inline-flex;
         align-items: center;
         gap: 5px;
@@ -47,7 +52,7 @@
         height: 13px;
         transition: transform 0.6s var(--spring);
       }
-      footer a:hover svg {
+      footer .link:hover svg {
         transform: rotate(90deg);
       }
       .videos {
@@ -74,6 +79,9 @@
       .video .btn {
         padding: 6px 10px;
         font-size: 12px;
+      }
+      .page-video[hidden] {
+        display: none;
       }
       .streamed {
         font-size: 12px;
@@ -113,34 +121,35 @@
       <div class="logo-wrap"><img src="icons/icon-48.png" alt="" /></div>
       <div>
         <div class="wordmark">Down<span>trail</span></div>
-        <div class="tag">Download Manager</div>
+        <div class="tag" data-i18n="popTagline"></div>
       </div>
-      <div id="status" class="status pending"><span class="dot"></span><span class="label">Checking…</span></div>
+      <div id="status" class="status pending"><span class="dot"></span><span class="label" data-i18n="statusChecking"></span></div>
     </header>
 
+    <!-- Text comes from _locales (see BR.localize in shared.js). -->
     <div class="offline-note anim card" style="--i: 1">
-      <span id="offlineText">The Downtrail app isn't running. Start it on this computer to send downloads. Until then, the browser keeps handling downloads itself.</span>
-      <button id="openApp" class="btn wide open-app" type="button">Open Downtrail</button>
+      <span id="offlineText"></span>
+      <button id="openApp" class="btn wide open-app" type="button" data-i18n="popOpenApp"></button>
     </div>
 
     <section class="card anim" style="--i: 1">
       <div class="row">
         <div>
-          <div class="title">Capture downloads</div>
-          <div class="sub">Hand matching browser downloads to Downtrail</div>
+          <div class="title" data-i18n="popCapture"></div>
+          <div class="sub" data-i18n="popCaptureSub"></div>
         </div>
-        <button id="capture" class="switch" role="switch" aria-checked="true" aria-label="Capture downloads">
+        <button id="capture" class="switch" role="switch" aria-checked="true" data-i18n-aria="popCapture">
           <span class="knob"></span>
         </button>
       </div>
-      <button id="skipNext" class="btn skip" type="button" aria-pressed="false">Let the next download stay in the browser</button>
+      <button id="skipNext" class="btn skip" type="button" aria-pressed="false"></button>
     </section>
 
     <section class="card anim" style="--i: 2">
-      <div class="title">Send a link</div>
+      <label class="title" for="link" data-i18n="popSendTitle"></label>
       <form id="sendForm" class="send">
         <input id="link" class="field" type="url" placeholder="https://example.com/file.zip" autocomplete="off" />
-        <button id="sendBtn" class="btn primary icon-btn" type="submit" aria-label="Send to Downtrail">
+        <button id="sendBtn" class="btn primary icon-btn" type="submit" data-i18n-aria="popSendAria">
           <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         </button>
@@ -148,23 +157,24 @@
     </section>
 
     <section id="videos" class="card videos anim" style="--i: 3" aria-live="polite">
-      <div class="title">Videos on this page</div>
+      <div class="title" data-i18n="popVideos"></div>
       <div id="videoList"></div>
-      <div id="streamed" class="streamed" hidden>This page also streams video in pieces, which Downtrail can't download yet.</div>
+      <button id="pageVideoBtn" class="btn wide page-video" type="button" data-i18n="popPageVideo"></button>
+      <div id="streamed" class="streamed" hidden data-i18n="popStreamed"></div>
     </section>
 
     <button id="grab" class="btn wide anim" style="--i: 3">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg>
-      <span>Download all links on this page</span>
+      <span data-i18n="popGrab"></span>
       <span id="grabCount" class="count"></span>
     </button>
 
     <footer class="anim" style="--i: 4">
       <span id="version">Downtrail</span>
-      <a id="openOptions">
+      <button id="openOptions" class="link" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
-        Settings
-      </a>
+        <span data-i18n="popSettings"></span>
+      </button>
     </footer>
 
     <div id="toast" class="toast" role="status"></div>

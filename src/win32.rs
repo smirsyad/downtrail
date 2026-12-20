@@ -1505,6 +1505,59 @@ mod imp {
         unsafe { GetSystemPowerStatus(&mut st) != 0 && st.ac_line == 0 }
     }
 
+    /// Puts a program Downtrail started (yt-dlp) into a job that ends it, and everything it
+    /// started in turn (ffmpeg, a JavaScript runtime), if Downtrail closes or crashes.
+    pub fn end_with_us(child: &std::process::Child) {
+        use std::os::windows::io::AsRawHandle;
+        use std::sync::atomic::{AtomicIsize, Ordering};
+        static JOB: AtomicIsize = AtomicIsize::new(0);
+        #[repr(C)]
+        #[derive(Default)]
+        struct BasicLimits {
+            per_process_user_time: i64,
+            per_job_user_time: i64,
+            flags: u32,
+            min_working_set: usize,
+            max_working_set: usize,
+            active_process_limit: u32,
+            affinity: usize,
+            priority_class: u32,
+            scheduling_class: u32,
+        }
+        #[repr(C)]
+        #[derive(Default)]
+        struct ExtendedLimits {
+            basic: BasicLimits,
+            io: [u64; 6],
+            process_memory_limit: usize,
+            job_memory_limit: usize,
+            peak_process_memory: usize,
+            peak_job_memory: usize,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateJobObjectW(attrs: *const core::ffi::c_void, name: *const u16) -> isize;
+            fn SetInformationJobObject(job: isize, class: i32, info: *const core::ffi::c_void, len: u32) -> i32;
+            fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
+        }
+        const KILL_ON_JOB_CLOSE: u32 = 0x2000;
+        const EXTENDED_LIMIT_INFORMATION: i32 = 9;
+        unsafe {
+            let mut job = JOB.load(Ordering::Relaxed);
+            if job == 0 {
+                job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job == 0 {
+                    return;
+                }
+                let mut info = ExtendedLimits::default();
+                info.basic.flags = KILL_ON_JOB_CLOSE;
+                SetInformationJobObject(job, EXTENDED_LIMIT_INFORMATION, &info as *const _ as *const core::ffi::c_void, std::mem::size_of::<ExtendedLimits>() as u32);
+                JOB.store(job, Ordering::Relaxed);
+            }
+            AssignProcessToJobObject(job, child.as_raw_handle() as isize);
+        }
+    }
+
     /// The internet connection is metered (a phone hotspot, or set as metered in Windows), via
     /// the Network List Manager's cost. False when unknown.
     pub fn is_metered() -> bool {
@@ -1671,6 +1724,7 @@ mod imp {
     pub fn is_visible() -> bool {
         true
     }
+    pub fn end_with_us(_: &std::process::Child) {}
 }
 
 pub use imp::*;

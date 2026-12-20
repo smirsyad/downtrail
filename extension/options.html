@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Downtrail settings</title>
+    <title data-i18n="optPageTitle">Downtrail</title>
     <link rel="stylesheet" href="style.css" />
     <style>
       body {
@@ -29,12 +29,10 @@
         font-size: 13px;
       }
       h2 {
-        margin: 0 0 12px;
-        font-size: 12px;
+        margin: 0 0 10px;
+        font-size: 14px;
         font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--faint);
+        color: var(--dim);
       }
       .card {
         padding: 18px;
@@ -82,85 +80,87 @@
         <div class="logo-wrap"><img src="icons/icon-128.png" alt="" /></div>
         <div>
           <div class="wordmark">Down<span>trail</span></div>
-          <div class="tag">Browser extension settings</div>
+          <div class="tag" data-i18n="optTagline"></div>
         </div>
-        <div id="status" class="status pending"><span class="dot"></span><span class="label">Checking…</span></div>
+        <div id="status" class="status pending"><span class="dot"></span><span class="label" data-i18n="statusChecking"></span></div>
       </header>
 
+      <!-- Text comes from _locales (see BR.localize in shared.js). -->
       <section class="anim" style="--i: 1">
-        <h2>Connection</h2>
+        <h2 data-i18n="optConnection"></h2>
         <div class="card">
           <div class="inline">
-            <label for="port">App port</label>
+            <label for="port" data-i18n="optPort"></label>
             <input id="port" class="field" type="number" min="1024" max="65535" />
-            <button id="test" class="btn">Test connection</button>
-            <span id="saved">Saved ✓</span>
+            <button id="test" class="btn" data-i18n="optTest"></button>
+            <span id="saved" data-i18n="optSaved"></span>
           </div>
-          <div class="sub">Must match <b>Settings → Integration → Port</b> in the Downtrail app (default 15160).</div>
+          <div class="sub" data-i18n="optPortHelp"></div>
           <div class="row">
             <div>
-              <div class="title">Open Downtrail if it isn't running</div>
-              <div class="sub">When you send a link from the menu or this extension's window, the app starts first. The browser asks once before it opens the app. Captured downloads never start it.</div>
+              <div class="title" data-i18n="optOpenApp"></div>
+              <div class="sub" data-i18n="optOpenAppSub"></div>
             </div>
-            <button id="openApp" class="switch" role="switch" aria-checked="true" aria-label="Open Downtrail if it isn't running"><span class="knob"></span></button>
+            <button id="openApp" class="switch" role="switch" aria-checked="true" data-i18n-aria="optOpenApp"><span class="knob"></span></button>
           </div>
         </div>
       </section>
 
       <section class="anim" style="--i: 2">
-        <h2>Download capture</h2>
+        <h2 data-i18n="optCaptureHeading"></h2>
         <div class="card">
           <div class="row">
             <div>
-              <div class="title">Capture browser downloads</div>
-              <div class="sub">Matching downloads are cancelled in the browser and opened in Downtrail. If the app isn't running, the browser keeps them.</div>
+              <div class="title" data-i18n="optCapture"></div>
+              <div class="sub" data-i18n="optCaptureSub"></div>
             </div>
-            <button id="capture" class="switch" role="switch" aria-checked="true" aria-label="Capture browser downloads"><span class="knob"></span></button>
+            <button id="capture" class="switch" role="switch" aria-checked="true" data-i18n-aria="optCapture"><span class="knob"></span></button>
           </div>
           <label class="block">
-            <span class="title">File types</span>
+            <span class="title" data-i18n="optTypes"></span>
             <textarea id="extensions" class="field" rows="3" spellcheck="false"></textarea>
-            <span class="sub">Extensions separated by spaces, for example <code>zip exe mp4</code>.</span>
+            <span class="sub" data-i18n="optTypesHelp"></span>
           </label>
           <div class="inline">
-            <span>Also capture any file larger than</span>
-            <input id="largerThanMB" class="field" type="number" min="0" step="1" />
-            <span class="sub">MB (0 turns this off)</span>
+            <span data-i18n="optLarger"></span>
+            <input id="largerThanMB" class="field" type="number" min="0" step="1" data-i18n-aria="optLargerAria" />
+            <span class="sub" data-i18n="optLargerUnit"></span>
           </div>
           <div class="inline">
-            <span>Leave files smaller than</span>
-            <input id="smallerThanMB" class="field" type="number" min="0" step="1" aria-label="Leave files smaller than this many MB in the browser" />
-            <span class="sub">MB in the browser, listed types too (0 turns this off)</span>
+            <span data-i18n="optSmaller"></span>
+            <input id="smallerThanMB" class="field" type="number" min="0" step="1" data-i18n-aria="optSmallerAria" />
+            <span class="sub" data-i18n="optSmallerUnit"></span>
           </div>
           <label class="block">
-            <span class="title">Never capture on these sites</span>
+            <span class="title" data-i18n="optExcluded"></span>
             <textarea id="excludedHosts" class="field" rows="2" spellcheck="false" placeholder="drive.google.com mail.example.com"></textarea>
-            <span class="sub">Sub-domains are included.</span>
+            <span class="sub" data-i18n="optExcludedHelp"></span>
           </label>
         </div>
       </section>
 
       <section class="anim" style="--i: 3">
-        <h2>Privacy</h2>
+        <h2 data-i18n="optPrivacy"></h2>
         <div class="card">
           <div class="row">
             <div>
-              <div class="title">Share the site's cookies with Downtrail</div>
-              <div class="sub">Needed for downloads behind a login. Cookies are sent only to the app on this computer (127.0.0.1), and the app deletes them once the download finishes.</div>
+              <div class="title" data-i18n="optCookies"></div>
+              <div class="sub" data-i18n="optCookiesSub"></div>
             </div>
-            <button id="sendCookies" class="switch" role="switch" aria-checked="true" aria-label="Share cookies"><span class="knob"></span></button>
+            <button id="sendCookies" class="switch" role="switch" aria-checked="true" data-i18n-aria="optCookies"><span class="knob"></span></button>
           </div>
         </div>
       </section>
 
       <section class="anim" style="--i: 4">
-        <h2>How to use</h2>
+        <h2 data-i18n="optHowTo"></h2>
         <div class="card">
           <ol>
-            <li>Keep the Downtrail app running, or let the extension open it when you send a link.</li>
-            <li>Click a download link as usual. Matching files open in Downtrail's <i>New download</i> dialog.</li>
-            <li>Right-click a link, image or video and choose <b>Download with Downtrail</b>.</li>
-            <li>Right-click a page and choose <b>Download all links on this page…</b> to pick from its files in a list. Files of your types are ticked.</li>
+            <li data-i18n="optHow1"></li>
+            <li data-i18n="optHow2"></li>
+            <li data-i18n="optHow3"></li>
+            <li data-i18n="optHow4"></li>
+            <li data-i18n="optHow5"></li>
           </ol>
         </div>
       </section>

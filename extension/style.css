@@ -7,8 +7,13 @@
   --border: #2a2e3a;
   --text: #e7eaf1;
   --dim: #989eae;
-  --faint: #626878;
+  --faint: #888e9f;
   --accent: #6270ff;
+  /* Text in the accent colour (links, "trail"): lighter on dark, darker on light, 4.5:1 or more. */
+  --accent-text: #8c96ff;
+  /* Status text on its tinted pill. */
+  --success-text: #22c55e;
+  --danger-text: #f87171;
   --brand-a: #8b5cff;
   --brand-mid: #5b7cff;
   --brand-b: #17c3f2;
@@ -28,8 +33,11 @@
     --input: #ffffff;
     --border: #dce0e8;
     --text: #181b22;
-    --dim: #5e6574;
-    --faint: #969caa;
+    --dim: #545b69;
+    --faint: #666c7b;
+    --accent-text: #4652e0;
+    --success-text: #146c34;
+    --danger-text: #b91c1c;
     --shadow: 0 10px 30px rgba(20, 24, 40, 0.12);
     color-scheme: light;
   }
@@ -124,7 +132,7 @@ textarea {
 
 .wordmark span {
   /* "trail" in the accent colour, as in the app (the logo carries the brand gradient). */
-  color: #6270ff;
+  color: var(--accent-text);
 }
 
 .tag {
@@ -158,7 +166,7 @@ textarea {
 }
 
 .status.online {
-  color: var(--success);
+  color: var(--success-text);
   background: color-mix(in srgb, var(--success) 12%, transparent);
   border-color: color-mix(in srgb, var(--success) 30%, transparent);
 }
@@ -177,7 +185,7 @@ textarea {
 }
 
 .status.offline {
-  color: var(--danger);
+  color: var(--danger-text);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   border-color: color-mix(in srgb, var(--danger) 30%, transparent);
 }
@@ -429,14 +437,33 @@ textarea.field {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-a {
-  color: var(--accent);
+a,
+.link {
+  color: var(--accent-text);
   text-decoration: none;
   cursor: pointer;
 }
 
-a:hover {
+a:hover,
+.link:hover {
   text-decoration: underline;
+}
+
+/* A button that looks like a link (an action, not a page to go to). */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+/* Keyboard focus: one ring for every control, as in the app (not on pointer clicks). */
+.btn:focus-visible,
+.switch:focus-visible,
+.link:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 
 code {

@@ -296,17 +296,39 @@ impl App {
             } else {
                 (tr("det.time_left"), row.eta().map(util::format_eta).unwrap_or_else(|| util::NO_VALUE.into()))
             },
-            (
-                tr("det.connections"),
-                if row.running {
-                    trf("det.conn_active", &[("active", &parts_left), ("max", &max)])
-                } else if completed {
-                    // How many it used; "max" only means something while it can still run.
-                    max.to_string()
-                } else {
-                    trf("det.conn_max", &[("max", &max)])
-                },
-            ),
+            // A stream or a video has no connections to count: its quality and what it is doing.
+            if let Some((quality, stage, choice)) = row.rec.video.as_ref().map(|v| (&v.quality, &v.stage, v.choice)).or_else(|| row.rec.stream.as_ref().map(|s| (&s.quality, &s.stage, s.choice))) {
+                let q = match (quality.as_str(), choice) {
+                    ("audio", _) | ("", crate::model::StreamChoice::AudioOnly) => tr("add.media_audio").to_string(),
+                    ("", crate::model::StreamChoice::Height(h)) => format!("{h}p"),
+                    ("", crate::model::StreamChoice::Best) => tr("add.media_best").to_string(),
+                    (q, _) => q.to_string(),
+                };
+                let what = match stage.as_str() {
+                    _ if !row.running => "",
+                    "video" => "det.st_video",
+                    "audio" => "det.st_audio",
+                    "joining" => "det.st_joining",
+                    "finishing" => "det.st_finishing",
+                    "converting" => "det.st_converting",
+                    "starting" => "det.st_starting",
+                    "updating yt-dlp" => "det.st_updating",
+                    _ => "",
+                };
+                (tr("det.quality"), if what.is_empty() { q } else { format!("{q}  ·  {}", tr(what)) })
+            } else {
+                (
+                    tr("det.connections"),
+                    if row.running {
+                        trf("det.conn_active", &[("active", &parts_left), ("max", &max)])
+                    } else if completed {
+                        // How many it used; "max" only means something while it can still run.
+                        max.to_string()
+                    } else {
+                        trf("det.conn_max", &[("max", &max)])
+                    },
+                )
+            },
             (
                 tr("det.resume_support"),
                 tr(if row.rec.segments.is_empty() && !row.rec.resumable {

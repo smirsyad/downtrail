@@ -1,7 +1,7 @@
 use super::anim::{self, fade, lerp_color};
 use super::theme::{self, Palette};
 use super::widgets::{self, paint_text, Kind};
-use crate::engine::{ChecksumLookup, Engine, FileError, IntegrationState, MoveState, ProbeState, ReleasesState, UpdateState};
+use crate::engine::{is_video_site, ChecksumLookup, Engine, FileError, IntegrationState, MediaState, MoveState, ProbeState, ReleasesState, UpdateState};
 use crate::model::ChecksumSource;
 use crate::i18n::{tr, trf, Language};
 use crate::model::*;
@@ -167,6 +167,15 @@ fn group(ui: &mut Ui, pal: &Palette, text: &str) {
 }
 
 const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
+const FIREFOX_ADDON_URL: &str = "https://addons.mozilla.org/firefox/addon/downtrail/";
+/// The newest browser extension that goes with this release (bump it with extension/manifest.json).
+const LATEST_EXTENSION: &str = "0.1.10";
+
+/// Whether version `a` ("0.1.8") is older than `b` ("0.1.9"), compared number by number.
+fn version_older(a: &str, b: &str) -> bool {
+    let parse = |v: &str| v.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    parse(a) < parse(b)
+}
 const PRIVACY_URL: &str = "https://smirsyad.github.io/downtrail/privacy-policy.html";
 const INSPIRATION_URL: &str = "https://github.com/amir1376/ab-download-manager";
 
@@ -313,6 +322,63 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
     if link(ui, pal, tr("about.third_party")).clicked() {
         open_doc("THIRD-PARTY-LICENSES.txt", &format!("{REPO_URL}/blob/main/THIRD-PARTY-LICENSES.txt"));
     }
+    // The programs the video pack runs are not part of Downtrail, so they are named with their
+    // own licences and where their source is.
+    if s.video_pack {
+        ui.add_space(8.0);
+        ui.label(RichText::new(tr("about.video_tools")).color(pal.text));
+        ui.horizontal_wrapped(|ui| {
+            for tool in crate::tools::ALL {
+                if link(ui, pal, &format!("{} ({})", tool.name(), tool.licence())).clicked() {
+                    let _ = open::that(tool.source());
+                }
+                ui.add_space(6.0);
+            }
+        });
+    }
+}
+
+/// A length as "9:57" or "1:02:03".
+fn clock_text(s: f64) -> String {
+    let s = s.max(0.0) as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// The header of a section that folds: a chevron that turns over while open, the title, and
+/// while it is shut a faint line saying what is inside. Click, Enter or Space toggles `open`.
+fn disclosure(ui: &mut Ui, pal: &Palette, id: Id, title: &str, summary: &str, open: &mut bool) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, *open, if *open { title.to_string() } else { format!("{title}, {summary}") }));
+    if resp.clicked() {
+        *open = !*open;
+    }
+    let ctx = ui.ctx().clone();
+    let h = anim::bool_anim(&ctx, id.with("h"), resp.hovered(), 16.0);
+    let o = anim::ease_in_out(anim::bool_anim(&ctx, id.with("o"), *open, 12.0));
+    let p = ui.painter();
+    if resp.has_focus() {
+        widgets::focus_ring(p, rect, 6.0, pal);
+    }
+    // The chevron and title sit on the dialog's left edge, like the labels above and below; the
+    // hover tint reaches a little past it so the text keeps some room inside.
+    p.rect_filled(rect.expand2(vec2(8.0, 0.0)), 6.0, fade(pal.row_hover, h));
+    // Points down while shut, up while open.
+    let c = pos2(rect.left() + 5.0, rect.center().y);
+    let s = 1.0 - 2.0 * o;
+    let col = lerp_color(pal.text_dim, pal.text, h);
+    p.add(egui::Shape::line(vec![pos2(c.x - 3.5, c.y - 1.8 * s), pos2(c.x, c.y + 1.8 * s), pos2(c.x + 3.5, c.y - 1.8 * s)], Stroke::new(1.5f32, col)));
+    let t = paint_text(p, pos2(rect.left() + 18.0, rect.center().y), Align2::LEFT_CENTER, title, 13.0, lerp_color(pal.text_dim, pal.text, h), rect.width() - 30.0);
+    // The summary fades out as the section opens.
+    let fade_out = 1.0 - o;
+    if fade_out > 0.01 {
+        let x = t.right() + 12.0;
+        paint_text(p, pos2(x, rect.center().y), Align2::LEFT_CENTER, summary, 12.0, fade(pal.text_faint, fade_out), (rect.right() - 8.0 - x).max(0.0));
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
 /// Accent-coloured text that underlines on hover and acts like a link.
@@ -405,11 +471,22 @@ pub struct AddRequest {
     pub start_at: Option<i64>,
     /// Added without the dialog (`AddDialog::quick`): the toast says so and offers Undo.
     pub silent: bool,
+    /// The links are a stream or a video page, with the quality picked.
+    pub media: Option<MediaPick>,
+}
+
+/// What was picked for a stream (HLS or DASH) or a video-site page.
+#[derive(Clone, Debug)]
+pub enum MediaPick {
+    Stream { choice: StreamChoice, quality: String },
+    Video { choice: StreamChoice, quality: String, est: u64 },
 }
 
 pub enum AddResult {
     None,
     Cancel,
+    /// Open Settings → Video (the dialog stays).
+    VideoSettings,
     Add(AddRequest),
     /// Show a download that is already in the list (and close the dialog).
     Show(u64),
@@ -474,7 +551,81 @@ pub struct AddDialog {
     off: std::collections::HashSet<String>,
     /// The list shows only this type (None: every type).
     list_filter: Option<Category>,
+    /// The list's filter box (shown for more than a handful of links).
+    list_query: String,
+    /// Whether the filter box had the keyboard when the last frame ended (egui drops focus on
+    /// Esc before the dialog sees the key, so the dialog has to remember it).
+    list_query_focus: bool,
+    /// The links last checked against your downloads, and which of them are in it.
+    list_dups: (String, std::collections::HashSet<String>),
+    /// Links in your downloads that were unticked once already: ticking one again sticks.
+    list_dups_off: std::collections::HashSet<String>,
+    /// Sizes for the rows in view.
+    sizes: SizeProbes,
+    /// What the engine found behind the link: a stream, a video, a playlist.
+    media: Arc<Mutex<MediaState>>,
+    /// The link the media lookup was started for.
+    media_for: String,
+    /// The video pack's switch as last seen: a change redoes a lookup that came to nothing.
+    media_pack: bool,
+    /// The "More options" section is open.
+    more_open: bool,
+    /// The quality chip chosen (an index into the choices shown).
+    media_pick: usize,
+    /// The links in the list are video pages (from a playlist): one quality applies to all.
+    list_media: bool,
+    /// Titles (and lengths in seconds) of the videos in such a list, by link.
+    titles: std::collections::HashMap<String, (String, Option<f64>)>,
+    /// A link in the dialog asked for Settings → Video.
+    want_video_settings: bool,
+    /// "Load more" was clicked on the playlist shown.
+    want_more_videos: bool,
 }
+
+/// Sizes for the link list's rows, asked a few at a time as rows scroll into view. Each link is
+/// asked once; leaving the dialog stops what is still waiting.
+struct SizeProbes {
+    /// link → its size, once answered (None: the server didn't say).
+    sizes: Arc<Mutex<std::collections::HashMap<String, Option<u64>>>>,
+    asked: std::collections::HashSet<String>,
+    gate: Arc<tokio::sync::Semaphore>,
+    stop: tokio_util::sync::CancellationToken,
+}
+
+impl SizeProbes {
+    fn new() -> Self {
+        Self {
+            sizes: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            asked: std::collections::HashSet::new(),
+            gate: Arc::new(tokio::sync::Semaphore::new(4)),
+            stop: tokio_util::sync::CancellationToken::new(),
+        }
+    }
+
+    fn ask(&mut self, engine: &Engine, url: &str, headers: &Headers) {
+        if self.asked.insert(url.to_string()) {
+            engine.probe_size(url.to_string(), headers.clone(), self.gate.clone(), self.stop.clone(), self.sizes.clone());
+        }
+    }
+
+    /// None: not answered yet. Some(None): answered without a size.
+    fn get(&self, url: &str) -> Option<Option<u64>> {
+        self.sizes.lock().get(url).copied()
+    }
+
+    fn waiting(&self) -> bool {
+        self.asked.len() > self.sizes.lock().len()
+    }
+}
+
+impl Drop for SizeProbes {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+
+/// The link list shows a filter box above this many links.
+const FILTER_FROM: usize = 8;
 
 /// How an expected checksum is described: "SHA-256 from SHA256SUMS", "MD5 you entered".
 pub(crate) fn checksum_what(algo: &str, source: Option<&ChecksumSource>) -> String {
@@ -558,8 +709,38 @@ impl AddDialog {
             text_chosen: false,
             off: std::collections::HashSet::new(),
             list_filter: None,
+            list_query: String::new(),
+            list_query_focus: false,
+            list_dups: (String::new(), std::collections::HashSet::new()),
+            list_dups_off: std::collections::HashSet::new(),
+            sizes: SizeProbes::new(),
+            media: Arc::new(Mutex::new(MediaState::Idle)),
+            media_for: String::new(),
+            media_pack: false,
+            more_open: false,
+            media_pick: 0,
+            list_media: false,
+            titles: std::collections::HashMap::new(),
+            want_video_settings: false,
+            want_more_videos: false,
             urls: text,
         }
+    }
+
+    /// In the link list, links already in your downloads start unticked (once: ticking one
+    /// again adds it again).
+    fn mark_added_before(&mut self, engine: &Engine, all: &[String]) {
+        let key = all.join("\n");
+        if self.list_dups.0 == key {
+            return;
+        }
+        let found = engine.existing_links(all);
+        for u in &found {
+            if self.list_dups_off.insert(u.clone()) {
+                self.off.insert(u.clone());
+            }
+        }
+        self.list_dups = (key, found);
     }
 
     /// Links to show unticked (the extension sends a page's other file links this way).
@@ -656,6 +837,50 @@ impl AddDialog {
             .collect()
     }
 
+    /// The quality choices for videos picked from a playlist (their own are only known one by one).
+    fn playlist_choices() -> [(StreamChoice, &'static str); 5] {
+        [
+            (StreamChoice::Best, "add.media_best"),
+            (StreamChoice::Height(1080), ""),
+            (StreamChoice::Height(720), ""),
+            (StreamChoice::Height(480), ""),
+            (StreamChoice::AudioOnly, "add.media_audio"),
+        ]
+    }
+
+    /// The stream or video these links are, with the chosen quality.
+    fn media_pick_now(&self, urls: &[String]) -> Option<MediaPick> {
+        if self.list_media {
+            let (choice, _) = Self::playlist_choices()[self.media_pick.min(4)];
+            let quality = match choice {
+                StreamChoice::Height(h) => format!("{h}p"),
+                StreamChoice::AudioOnly => "audio".into(),
+                StreamChoice::Best => String::new(),
+            };
+            return Some(MediaPick::Video { choice, quality, est: 0 });
+        }
+        let [url] = urls else { return None };
+        match &*self.media.lock() {
+            MediaState::Stream(u, info) if u == url => {
+                let q = info.qualities.get(self.media_pick).or(info.qualities.first())?;
+                let quality = if q.choice == StreamChoice::AudioOnly { "audio".to_string() } else { q.label.clone() };
+                Some(MediaPick::Stream { choice: q.choice, quality })
+            }
+            MediaState::Video(u, info) if u == url => {
+                let q = info.qualities.get(self.media_pick).or(info.qualities.first())?;
+                let quality = if q.choice == StreamChoice::AudioOnly { "audio".to_string() } else { q.label.clone() };
+                Some(MediaPick::Video { choice: q.choice, quality, est: q.est_bytes.unwrap_or(0) })
+            }
+            _ => None,
+        }
+    }
+
+    /// The file name for a video: its title, ending in the type it will most likely have.
+    fn video_file_name(title: &str, choice: StreamChoice) -> String {
+        let ext = if choice == StreamChoice::AudioOnly { "m4a" } else { "mp4" };
+        format!("{}.{ext}", title.trim())
+    }
+
     fn build(&self, urls: &[String], start: bool, probe: &ProbeState, lookup: &ChecksumLookup) -> AddResult {
         let (size, resumable) = match probe {
             ProbeState::Done(u, Ok(info)) if urls.len() == 1 && *u == urls[0] => (info.size, info.resumable),
@@ -671,16 +896,31 @@ impl AddDialog {
         let find_checksum = urls.len() > 1
             || (checksum.is_none() && !self.checksum_cleared && !matches!(lookup, ChecksumLookup::Done(u, _) if *u == urls[0]));
         let start_at = self.at_on.then(|| util::next_clock_time(self.at_h, self.at_m, chrono::Local::now()));
+        let media = self.media_pick_now(urls);
+        // A stream or a video has no file of its own to size or checksum.
+        let (size, resumable, find_checksum) = if media.is_some() { (None, false, false) } else { (size, resumable, find_checksum) };
+        let checksum = if media.is_some() { None } else { checksum };
+        let checksum_source = if media.is_some() { None } else { checksum_source };
+        // Videos from a playlist are named after their titles.
+        let names = match (&media, self.list_media) {
+            (Some(MediaPick::Video { choice, .. }), true) => urls
+                .iter()
+                .map(|u| self.titles.get(u).map(|(t, _)| Self::video_file_name(t, *choice)))
+                .collect(),
+            _ if urls.len() > 1 => self.template_names(urls),
+            _ => Vec::new(),
+        };
         AddResult::Add(AddRequest {
             start_at,
             silent: false,
+            media,
             urls: urls.to_vec(),
             name: if urls.len() == 1 && !self.name_edited && !self.template.is_empty() {
                 self.template_names(urls).into_iter().next().flatten()
             } else {
                 (urls.len() == 1 && !self.name.trim().is_empty()).then(|| self.name.trim().to_string())
             },
-            names: if urls.len() > 1 { self.template_names(urls) } else { Vec::new() },
+            names,
             limit_kbps: if self.rule_applied.is_some() { self.rule_limit } else { 0 },
             after: self.after,
             dir: PathBuf::from(self.dir.trim()),
@@ -703,6 +943,9 @@ impl AddDialog {
         let now = ctx.input(|i| i.time);
         let all_urls = parse_urls(&self.urls);
         let list_mode = self.list && all_urls.len() > 1;
+        if list_mode {
+            self.mark_added_before(engine, &all_urls);
+        }
         // Links unticked in the list are left out of everything below.
         let urls: Vec<String> = if list_mode { all_urls.iter().filter(|u| !self.off.contains(*u)).cloned().collect() } else { all_urls.clone() };
         // A site rule for the (first) link: its folder, connections, queue and limit.
@@ -723,9 +966,36 @@ impl AddDialog {
                 }
             }
             self.checksum_cleared = false;
+            // What was found behind the previous link doesn't belong to this one.
+            if !self.list_media {
+                *self.media.lock() = MediaState::Idle;
+                self.media_for.clear();
+                self.media_pick = 0;
+            }
             engine.probe(urls[0].clone(), self.headers.clone(), self.probe.clone(), self.lookup.clone());
         }
         let probe = self.probe.lock().clone();
+        // The video pack was switched on or off (Settings opened from here): ask again.
+        let pack = engine.video_pack_on();
+        if pack != self.media_pack {
+            self.media_pack = pack;
+            if matches!(*self.media.lock(), MediaState::PackOff(_) | MediaState::NotFound(..)) {
+                self.media_for.clear();
+            }
+        }
+        // A playlist link or a web page: look for a stream or video behind it.
+        if !self.list_media && urls.len() == 1 {
+            if let ProbeState::Done(u, Ok(info)) = &probe {
+                if *u == urls[0] && self.media_for != *u {
+                    self.media_for = u.clone();
+                    engine.look_for_media(u.clone(), self.headers.clone(), info.clone(), self.media.clone());
+                }
+            }
+        }
+        if std::mem::take(&mut self.want_more_videos) && !self.list_media {
+            engine.load_more_playlist(self.media_for.clone(), self.headers.clone(), self.media.clone());
+        }
+        let media = self.media.lock().clone();
         let lookup = self.lookup.lock().clone();
         if let ChecksumLookup::Done(u, Some(found)) = &lookup {
             if urls.len() == 1 && *u == urls[0] && self.checksum.trim().is_empty() && !self.checksum_cleared && self.checksum_auto.is_none() {
@@ -733,11 +1003,32 @@ impl AddDialog {
                 self.checksum_auto = Some(found.clone());
             }
         }
+        // A video is saved under its title.
+        let video_title = match &media {
+            MediaState::Video(u, info) if urls.len() == 1 && *u == urls[0] && !info.title.trim().is_empty() => Some(info.title.clone()),
+            _ => None,
+        };
         if let ProbeState::Done(u, Ok(info)) = &probe {
             if urls.len() == 1 && *u == urls[0] && !self.name_edited {
-                if let Some(n) = &info.file_name {
-                    if self.name != *n {
-                        self.name = n.clone();
+                if let Some(title) = &video_title {
+                    let choice = match self.media_pick_now(&urls) {
+                        Some(MediaPick::Video { choice, .. }) => choice,
+                        _ => StreamChoice::Best,
+                    };
+                    let want = Self::video_file_name(title, choice);
+                    if self.name != want {
+                        self.name = want;
+                    }
+                } else if let Some(n) = &info.file_name {
+                    // A stream's playlist name ("master.m3u8") isn't the file's: the extension
+                    // follows what the pieces are (.ts, .mp4) once it starts.
+                    let is_stream = matches!(&media, MediaState::Stream(m, _) if *m == urls[0]);
+                    let n = match std::path::Path::new(n).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+                        Some("m3u8" | "m3u" | "mpd") if is_stream => std::path::Path::new(n).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| n.clone()),
+                        _ => n.clone(),
+                    };
+                    if self.name != n {
+                        self.name = n;
                     }
                 }
             }
@@ -784,12 +1075,14 @@ impl AddDialog {
             let body = area.show(ui, |ui| {
             let lbl_add_links = field_label(ui, pal, tr(if list_mode { "add.links_list" } else { "add.links" }));
             if list_mode {
-                self.link_list(ui, pal, &all_urls);
+                self.link_list(ui, pal, engine, &all_urls);
                 self.focused = true;
             } else {
             // One link per line, never wrapped: a long one runs past the edge (scroll sideways,
             // like an address bar) instead of making the dialog taller. At most 4 lines show.
             let links_id = Id::new("add_links");
+            // One line for one link; it grows as lines are added.
+            let link_rows = self.urls.split('\n').count().clamp(1, 4);
             let focused = ui.memory(|m| m.has_focus(links_id));
             let vis = ui.visuals().clone();
             let font = egui::TextStyle::Body.resolve(ui.style());
@@ -816,7 +1109,7 @@ impl AddDialog {
                                 TextEdit::multiline(&mut self.urls)
                                     .id(links_id)
                                     .frame(false)
-                                    .desired_rows(3)
+                                    .desired_rows(link_rows)
                                     .desired_width(f32::INFINITY)
                                     .margin(Margin::ZERO)
                                     .hint_text(widgets::hint(pal, "https://example.com/file.zip"))
@@ -896,21 +1189,14 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 .flatten()
                 .map(|first| (trf("add.template_preview", &[("name", &first)]), pal.text_dim));
             note(ui, "template", preview);
-            // When it finishes: nothing, open it, show it, or run the user's command.
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("add.after")).size(12.0).color(pal.text_dim));
-                let labels = [tr("add.after_none"), tr("add.after_open"), tr("add.after_show"), tr("add.after_run")];
-                let n = if self.can_run { 4 } else { 3 };
-                egui::ComboBox::from_id_salt("add_after").selected_text(labels[(self.after as usize).min(3)]).width(170.0).show_ui(ui, |ui| {
-                    for (i, l) in labels.iter().take(n).enumerate() {
-                        ui.selectable_value(&mut self.after, i as u8, *l);
-                    }
-                });
-            });
             // Links a web page sent, rather than the extension or the user: name the page.
             note(ui, "sent_by", self.sent_by.as_ref().map(|site| (trf("add.sent_by", &[("site", site)]), pal.warning)));
             ui.add_space(6.0);
-            self.info_card(ui, pal, &urls, &probe, now);
+            // The list above already says what the links are; the card is for one link or a text of links.
+            if !list_mode {
+                self.info_card(ui, pal, &urls, &probe, &media, now);
+            }
+            self.media_block(ui, pal, &urls, &media);
             let dup = self.dups.1.first().map(|(id, name)| {
                 let text = if self.dups.1.len() == 1 { trf("add.dup_one", &[("name", name)]) } else { trf("add.dup_many", &[("n", &self.dups.1.len())]) };
                 (*id, text)
@@ -930,37 +1216,34 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             if self.headers.iter().any(|(k, _)| k == "cookie") {
                 ui.label(RichText::new(format!("🍪  {}", tr("add.session"))).size(12.0).color(pal.text_dim));
             }
-            ui.add_space(4.0);
+            ui.add_space(10.0);
 
+            // Where it goes: the name and the folder, each labelled on its own line.
+            let label_w = [tr("add.save_as"), tr("add.save_to")]
+                .iter()
+                .map(|t| ui.painter().layout_no_wrap((*t).to_owned(), egui::TextStyle::Body.resolve(ui.style()), pal.text_dim).size().x)
+                .fold(0.0, f32::max)
+                + 14.0;
+            // A label of the same width on both lines, so the fields start at the same place.
+            let inline_label = |ui: &mut Ui, text: &str| {
+                let (rect, resp) = ui.allocate_exact_size(vec2(label_w, 30.0), Sense::hover());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+                paint_text(ui.painter(), pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, text, 13.0, pal.text_dim, label_w);
+                resp
+            };
             if urls.len() <= 1 {
-                let lbl_add_save_as = field_label(ui, pal, tr("add.save_as"));
-                if widgets::named(ui.add(input(&mut self.name).hint_text(widgets::hint(pal, tr("add.save_as_hint")))), tr("add.save_as")).labelled_by(lbl_add_save_as.id).changed() {
-                    self.name_edited = true;
-                }
-                let lbl_add_checksum = field_label(ui, pal, tr("add.checksum"));
-                let r = widgets::named(ui.add(input(&mut self.checksum).hint_text(widgets::hint(pal, tr("add.checksum_hint")))), tr("add.checksum")).labelled_by(lbl_add_checksum.id);
-                if r.changed() && self.checksum.trim().is_empty() && self.checksum_auto.is_some() {
-                    self.checksum_cleared = true;
-                }
-                let parsed = util::parse_checksum(&self.checksum);
-                let status = if !self.checksum.trim().is_empty() && parsed.is_none() {
-                    Some((tr("add.checksum_bad").to_string(), pal.danger))
-                } else if let (Some(p), Some((h, src))) = (&parsed, &self.checksum_auto) {
-                    (p == h).then(|| {
-                        let what = checksum_what(crate::checksum::algo_name(h), Some(src));
-                        (trf("add.checksum_found", &[("what", &what)]), pal.success)
-                    })
-                } else if self.checksum.trim().is_empty() && matches!(&lookup, ChecksumLookup::Looking(u) if urls.first() == Some(u)) {
-                    Some((tr("add.checksum_looking").to_string(), pal.text_faint))
-                } else {
-                    None
-                };
-                note(ui, "checksum", status);
+                ui.horizontal(|ui| {
+                    let lbl = inline_label(ui, tr("add.save_as"));
+                    let r = ui.add(input(&mut self.name).desired_width(ui.available_width()).hint_text(widgets::hint(pal, tr("add.save_as_hint"))));
+                    if widgets::named(r, tr("add.save_as")).labelled_by(lbl.id).changed() {
+                        self.name_edited = true;
+                    }
+                });
             }
-            let lbl_add_save_to = field_label(ui, pal, tr("add.save_to"));
             ui.horizontal(|ui| {
+                let lbl = inline_label(ui, tr("add.save_to"));
                 let w = ui.available_width() - 110.0;
-                if widgets::named(ui.add(input(&mut self.dir).desired_width(w)), tr("add.save_to")).labelled_by(lbl_add_save_to.id).changed() {
+                if widgets::named(ui.add(input(&mut self.dir).desired_width(w)), tr("add.save_to")).labelled_by(lbl.id).changed() {
                     self.sort = None;
                 }
                 if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
@@ -991,52 +1274,136 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     }
                 });
             }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(tr("add.connections")).color(pal.text_dim));
-                widgets::named_slider(ui, &mut self.connections, 1..=32, tr("add.connections"), |s| s, |d| d);
-            });
-            // Now, or at a time of day (today, or tomorrow once it has passed).
-            ui.add_space(4.0);
-            // The row is as tall as the switch from the start, so the label centres on it.
-            ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::left_to_right(Align::Center), |ui| {
-                ui.set_min_height(34.0);
-                ui.label(RichText::new(tr("add.start")).color(pal.text_dim));
-                let mut idx = usize::from(self.at_on);
-                if widgets::segmented(ui, pal, Id::new("add_when"), &[tr("add.start_now"), tr("add.start_later")], &mut idx, 280.0) {
-                    self.at_on = idx == 1;
+            ui.add_space(6.0);
+
+            // The rest folds away: what finishing does, the checksum, connections, and when it starts.
+            // A checksum that can't be right opens it, since the Download button waits on that.
+            // A video or stream is put together from pieces, so there is no checksum to check.
+            let media_found = self.list_media || matches!((urls.as_slice(), &media), ([u], MediaState::Stream(m, _) | MediaState::Video(m, _)) if u == m);
+            let with_checksum = urls.len() == 1 && !media_found;
+            let checksum_typed = with_checksum && !self.checksum.trim().is_empty();
+            let checksum_bad = checksum_typed && util::parse_checksum(&self.checksum).is_none();
+            let when_text = if self.at_on {
+                let at = util::next_clock_time(self.at_h, self.at_m, chrono::Local::now());
+                let today = chrono::Local::now().date_naive();
+                let is_today = chrono::TimeZone::timestamp_opt(&chrono::Local, at, 0).single().is_some_and(|t| t.date_naive() == today);
+                let time = util::clock_time(at);
+                trf("add.sum_at", &[("when", &if is_today { trf("add.today", &[("time", &time)]) } else { trf("sb.tomorrow", &[("time", &time)]) })])
+            } else {
+                tr("add.sum_now").to_string()
+            };
+            let mut summary = vec![trf("add.sum_conn", &[("n", &self.connections)]), when_text];
+            if !self.at_on && queues.len() > 1 {
+                if let Some(q) = queues.iter().find(|q| q.id == self.queue) {
+                    summary.push(q.display_name().to_string());
                 }
-            });
-            widgets::reveal(ui, Id::new("add_at"), self.at_on, |ui| {
+            }
+            if checksum_typed && !checksum_bad {
+                summary.push(tr("add.sum_checksum").to_string());
+            }
+            if self.after != 0 {
+                summary.push([tr("add.after_none"), tr("add.after_open"), tr("add.after_show"), tr("add.after_run")][(self.after as usize).min(3)].to_lowercase());
+            }
+            if checksum_bad {
+                self.more_open = true;
+            }
+            let more_open = self.more_open;
+            disclosure(ui, pal, Id::new("add_more"), tr("add.more"), &summary.join("  ·  "), &mut self.more_open);
+            widgets::reveal(ui, Id::new("add_more_body"), more_open, |ui| {
+                ui.add_space(4.0);
+                // When it finishes: nothing, open it, show it, or run the user's command.
                 ui.horizontal(|ui| {
-                    time_edit(ui, &mut self.at_h, &mut self.at_m, tr("add.start"));
-                    ui.add_space(8.0);
-                    let at = util::next_clock_time(self.at_h, self.at_m, chrono::Local::now());
-                    let today = chrono::Local::now().date_naive();
-                    let is_today = chrono::TimeZone::timestamp_opt(&chrono::Local, at, 0).single().is_some_and(|t| t.date_naive() == today);
-                    let time = util::clock_time(at);
-                    let when = if is_today { trf("add.today", &[("time", &time)]) } else { trf("sb.tomorrow", &[("time", &time)]) };
-                    ui.label(RichText::new(when).size(12.0).color(pal.text_dim));
-                });
-            });
-            // A download with its own time doesn't wait in a queue.
-            if queues.len() > 1 {
-                widgets::reveal(ui, Id::new("add_queues"), !self.at_on, |ui| {
-                    field_label(ui, pal, tr("add.queue"));
-                    ui.horizontal_wrapped(|ui| {
-                        for q in queues {
-                            if widgets::chip(ui, pal, Id::new(("add_q", q.id)), q.display_name(), self.queue == q.id).clicked() {
-                                self.queue = q.id;
-                            }
+                    ui.label(RichText::new(tr("add.after")).color(pal.text_dim));
+                    let labels = [tr("add.after_none"), tr("add.after_open"), tr("add.after_show"), tr("add.after_run")];
+                    let n = if self.can_run { 4 } else { 3 };
+                    let combo = egui::ComboBox::from_id_salt("add_after").selected_text(labels[(self.after as usize).min(3)]).width(190.0).show_ui(ui, |ui| {
+                        for (i, l) in labels.iter().take(n).enumerate() {
+                            ui.selectable_value(&mut self.after, i as u8, *l);
                         }
                     });
+                    widgets::named(combo.response, tr("add.after"));
                 });
-            }
+                if with_checksum {
+                    ui.add_space(4.0);
+                    let lbl_add_checksum = field_label(ui, pal, tr("add.checksum"));
+                    let r = widgets::named(ui.add(input(&mut self.checksum).hint_text(widgets::hint(pal, tr("add.checksum_hint")))), tr("add.checksum")).labelled_by(lbl_add_checksum.id);
+                    if r.changed() && self.checksum.trim().is_empty() && self.checksum_auto.is_some() {
+                        self.checksum_cleared = true;
+                    }
+                    let parsed = util::parse_checksum(&self.checksum);
+                    let status = if !self.checksum.trim().is_empty() && parsed.is_none() {
+                        Some((tr("add.checksum_bad").to_string(), pal.danger))
+                    } else if let (Some(p), Some((h, src))) = (&parsed, &self.checksum_auto) {
+                        (p == h).then(|| {
+                            let what = checksum_what(crate::checksum::algo_name(h), Some(src));
+                            (trf("add.checksum_found", &[("what", &what)]), pal.success)
+                        })
+                    } else if self.checksum.trim().is_empty() && matches!(&lookup, ChecksumLookup::Looking(u) if urls.first() == Some(u)) {
+                        Some((tr("add.checksum_looking").to_string(), pal.text_faint))
+                    } else {
+                        None
+                    };
+                    note(ui, "checksum", status);
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr("add.connections")).color(pal.text_dim));
+                    widgets::named_slider(ui, &mut self.connections, 1..=32, tr("add.connections"), |s| s, |d| d);
+                });
+                // Now, or at a time of day (today, or tomorrow once it has passed).
+                ui.add_space(4.0);
+                // The row is as tall as the switch from the start, so the label centres on it.
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_height(34.0);
+                    ui.label(RichText::new(tr("add.start")).color(pal.text_dim));
+                    let mut idx = usize::from(self.at_on);
+                    if widgets::segmented(ui, pal, Id::new("add_when"), &[tr("add.start_now"), tr("add.start_later")], &mut idx, 280.0) {
+                        self.at_on = idx == 1;
+                    }
+                });
+                widgets::reveal(ui, Id::new("add_at"), self.at_on, |ui| {
+                    ui.horizontal(|ui| {
+                        time_edit(ui, &mut self.at_h, &mut self.at_m, tr("add.start"));
+                        ui.add_space(8.0);
+                        let at = util::next_clock_time(self.at_h, self.at_m, chrono::Local::now());
+                        let today = chrono::Local::now().date_naive();
+                        let is_today = chrono::TimeZone::timestamp_opt(&chrono::Local, at, 0).single().is_some_and(|t| t.date_naive() == today);
+                        let time = util::clock_time(at);
+                        let when = if is_today { trf("add.today", &[("time", &time)]) } else { trf("sb.tomorrow", &[("time", &time)]) };
+                        ui.label(RichText::new(when).size(12.0).color(pal.text_dim));
+                    });
+                });
+                // A download with its own time doesn't wait in a queue.
+                if queues.len() > 1 {
+                    widgets::reveal(ui, Id::new("add_queues"), !self.at_on, |ui| {
+                        field_label(ui, pal, tr("add.queue"));
+                        ui.horizontal_wrapped(|ui| {
+                            for q in queues {
+                                if widgets::chip(ui, pal, Id::new(("add_q", q.id)), q.display_name(), self.queue == q.id).clicked() {
+                                    self.queue = q.id;
+                                }
+                            }
+                        });
+                    });
+                }
+            });
             });
             // The buttons fill the bottom row, so the arrow for "more below" needs a strip of its
             // own above them.
-            let more = body.content_size.y > body.inner_rect.height() + 1.0;
-            ui.add_space(if more { 28.0 } else { 14.0 });
+            // Measured against the most the body may take, not its height a frame ago: while a
+            // section folds open the content is always a little taller than last frame's body,
+            // which would add the strip during the fold and take it away at the end (a snap).
+            let more = body.content_size.y > body_max + 1.0;
+            // The body is as tall as its content was a frame ago. When a fold or note has just
+            // changed the content, one more frame is needed to catch up; without asking for it
+            // the last few pixels wait for the next input (the "snap" at the end of a fold).
+            if !more && (body.content_size.y - body.inner_rect.height()).abs() > 0.5 {
+                ui.ctx().request_repaint();
+            }
+            // The strip for the arrow grows in and out, so it never jumps either.
+            let strip = anim::smooth(ui.ctx(), Id::new("add_cue_strip"), if more { 1.0 } else { 0.0 }, 12.0);
+            // (The body's last item, the More options fold, keeps the item spacing below it.)
+            ui.add_space(6.0 + 14.0 * strip);
             widgets::scroll_cue(ui, pal, cue_id, body.inner_rect, body.state.offset.y, body.content_size.y, pal.surface, 14.0, 40.0, body.inner_rect.bottom() + 14.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1072,13 +1439,163 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
         if close_requested(ctx, self.open, &out) {
             result = AddResult::Cancel;
         }
+        if std::mem::take(&mut self.want_video_settings) && matches!(result, AddResult::None) {
+            result = AddResult::VideoSettings;
+        }
         result
     }
 
-    fn info_card(&mut self, ui: &mut Ui, pal: &Palette, urls: &[String], probe: &ProbeState, now: f64) {
+    /// What was found behind the link: a stream or video with its qualities, a playlist to pick
+    /// from, or one line saying why there is none.
+    fn media_block(&mut self, ui: &mut Ui, pal: &Palette, urls: &[String], media: &MediaState) {
+        let ctx = ui.ctx().clone();
+        let url = if urls.len() == 1 { urls[0].as_str() } else { "" };
+        // Only what belongs to this link; a lookup for a link since changed is ignored.
+        let relevant = self.list_media
+            || match media {
+                MediaState::Looking(u) | MediaState::Stream(u, _) | MediaState::Video(u, _) | MediaState::Playlist(u, _) | MediaState::PackOff(u) => u == url,
+                // Said only where a video was to be expected; any other web page just isn't one.
+                MediaState::NotFound(u, _) => {
+                    let low = url.to_ascii_lowercase();
+                    u == url && (is_video_site(url) || low.contains(".m3u8") || low.contains(".mpd"))
+                }
+                MediaState::Idle => false,
+            };
+        let shown = relevant.then(|| (self.list_media, media.clone()));
+        let kept = widgets::last_some(&ctx, Id::new("add_media_v"), shown.clone());
+        let Some((list_media, media)) = kept else { return };
+        widgets::reveal(ui, Id::new("add_media"), shown.is_some(), |ui| {
+            ui.add_space(6.0);
+            let line = |ui: &mut Ui, text: String, col: Color32| {
+                ui.label(RichText::new(text).size(12.0).color(col));
+            };
+            if list_media {
+                field_label(ui, pal, tr("add.media_pick"));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for (i, (choice, key)) in Self::playlist_choices().iter().enumerate() {
+                        let label = match choice {
+                            StreamChoice::Height(h) => format!("{h}p"),
+                            _ => tr(key).to_string(),
+                        };
+                        if widgets::chip(ui, pal, Id::new(("add_media_q", i)), &label, self.media_pick == i).clicked() {
+                            self.media_pick = i;
+                        }
+                    }
+                });
+                return;
+            }
+            // The qualities as short chips (a height each); the size of the one picked is said once below.
+            let chips = |this: &mut Self, ui: &mut Ui, qs: &[crate::engine::Quality]| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for (i, q) in qs.iter().enumerate() {
+                        let mut label = if q.choice == StreamChoice::AudioOnly { tr("add.media_audio").to_string() } else { q.label.clone() };
+                        if q.no_sound {
+                            label = format!("{label}  ·  {}", tr("add.media_no_sound"));
+                        }
+                        if widgets::chip(ui, pal, Id::new(("add_media_q", i)), &label, this.media_pick == i).clicked() {
+                            this.media_pick = i;
+                        }
+                    }
+                });
+                if let Some(b) = qs.get(this.media_pick.min(qs.len().saturating_sub(1))).and_then(|q| q.est_bytes).filter(|b| *b > 0) {
+                    ui.add_space(2.0);
+                    line(ui, trf("add.media_size", &[("size", &util::format_size(b))]), pal.text_dim);
+                }
+            };
+            match &media {
+                MediaState::Looking(_) => {
+                    line(ui, tr("add.media_looking").to_string(), pal.text_faint);
+                    ctx.request_repaint_after(std::time::Duration::from_millis(250));
+                }
+                MediaState::Stream(_, info) => {
+                    chips(self, ui, &info.qualities);
+                    if info.dash && info.qualities.iter().any(|q| q.no_sound) {
+                        ui.add_space(2.0);
+                        line(ui, tr("add.media_split_note").to_string(), pal.text_faint);
+                    }
+                }
+                MediaState::Video(_, info) => {
+                    chips(self, ui, &info.qualities);
+                }
+                MediaState::Playlist(_, p) => {
+                    line(ui, trf("add.media_playlist", &[("n", &p.entries.len())]), pal.text_dim);
+                    if p.entries.len() >= 200 {
+                        line(ui, trf("add.media_first", &[("n", &p.entries.len())]), pal.text_faint);
+                    }
+                    ui.add_space(4.0);
+                    // A playlist or channel can hold more than one lookup returns.
+                    let more_clicked = p.may_have_more() && {
+                        let label = if p.loading { tr("add.media_loading_more").to_string() } else { trf("add.media_more", &[("n", &crate::engine::PLAYLIST_STEP)]) };
+                        let clicked = widgets::button(ui, pal, &label, Kind::Ghost, !p.loading).clicked();
+                        if p.loading {
+                            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+                        }
+                        ui.add_space(4.0);
+                        clicked
+                    };
+                    if more_clicked {
+                        self.want_more_videos = true;
+                    }
+                    if widgets::button(ui, pal, tr("add.media_choose"), Kind::Secondary, true).clicked() {
+                        self.urls = p.entries.iter().map(|e| e.url.clone()).collect::<Vec<_>>().join("\n");
+                        self.titles = p.entries.iter().map(|e| (e.url.clone(), (e.title.clone(), e.seconds))).collect();
+                        self.list_media = true;
+                        self.list = true;
+                        self.text_chosen = false;
+                        self.media_pick = 0;
+                        self.off.clear();
+                    }
+                }
+                MediaState::PackOff(_) => {
+                    // The card above says it is a video site; this is the way to turn it on.
+                    if widgets::button(ui, pal, tr("add.video_off_open"), Kind::Secondary, true).clicked() {
+                        self.want_video_settings = true;
+                    }
+                }
+                MediaState::NotFound(_, why) => {
+                    line(ui, trf("add.media_none", &[("why", why)]), pal.warning);
+                    if why.contains("Settings") && link(ui, pal, tr("add.video_off_open")).clicked() {
+                        self.want_video_settings = true;
+                    }
+                }
+                MediaState::Idle => {}
+            }
+        });
+    }
+
+    fn info_card(&mut self, ui: &mut Ui, pal: &Palette, urls: &[String], probe: &ProbeState, media: &MediaState, now: f64) {
         let (rect, card) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::hover());
+        // A stream, video or playlist behind the link: the card names that, not the page's file.
+        let found = match (urls, media) {
+            ([u], MediaState::Stream(m, _) | MediaState::Video(m, _) | MediaState::Playlist(m, _)) if u == m => Some(media),
+            _ => None,
+        };
+        let found_title = found.map(|m| match m {
+            MediaState::Video(_, v) if !v.title.trim().is_empty() => v.title.clone(),
+            MediaState::Playlist(_, p) if !p.title.trim().is_empty() => p.title.clone(),
+            _ => match probe {
+                ProbeState::Done(_, Ok(info)) => info.file_name.clone().unwrap_or_else(|| "download".into()),
+                _ => "download".into(),
+            },
+        });
+        // The site (or "Video stream") and, once known, the length.
+        let with_len = |base: String, seconds: f64| if seconds > 0.0 { format!("{base}  ·  {}", clock_text(seconds)) } else { base };
+        let found_sub = found.map(|m| match m {
+            MediaState::Video(_, v) => with_len(v.site.clone(), v.seconds),
+            MediaState::Playlist(_, p) => p.site.clone(),
+            MediaState::Stream(_, s) => with_len(tr("add.media_stream_nolen").to_string(), s.seconds),
+            _ => tr("add.media_stream_nolen").to_string(),
+        });
+        // A video site while the video pack is off: the card says so, instead of warning about a web page.
+        let video_off = matches!((urls, media), ([u], MediaState::PackOff(m)) if u == m);
+        let off_site = urls.first().and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default();
         let spoken = match (urls.len(), probe) {
             (0, _) => tr("add.card_hint").to_string(),
+            (1, _) if found.is_some() => format!("{}, {}", found_title.clone().unwrap_or_default(), found_sub.clone().unwrap_or_default()),
+            (1, ProbeState::Done(u, Ok(info))) if *u == urls[0] && info.page && video_off => format!("{off_site}, {}", tr("add.video_off_card")),
+            (1, ProbeState::Done(u, Ok(info))) if *u == urls[0] && info.page && matches!(media, MediaState::Looking(m) if *m == urls[0]) => tr("add.media_looking").to_string(),
             (1, ProbeState::Done(u, Ok(info))) if *u == urls[0] && info.page => {
                 let name = info.file_name.clone().unwrap_or_else(|| "download".into());
                 format!("{name}, {}. {}", tr("add.web_page"), tr("add.web_page_tip"))
@@ -1100,6 +1617,11 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
 
         let key: u8 = match (urls.len(), probe) {
             (0, _) => 0,
+            (1, ProbeState::Done(u, Ok(_))) if *u == urls[0] && found.is_some() => 5,
+            // A page that may hold a video: the card keeps spinning until the lookup answers,
+            // rather than flashing a "web page" warning first.
+            (1, ProbeState::Done(u, Ok(info))) if *u == urls[0] && info.page && matches!(media, MediaState::Looking(m) if *m == urls[0]) => 1,
+            (1, ProbeState::Done(u, Ok(info))) if *u == urls[0] && info.page && video_off => 6,
             (1, ProbeState::Done(u, Ok(_))) if *u == urls[0] => 2,
             (1, ProbeState::Done(u, Err(_))) if *u == urls[0] => 3,
             (1, _) => 1,
@@ -1155,6 +1677,16 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     paint_text(&painter, pos2(sr.right() + 12.0, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, txt, 12.0, fade(col, a), maxw - sr.width() - 12.0);
                 }
             }
+            5 => {
+                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), theme::category_color(Category::Video), a);
+                paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &found_title.unwrap_or_default(), 14.0, fade(pal.text, a), maxw);
+                paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &found_sub.unwrap_or_default(), 12.0, fade(pal.text_dim, a), maxw);
+            }
+            6 => {
+                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), theme::category_color(Category::Video), a);
+                paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &off_site, 14.0, fade(pal.text, a), maxw);
+                paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, tr("add.video_off_card"), 12.0, fade(pal.text_dim, a), maxw);
+            }
             3 => {
                 if let ProbeState::Done(_, Err(e)) = probe {
                     widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, "⚠", pal.danger, a);
@@ -1176,11 +1708,11 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
     /// Several links as a list to tick: a filter by type, All and None for the links shown,
     /// and a row per link with its file name and site. Space ticks the focused row; Ctrl+A
     /// ticks every link shown.
-    fn link_list(&mut self, ui: &mut Ui, pal: &Palette, all: &[String]) {
+    fn link_list(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine, all: &[String]) {
         let rows: Vec<(String, String, String, Category)> = all
             .iter()
             .map(|u| {
-                let name = util::filename_from_url(u).unwrap_or_else(|| u.clone());
+                let name = self.titles.get(u).map(|(t, _)| t.clone()).or_else(|| util::filename_from_url(u)).unwrap_or_else(|| u.clone());
                 let site = url::Url::parse(u).ok().and_then(|p| p.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default();
                 let cat = Category::from_file_name(&name);
                 (u.clone(), name, site, cat)
@@ -1207,11 +1739,57 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             });
             ui.add_space(6.0);
         }
+        // The filter box, for a long list: narrows the rows by name or site, along with the chips.
+        if rows.len() > FILTER_FROM {
+            let id = Id::new("pick_filter");
+            if ui.input(|i| i.modifiers.command && i.key_pressed(Key::F)) {
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            // Esc empties the box first; only then does it close the dialog. egui has already
+            // dropped the box's focus by now (Esc does that), so go by the last frame's.
+            if !self.list_query.is_empty()
+                && self.list_query_focus
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+            {
+                self.list_query.clear();
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            let field = TextEdit::singleline(&mut self.list_query)
+                .id(id)
+                .hint_text(widgets::hint(pal, tr("add.pick_filter")))
+                .desired_width(f32::INFINITY)
+                .margin(Margin::symmetric(10, 5));
+            let field = widgets::named(ui.add(field), tr("add.pick_filter"));
+            self.list_query_focus = field.has_focus();
+            ui.add_space(6.0);
+        } else if !self.list_query.is_empty() {
+            self.list_query.clear();
+        }
+        let query = self.list_query.trim().to_lowercase();
         let filter = self.list_filter;
-        let shown: Vec<&(String, String, String, Category)> = rows.iter().filter(|r| filter.is_none_or(|f| r.3 == f)).collect();
+        let shown: Vec<&(String, String, String, Category)> = rows
+            .iter()
+            .filter(|r| filter.is_none_or(|f| r.3 == f))
+            .filter(|r| query.is_empty() || r.1.to_lowercase().contains(&query) || r.2.to_lowercase().contains(&query))
+            .collect();
         let ticked = rows.iter().filter(|r| !self.off.contains(&r.0)).count();
+        // The ticked files' sizes, as far as they are known ("or more" while some aren't).
+        let (mut total, mut unknown) = (0u64, false);
+        for r in rows.iter().filter(|r| !self.off.contains(&r.0)) {
+            match self.sizes.get(&r.0) {
+                Some(Some(n)) => total += n,
+                _ => unknown = true,
+            }
+        }
+        let count_text = if total == 0 {
+            trf("add.pick_count", &[("n", &ticked), ("total", &rows.len())])
+        } else {
+            let size = util::format_size(total);
+            let key = if unknown { "add.pick_count_size_min" } else { "add.pick_count_size" };
+            trf(key, &[("n", &ticked), ("total", &rows.len()), ("size", &size)])
+        };
         ui.horizontal(|ui| {
-            ui.label(RichText::new(trf("add.pick_count", &[("n", &ticked), ("total", &rows.len())])).size(12.0).color(pal.text_dim));
+            ui.label(RichText::new(count_text).size(12.0).color(pal.text_dim));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if link(ui, pal, tr("add.pick_none")).clicked() {
                     for r in &shown {
@@ -1231,17 +1809,46 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
         let mut list_focused = false;
         Frame::default().fill(pal.input).corner_radius(8.0).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if shown.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new(tr("add.pick_no_match")).size(12.0).color(pal.text_dim));
+                ui.add_space(6.0);
+            }
             ScrollArea::vertical().id_salt("pick_list").max_height(row_h * 7.0).auto_shrink([false, true]).show_rows(ui, row_h, shown.len(), |ui, range| {
+                // Sizes are asked for the rows in view only, so a long page doesn't contact
+                // every site on it.
+                if !self.list_media {
+                    for r in &shown[range.clone()] {
+                        self.sizes.ask(engine, &r.0, &self.headers);
+                    }
+                }
                 for r in &shown[range] {
                     let mut on = !self.off.contains(&r.0);
                     let before = on;
                     let mut row_focused = false;
+                    let added = self.list_dups.1.contains(&r.0);
+                    // Videos from a playlist show their length where a file shows its size.
+                    let size_text = if self.list_media {
+                        match self.titles.get(&r.0).and_then(|(_, s)| *s) {
+                            Some(s) if s >= 3600.0 => format!("{}:{:02}:{:02}", s as u64 / 3600, s as u64 / 60 % 60, s as u64 % 60),
+                            Some(s) => format!("{}:{:02}", s as u64 / 60, s as u64 % 60),
+                            None => String::new(),
+                        }
+                    } else {
+                        match self.sizes.get(&r.0) {
+                            Some(Some(n)) => util::format_size(n),
+                            Some(None) => String::new(),
+                            None => "…".to_string(),
+                        }
+                    };
                     let row = ui.horizontal(|ui| {
                         ui.set_height(row_h);
-                        let check = widgets::named(ui.checkbox(&mut on, ""), &r.1);
+                        let label = if added { format!("{}, {}", r.1, tr("add.added_before")) } else { r.1.clone() };
+                        let check = widgets::named(ui.checkbox(&mut on, ""), &label);
                         row_focused = check.has_focus();
                         let site_w = 150.0_f32.min(ui.available_width() * 0.4);
-                        let name_w = (ui.available_width() - site_w - 8.0).max(40.0);
+                        let size_w = 72.0;
+                        let name_w = (ui.available_width() - site_w - size_w - 16.0).max(40.0);
                         let name = ui
                             .allocate_ui_with_layout(vec2(name_w, row_h), Layout::left_to_right(Align::Center), |ui| {
                                 // The full width, so the sites line up in a column.
@@ -1254,8 +1861,16 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                             on = !on;
                         }
                         name.on_hover_text(&r.0);
+                        ui.allocate_ui_with_layout(vec2(size_w, row_h), Layout::right_to_left(Align::Center), |ui| {
+                            ui.add(egui::Label::new(RichText::new(size_text).size(12.0).color(pal.text_dim)).truncate());
+                        });
                         ui.allocate_ui_with_layout(vec2(site_w, row_h), Layout::right_to_left(Align::Center), |ui| {
-                            ui.add(egui::Label::new(RichText::new(&r.2).size(12.0).color(pal.text_faint)).truncate());
+                            // A link already in your downloads says so in place of its site.
+                            if added {
+                                ui.add(egui::Label::new(RichText::new(tr("add.added_before")).size(12.0).color(pal.text_dim)).truncate()).on_hover_text(&r.2);
+                            } else {
+                                ui.add(egui::Label::new(RichText::new(&r.2).size(12.0).color(pal.text_faint)).truncate());
+                            }
                         });
                     });
                     if row_focused {
@@ -1278,6 +1893,9 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 self.off.remove(&r.0);
             }
         }
+        if self.sizes.waiting() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+        }
     }
 }
 
@@ -1299,17 +1917,27 @@ pub struct SettingsDialog {
     rule_saved: Vec<bool>,
     /// A rule card folding shut, removed once it has.
     rule_removing: Option<usize>,
+    /// The Video tab's switch was turned on and the list of programs awaits a yes.
+    video_confirm: bool,
+    /// The Video tab has read the programs' versions.
+    video_loaded: bool,
 }
 
 impl SettingsDialog {
-    /// Opens on a given tab (0 General … 3 Integration, 4 About).
+    /// Opens on a given tab (0 General … 3 Integration, 4 Rules, 5 Video, 6 About).
     pub fn at_tab(mut self, tab: usize) -> Self {
         self.tab = tab;
         self
     }
 
+    /// Opens with the release notes (About) already unfolded, loading into `slot`.
+    pub fn with_changelog(mut self, slot: Arc<Mutex<ReleasesState>>) -> Self {
+        self.changelog = Some(slot);
+        self
+    }
+
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, video_confirm: false, video_loaded: false }
     }
 
     /// Returns true when the dialog asks to close.
@@ -1324,10 +1952,11 @@ impl SettingsDialog {
                 tr("set.tab_appearance"),
                 tr("set.tab_integration"),
                 tr("set.tab_rules"),
+                tr("set.tab_video"),
                 tr("set.tab_about"),
             ];
             use widgets::Icon;
-            let icons = [Icon::Gear, Icon::Gauge, Icon::CatImage, Icon::Link, Icon::Filter, Icon::Info];
+            let icons = [Icon::Gear, Icon::Gauge, Icon::CatImage, Icon::Link, Icon::Filter, Icon::CatVideo, Icon::Info];
             widgets::segmented_icons(ui, pal, Id::new("settings_tabs"), &tabs, &icons, &mut self.tab, ui.available_width());
             ui.add_space(12.0);
             let tf = anim::smooth(ui.ctx(), Id::new("settings_tab_f"), self.tab as f32, 14.0);
@@ -1362,6 +1991,7 @@ impl SettingsDialog {
                                 2 => self.appearance(ui, pal),
                                 3 => self.integration(ui, pal, engine),
                                 4 => self.rules(ui, pal, engine),
+                                5 => self.video(ui, pal, engine),
                                 _ => about(ui, pal, &mut self.s, engine, &mut self.changelog),
                             }
                         });
@@ -1682,6 +2312,18 @@ impl SettingsDialog {
                 *value = actions[idx];
             }
         }
+        // Only worth asking when something pauses: which downloads wait (the big ones) and which go on.
+        if [self.s.on_metered, self.s.on_battery, self.s.on_fullscreen].contains(&PowerAction::Pause) {
+            ui.add_space(8.0);
+            field_label(ui, pal, tr("set.policy_min"));
+            let sizes = [0u32, 10, 100, 1000];
+            let mut idx = sizes.iter().position(|m| *m == self.s.policy_min_mb).unwrap_or(0);
+            let labels = [tr("set.policy_all"), tr("set.policy_10"), tr("set.policy_100"), tr("set.policy_1000")];
+            if widgets::segmented(ui, pal, Id::new("policy_min"), &labels, &mut idx, ui.available_width()) {
+                self.s.policy_min_mb = sizes[idx];
+            }
+            help(ui, pal, tr("set.policy_min_sub"));
+        }
         ui.label(RichText::new(tr("set.power_sub")).size(12.0).color(pal.text_faint));
 
         group(ui, pal, tr("set.group_finish"));
@@ -1943,6 +2585,38 @@ impl SettingsDialog {
         ui.add_enabled_ui(self.s.integration, |ui| {
             toggle_row(ui, pal, tr("set.silent"), tr("set.silent_sub"), &mut self.s.silent_start);
         });
+        // The browsers whose extension has been in touch since Downtrail started.
+        group(ui, pal, tr("set.ext_title"));
+        ui.add_space(6.0);
+        let seen = engine.extensions_seen();
+        if seen.is_empty() {
+            help(ui, pal, tr("set.ext_none"));
+        }
+        for (browser, version, at) in &seen {
+            let name = match browser.as_str() {
+                "firefox" => "Firefox".to_string(),
+                "edge" => "Edge".to_string(),
+                "chrome" => tr("set.ext_chromium").to_string(),
+                _ => tr("set.ext_other").to_string(),
+            };
+            ui.horizontal_wrapped(|ui| {
+                let ago = super::topbar::relative_time(*at);
+                ui.label(RichText::new(trf("set.ext_line", &[("browser", &name), ("v", version), ("ago", &ago)])).size(12.0).color(pal.text_dim));
+                if version_older(version, LATEST_EXTENSION) {
+                    ui.label(RichText::new(trf("set.ext_old", &[("v", &LATEST_EXTENSION)])).size(12.0).color(pal.warning));
+                }
+            });
+        }
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if link(ui, pal, tr("set.ext_get_firefox")).clicked() {
+                let _ = open::that(FIREFOX_ADDON_URL);
+            }
+            ui.add_space(8.0);
+            if link(ui, pal, tr("set.ext_get_chromium")).clicked() {
+                let _ = open::that(format!("{REPO_URL}/releases/latest"));
+            }
+        });
         ui.add_space(10.0);
         field_label(ui, pal, tr("set.send_from"));
         let sample = format!(
@@ -1959,6 +2633,210 @@ impl SettingsDialog {
             });
         ui.add_space(6.0);
         help(ui, pal, tr("set.integration_note"));
+    }
+
+    /// Settings → Video: the switch for video-site downloads and the programs it needs.
+    fn video(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
+        use crate::tools;
+        if !self.video_loaded {
+            self.video_loaded = true;
+            engine.refresh_tool_versions();
+        }
+        let st = engine.tools_state();
+        let busy = st.fetching.is_some();
+        let total_mb: u32 = tools::ALL.iter().map(|t| t.approx_mb()).sum();
+        let mut on = self.s.video_pack || self.video_confirm;
+        if toggle_row(ui, pal, tr("vid.toggle"), &trf("vid.toggle_sub", &[("mb", &total_mb)]), &mut on) {
+            if on && tools::ALL.iter().all(|t| tools::locate(*t, self.tool_path(*t)).is_some()) {
+                // Everything is on this PC already (kept from before, or your own copies): nothing to fetch.
+                self.s.video_pack = true;
+                engine.update_settings(self.s.clone());
+            } else if on {
+                self.video_confirm = true;
+            } else {
+                self.video_confirm = false;
+                self.s.video_pack = false;
+                engine.cancel_tools();
+            }
+        }
+        // Nothing is fetched until the person has seen what, how big and from whom.
+        if self.video_confirm && !self.s.video_pack {
+            ui.add_space(8.0);
+            Frame::default().fill(pal.input).corner_radius(8.0).inner_margin(Margin::same(12)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(tr("vid.confirm_title")).color(pal.text));
+                ui.add_space(2.0);
+                ui.label(RichText::new(tr("vid.confirm_text")).size(12.0).color(pal.text_dim));
+                for tool in tools::ALL {
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(tool.name()).color(pal.text));
+                    ui.label(RichText::new(tr(tool.purpose_key())).size(12.0).color(pal.text_dim));
+                    ui.horizontal_wrapped(|ui| {
+                        let have = tools::locate(tool, self.tool_path(tool)).is_some();
+                        let size = if have { tr("vid.have").to_string() } else { trf("vid.size", &[("mb", &tool.approx_mb())]) };
+                        ui.label(RichText::new(format!("{size}  ·  {}", trf("vid.licence", &[("licence", &tool.licence())]))).size(12.0).color(pal.text_dim));
+                        if link(ui, pal, tr("vid.source")).clicked() {
+                            let _ = open::that(tool.source());
+                        }
+                    });
+                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if widgets::button(ui, pal, tr("vid.confirm_go"), Kind::Primary, true).clicked() {
+                        self.s.video_pack = true;
+                        self.video_confirm = false;
+                        engine.update_settings(self.s.clone());
+                        engine.install_pack();
+                    }
+                    if widgets::button(ui, pal, tr("vid.confirm_cancel"), Kind::Secondary, true).clicked() {
+                        self.video_confirm = false;
+                    }
+                });
+            });
+        }
+        if let Some((tool, got, total)) = st.fetching {
+            ui.add_space(10.0);
+            let text = match total {
+                Some(t) => trf("vid.fetching", &[("name", &tool.name()), ("got", &util::format_size(got)), ("total", &util::format_size(t))]),
+                None => trf("vid.fetching_nosize", &[("name", &tool.name()), ("got", &util::format_size(got))]),
+            };
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(text).size(12.0).color(pal.text_dim));
+                if widgets::button(ui, pal, tr("vid.stop"), Kind::Secondary, true).clicked() {
+                    engine.cancel_tools();
+                }
+            });
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+            ui.painter().rect_filled(rect, 3.0, pal.input);
+            let frac = total.filter(|t| *t > 0).map(|t| (got as f32 / t as f32).clamp(0.0, 1.0)).unwrap_or(0.0);
+            let mut done = rect;
+            done.set_width((rect.width() * frac).max(if got > 0 { 6.0 } else { 0.0 }));
+            ui.painter().rect_filled(done, 3.0, pal.accent);
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        if let Some(err) = &st.error {
+            ui.add_space(10.0);
+            ui.label(RichText::new(trf("vid.failed", &[("error", err)])).size(12.0).color(pal.danger));
+            ui.add_space(4.0);
+            if !busy && self.s.video_pack && widgets::button(ui, pal, tr("vid.retry"), Kind::Secondary, true).clicked() {
+                engine.update_settings(self.s.clone());
+                engine.install_pack();
+            }
+        }
+
+        if self.s.video_pack {
+            group(ui, pal, tr("vid.programs"));
+            ui.add_space(6.0);
+            for tool in tools::ALL {
+                let found = tools::locate(tool, self.tool_path(tool));
+                let version = st.versions.iter().find(|(t, _)| *t == tool).map(|(_, v)| v.clone());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(tool.name()).color(pal.text));
+                    let (col, text) = match &found {
+                        Some(f) => {
+                            let how = match f.how {
+                                tools::Source::Downloaded => tr("vid.from_dl"),
+                                tools::Source::Chosen => tr("vid.from_own"),
+                                tools::Source::OnPath => tr("vid.from_path"),
+                            };
+                            let v = version.map(|v| format!("  ·  {}", trf("vid.ver", &[("v", &v)]))).unwrap_or_default();
+                            (pal.success, format!("{}  ·  {how}{v}", tr("vid.status_ready")))
+                        }
+                        None => (pal.warning, tr("vid.status_missing").to_string()),
+                    };
+                    let (dot_rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                    widgets::dot(ui.painter(), dot_rect.center(), 3.5, col);
+                    ui.label(RichText::new(text).size(12.0).color(pal.text_dim));
+                });
+                ui.label(RichText::new(tr(tool.purpose_key())).size(12.0).color(pal.text_faint));
+                ui.add_space(6.0);
+            }
+            ui.add_space(6.0);
+            toggle_row(ui, pal, tr("vid.prefer_mp4"), tr("vid.prefer_mp4_sub"), &mut self.s.prefer_mp4);
+
+            ui.add_space(12.0);
+            field_label(ui, pal, tr("vid.own_title"));
+            help(ui, pal, tr("vid.own_help"));
+            ui.add_space(4.0);
+            let mut changed = false;
+            for tool in tools::ALL {
+                ui.horizontal(|ui| {
+                    ui.add_sized([70.0, 20.0], egui::Label::new(RichText::new(tool.name()).color(pal.text_dim)));
+                    let path = self.tool_path(tool).to_string();
+                    let shown = if path.is_empty() { "-".to_string() } else { path.clone() };
+                    ui.add(egui::Label::new(RichText::new(shown).size(12.0).color(pal.text_dim)).truncate());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if !path.is_empty() && widgets::button(ui, pal, tr("vid.clear"), Kind::Secondary, true).clicked() {
+                            self.tool_path_mut(tool).clear();
+                            changed = true;
+                        }
+                        if widgets::button(ui, pal, tr("vid.choose"), Kind::Secondary, true).clicked() {
+                            if let Some(p) = super::file_dialog().add_filter(tool.name(), &["exe"]).pick_file() {
+                                *self.tool_path_mut(tool) = p.display().to_string();
+                                changed = true;
+                            }
+                        }
+                    });
+                });
+            }
+            if changed {
+                engine.update_settings(self.s.clone());
+                engine.refresh_tool_versions();
+            }
+
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                let note = match st.ytdlp_newer {
+                    Some(true) => Some((pal.warning, tr("vid.newer"))),
+                    Some(false) => Some((pal.text_dim, tr("vid.current"))),
+                    None => None,
+                };
+                if let Some((col, text)) = note {
+                    ui.label(RichText::new(text).size(12.0).color(col));
+                }
+                if st.ytdlp_newer == Some(true) {
+                    if widgets::button(ui, pal, tr("vid.update"), Kind::Primary, !busy).clicked() {
+                        engine.update_ytdlp();
+                    }
+                } else if widgets::button(ui, pal, tr("vid.check"), Kind::Secondary, !busy).clicked() {
+                    engine.check_ytdlp_update();
+                }
+            });
+        }
+
+        // Kept after the switch goes off, so the choice to free the space is theirs.
+        let downloaded_mb: u32 = tools::ALL.iter().filter(|t| tools::has_download(**t)).map(|t| t.approx_mb()).sum();
+        if downloaded_mb > 0 {
+            ui.add_space(12.0);
+            if !self.s.video_pack {
+                help(ui, pal, tr("vid.kept"));
+                ui.add_space(4.0);
+            }
+            ui.horizontal(|ui| {
+                if widgets::button(ui, pal, tr("vid.remove"), Kind::Danger, !busy).clicked() {
+                    engine.remove_pack();
+                }
+                ui.label(RichText::new(trf("vid.remove_sub", &[("mb", &downloaded_mb)])).size(12.0).color(pal.text_faint));
+            });
+        }
+        ui.add_space(12.0);
+        help(ui, pal, tr("vid.note"));
+    }
+
+    fn tool_path(&self, tool: crate::tools::Tool) -> &str {
+        match tool {
+            crate::tools::Tool::YtDlp => &self.s.ytdlp_path,
+            crate::tools::Tool::Ffmpeg => &self.s.ffmpeg_path,
+            crate::tools::Tool::Deno => &self.s.js_path,
+        }
+    }
+
+    fn tool_path_mut(&mut self, tool: crate::tools::Tool) -> &mut String {
+        match tool {
+            crate::tools::Tool::YtDlp => &mut self.s.ytdlp_path,
+            crate::tools::Tool::Ffmpeg => &mut self.s.ffmpeg_path,
+            crate::tools::Tool::Deno => &mut self.s.js_path,
+        }
     }
 }
 

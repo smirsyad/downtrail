@@ -25,6 +25,7 @@ $jobs = @(
   @("3-popup.html", "screenshot-3-popup-1280x800.png", 1280, 800),
   @("4-context-menu.html", "screenshot-4-context-menu-1280x800.png", 1280, 800),
   @("5-privacy.html", "screenshot-5-privacy-1280x800.png", 1280, 800),
+  @("6-link-list.html", "screenshot-6-link-list-1280x800.png", 1280, 800),
   @("promo-small.html", "promo-small-440x280.png", 440, 280),
   @("marquee.html", "promo-marquee-1400x560.png", 1400, 560)
 )

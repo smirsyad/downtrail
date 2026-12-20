@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="store.css" />
+    <style>
+      .text {
+        position: absolute;
+        left: 64px;
+        top: 72px;
+        width: 470px;
+        display: grid;
+        gap: 24px;
+      }
+      .menu-item {
+        justify-self: start;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 10px;
+        padding: 11px 16px;
+        border-radius: 10px;
+        background: #232733;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        font-size: 16px;
+      }
+      .menu-item img {
+        width: 18px;
+        height: 18px;
+      }
+      /* The New download dialog in list mode, a real capture at 1:1 (593x696). */
+      .dialog {
+        position: absolute;
+        left: 624px;
+        top: 52px;
+        width: 593px;
+        height: 696px;
+        border-radius: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="text">
+      <div class="brand"><img src="icon.png" alt="" /><span>Down<span class="grad">trail</span></span></div>
+      <h1>Every file on a page.<br /><span class="grad">Pick what you want.</span></h1>
+      <p class="sub">Right-click a page and Downtrail lists its files, with your file types already ticked.</p>
+      <ul class="points">
+        <li>Filter by type, with a count for each</li>
+        <li>Select all or none in one click</li>
+        <li>Up to 1,000 links from one page</li>
+      </ul>
+      <div class="menu-item"><img src="icon.png" alt="" />Download all links on this page…</div>
+    </div>
+
+    <div class="glow" style="left: 700px; top: 200px; width: 460px; height: 400px"></div>
+    <div class="shot dialog"><img src="captures/app_linklist.png" alt="" /></div>
+  </body>
+</html>

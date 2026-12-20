@@ -550,11 +550,16 @@ pub fn chip(ui: &mut Ui, pal: &Palette, id: Id, text: &str, selected: bool) -> R
 pub fn reveal<R>(ui: &mut Ui, id: Id, show: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let t = anim::ease_in_out(anim::bool_anim(ui.ctx(), id.with("t"), show, 12.0));
     let h_id = id.with("h");
-    if t <= 0.001 {
-        return None;
-    }
     let top = ui.cursor().min;
     let w = ui.available_width();
+    if t <= 0.001 {
+        // Shut, it still takes the spot the gap before it leads to, as it does while it moves.
+        // Otherwise the last frame of a fold would shrink what holds it by that gap.
+        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
+        ui.allocate_rect(Rect::from_min_size(top, vec2(w, 0.0)), Sense::hover());
+        ui.spacing_mut().item_spacing.y = gap;
+        return None;
+    }
     let last_h = ui.ctx().data(|d| d.get_temp::<f32>(h_id)).unwrap_or(0.0);
     // Whole pixels while it moves: on fractions, text and boxes below round different ways.
     let ppp = ui.ctx().pixels_per_point();
@@ -573,14 +578,13 @@ pub fn reveal<R>(ui: &mut Ui, id: Id, show: bool, add: impl FnOnce(&mut Ui) -> R
     let r = add(&mut child);
     let h = child.min_rect().height();
     ui.ctx().data_mut(|d| d.insert_temp(h_id, h));
-    if t < 1.0 {
-        // The gap after it grows in with it, so nothing below jumps by the item spacing.
-        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
-        ui.allocate_rect(Rect::from_min_size(top, vec2(w, whole((h + gap) * t))), Sense::hover());
-        ui.spacing_mut().item_spacing.y = gap;
-    } else {
-        ui.allocate_rect(Rect::from_min_size(top, vec2(w, h)), Sense::hover());
-    }
+    // The gap after it grows in with it, so nothing below jumps by the item spacing. It stays
+    // part of the allocated height once open: if it were dropped at the end, whatever holds a
+    // fold as its last item (a dialog that centres itself) would shrink by the gap in one frame.
+    let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
+    let full = h + gap;
+    ui.allocate_rect(Rect::from_min_size(top, vec2(w, if t < 1.0 { whole(full * t) } else { full })), Sense::hover());
+    ui.spacing_mut().item_spacing.y = gap;
     Some(r)
 }
 

@@ -24,10 +24,10 @@ async function refreshStatus() {
   const s = await BR.settings();
   const el = $("status");
   el.className = "status pending";
-  el.querySelector(".label").textContent = "Checking…";
+  el.querySelector(".label").textContent = BR.t("statusChecking");
   const info = await BR.ping(s.port);
   el.className = `status ${info ? "online" : "offline"}`;
-  el.querySelector(".label").textContent = info ? `Connected · v${info.version || "?"}` : "App not running";
+  el.querySelector(".label").textContent = info ? BR.t("optConnectedVersion", info.version || "?") : BR.t("optAppNotRunning");
   return info;
 }
 
@@ -53,6 +53,7 @@ function bindText(id, parse = (v) => v) {
 }
 
 async function init() {
+  BR.localize();
   const s = await BR.settings();
   $("port").value = s.port;
   $("extensions").value = s.extensions;
@@ -83,7 +84,7 @@ async function init() {
   });
   $("test").addEventListener("click", async () => {
     const info = await refreshStatus();
-    toast(info ? `Downtrail v${info.version} is reachable` : "No answer. Is the app running with integration enabled?", info ? "ok" : "err");
+    toast(info ? BR.t("optReachable", info.version) : BR.t("optNoAnswer"), info ? "ok" : "err");
   });
 
   refreshStatus();

@@ -21,6 +21,11 @@ use tokio::runtime::Handle;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod streams;
+mod video;
+pub use streams::Quality;
+pub use video::{is_video_site, MediaState, PLAYLIST_STEP};
+
 pub const HISTORY_LEN: usize = 90;
 /// A running segment is only split if at least this much remains.
 const MIN_SPLIT: u64 = 2 * 1024 * 1024;
@@ -250,6 +255,17 @@ pub struct ProbeInfo {
     /// The link answered with a web page, not a file (`share_links::is_web_page`): a sign-in
     /// or "click here to download" page, most likely.
     pub page: bool,
+    /// The link answered with a stream playlist (HLS or DASH): `streams` downloads those.
+    pub playlist: bool,
+}
+
+/// Whether a response's type says it is an HLS or DASH playlist.
+fn is_playlist_type(headers: &reqwest::header::HeaderMap) -> bool {
+    headers
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|t| t.to_ascii_lowercase())
+        .is_some_and(|t| t.contains("mpegurl") || t.contains("dash+xml"))
 }
 
 /// Looking for a new link's published checksum (`Engine::probe`), for the New download dialog.
@@ -529,6 +545,9 @@ pub struct Inner {
     status_active: AtomicBool,
     /// The browser extension has talked to the integration endpoint this session.
     pub(crate) extension_seen: AtomicBool,
+    /// The browsers whose extension has pinged this session: browser → (version, unix time of
+    /// its last ping). In memory only.
+    pub(crate) extensions: Mutex<std::collections::BTreeMap<String, (String, i64)>>,
     /// Bytes downloaded per local day ("YYYY-MM-DD"), about the last 13 months.
     usage: Mutex<std::collections::BTreeMap<String, u64>>,
     update: Mutex<UpdateState>,
@@ -542,6 +561,8 @@ pub struct Inner {
     data_file: PathBuf,
     integration: Mutex<IntegrationState>,
     integration_token: Mutex<Option<CancellationToken>>,
+    /// The video pack's programs: what is being fetched, and what is installed.
+    tools: Mutex<video::ToolsState>,
 }
 
 #[derive(Clone)]
@@ -781,9 +802,11 @@ impl Engine {
             status: OnceLock::new(),
             status_active: AtomicBool::new(false),
             extension_seen: AtomicBool::new(false),
+            extensions: Mutex::new(std::collections::BTreeMap::new()),
             data_file,
             integration: Mutex::new(IntegrationState::Disabled),
             integration_token: Mutex::new(None),
+            tools: Mutex::new(video::ToolsState::default()),
         }))
     }
 
@@ -837,6 +860,38 @@ impl Engine {
                 urls.iter().any(|u| *u == r.url).then(|| (r.id, r.file_name.clone()))
             })
             .collect()
+    }
+
+    /// Which of these links are already in the list (any state).
+    pub fn existing_links(&self, urls: &[String]) -> std::collections::HashSet<String> {
+        let wanted: std::collections::HashSet<&str> = urls.iter().map(String::as_str).collect();
+        self.0.items.read().iter().filter_map(|i| {
+            let r = i.rec.lock();
+            wanted.contains(r.url.as_str()).then(|| r.url.clone())
+        }).collect()
+    }
+
+    /// Asks one link's size for the link list in New download (`dialogs::SizeProbes`). It waits
+    /// its turn at `gate` (a few at a time), gives up after 8 seconds, and stops when `stop` is
+    /// cancelled (the dialog closed). A link that answers with a web page has no size.
+    pub fn probe_size(&self, url: String, headers: Headers, gate: Arc<tokio::sync::Semaphore>, stop: CancellationToken, out: Arc<Mutex<std::collections::HashMap<String, Option<u64>>>>) {
+        let inner = self.0.clone();
+        self.0.rt.spawn(async move {
+            let work = async {
+                let _turn = gate.acquire().await.ok()?;
+                let probed = async {
+                    let target = crate::share_links::resolve(&inner.client, &url, &headers).await?;
+                    probe_adaptive(&inner.client, &target, &headers).await
+                };
+                let (info, _) = tokio::time::timeout(Duration::from_secs(8), probed).await.ok()?.ok()?;
+                if info.page { None } else { info.size }
+            };
+            let size = tokio::select! {
+                _ = stop.cancelled() => return,
+                size = work => size,
+            };
+            out.lock().insert(url, size);
+        });
     }
 
     /// The `n` most recently finished downloads: (id, file name), newest first.
@@ -1273,6 +1328,12 @@ impl Engine {
         self.0.extension_seen.load(Relaxed)
     }
 
+    /// The browsers whose extension has contacted Downtrail this session: (browser, extension
+    /// version, unix time of its last contact), browser being firefox, chrome, edge or other.
+    pub fn extensions_seen(&self) -> Vec<(String, String, i64)> {
+        self.0.extensions.lock().iter().map(|(b, (v, t))| (b.clone(), v.clone(), *t)).collect()
+    }
+
     /// Called from the engine's tick (every 500 ms, any thread) while downloads run, and once
     /// more when the last one stops.
     pub fn set_status_handler(&self, f: impl Fn(TransferSummary) + Send + Sync + 'static) {
@@ -1281,6 +1342,7 @@ impl Engine {
 
     pub fn start_background(&self) {
         self.0.rt.spawn(tick_loop(self.0.clone()));
+        video::remove_old_cookie_files();
         self.restart_integration();
     }
 
@@ -1320,6 +1382,10 @@ impl Engine {
     pub fn settings(&self) -> Settings {
         self.0.settings.read().clone()
     }
+    /// Whether the video pack is switched on (cheap enough to ask every frame).
+    pub fn video_pack_on(&self) -> bool {
+        self.0.settings.read().video_pack
+    }
     pub fn integration_state(&self) -> IntegrationState {
         self.0.integration.lock().clone()
     }
@@ -1349,6 +1415,20 @@ impl Engine {
     }
 
     pub fn add(&self, o: AddOptions) -> u64 {
+        self.add_with(o, None, None)
+    }
+
+    /// Adds a stream (HLS or DASH): `o.url` is its playlist link, `job` what to take from it.
+    pub fn add_stream(&self, o: AddOptions, job: StreamJob) -> u64 {
+        self.add_with(o, Some(job), None)
+    }
+
+    /// Adds a video-site download: `o.url` is the page link, `job` what to take from it.
+    pub fn add_video(&self, o: AddOptions, job: VideoJob) -> u64 {
+        self.add_with(o, None, Some(job))
+    }
+
+    fn add_with(&self, o: AddOptions, stream: Option<StreamJob>, video: Option<VideoJob>) -> u64 {
         let inner = &self.0;
         let base = o
             .file_name
@@ -1401,6 +1481,8 @@ impl Engine {
             checksum_source: o.checksum_source,
             checksum_checking: false,
             start_at: None,
+            stream,
+            video,
         };
         let lookup = rec.checksum_lookup.then(|| (rec.url.clone(), rec.file_name.clone()));
         let found = rec.checksum.clone().zip(rec.checksum_source.clone());
@@ -1840,7 +1922,20 @@ impl Inner {
         }
         self.apply_global_rate();
         if now.action == PowerAction::Pause && before.action != PowerAction::Pause {
-            let running: Vec<Arc<Item>> = self.items.read().iter().filter(|i| i.is_running()).cloned().collect();
+            // Settings → Network can limit this to big downloads: smaller ones (of a known size)
+            // go on, since they cost little data or power.
+            let min_bytes = u64::from(s.policy_min_mb) * 1024 * 1024;
+            let running: Vec<Arc<Item>> = self
+                .items
+                .read()
+                .iter()
+                .filter(|i| i.is_running())
+                .filter(|i| {
+                    let total = i.rec.lock().total_size.unwrap_or(0);
+                    min_bytes == 0 || total == 0 || total >= min_bytes
+                })
+                .cloned()
+                .collect();
             for item in running {
                 item.policy_paused.store(true, Relaxed);
                 self.pause(item.id);
@@ -2210,6 +2305,25 @@ impl Inner {
     /// on and the link isn't in the list already (`integration::accept`).
     pub(crate) fn may_start_silently(&self, url: &str) -> bool {
         self.settings.read().silent_start && !self.items.read().iter().any(|i| i.rec.lock().url == url)
+    }
+
+    /// Whether pages with video can be saved: the video pack is on and yt-dlp is there. The
+    /// extension's `/ping` reports it, and shows "Send this page's video" only then.
+    pub(crate) fn video_ready(&self) -> bool {
+        let s = self.settings.read();
+        s.video_pack && crate::tools::locate(crate::tools::Tool::YtDlp, &s.ytdlp_path).is_some()
+    }
+
+    /// Looks at a link before it starts without the dialog (`integration::accept`): Some when it
+    /// answers with a file, None for a web page (a sign-in or "click here" page), an error, or no
+    /// answer within 8 seconds. Those go to the New download dialog, which says what's wrong.
+    pub(crate) async fn look_before_start(&self, url: &str, headers: &Headers) -> Option<ProbeInfo> {
+        let probed = async {
+            let target = crate::share_links::resolve(&self.client, url, headers).await?;
+            probe_adaptive(&self.client, &target, headers).await
+        };
+        let (info, _) = tokio::time::timeout(Duration::from_secs(8), probed).await.ok()?.ok()?;
+        (!info.page).then_some(info)
     }
 
     /// The HTTP client the download connections use.
@@ -2648,7 +2762,7 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
     if crate::ftp::is_ftp(url) {
         let u = crate::ftp::parse(url)?;
         let (size, resumable) = crate::ftp::probe(&u).await?;
-        return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None, validator: None, page: false });
+        return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None, validator: None, page: false, playlist: false });
     }
     let resp = with_headers(client.get(url), headers, url)
         .header(RANGE, "bytes=0-0")
@@ -2685,6 +2799,7 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
         checksum: checksum::from_headers(headers),
         validator: etag.or(modified),
         page: crate::share_links::is_web_page(headers),
+        playlist: is_playlist_type(headers) || streams::looks_like_stream(resp.url().as_str()),
     })
 }
 
@@ -2826,17 +2941,119 @@ pub(crate) enum ArchiveKind {
     Tar,
     TarGz,
     SevenZ,
+    /// Unpacked by the tar.exe that ships with Windows (libarchive), which reads RAR.
+    Rar,
 }
 
 impl ArchiveKind {
     /// The kind, and the name without its archive extension ("data.tar.gz" → "data").
+    /// Of a multi-part RAR ("data.part2.rar"), only the first part counts: it pulls in the rest.
     pub(crate) fn of(name: &str) -> Option<(Self, String)> {
         let lower = name.to_lowercase();
-        [(".tar.gz", Self::TarGz), (".tgz", Self::TarGz), (".tar", Self::Tar), (".zip", Self::Zip), (".7z", Self::SevenZ)]
-            .into_iter()
-            .find(|(ext, _)| lower.ends_with(ext) && lower.len() > ext.len() && name.is_char_boundary(name.len() - ext.len()))
-            .map(|(ext, k)| (k, name[..name.len() - ext.len()].to_string()))
+        let (kind, mut stem) = [
+            (".tar.gz", Self::TarGz),
+            (".tgz", Self::TarGz),
+            (".tar", Self::Tar),
+            (".zip", Self::Zip),
+            (".7z", Self::SevenZ),
+            (".rar", Self::Rar),
+        ]
+        .into_iter()
+        .find(|(ext, _)| lower.ends_with(ext) && lower.len() > ext.len() && name.is_char_boundary(name.len() - ext.len()))
+        .map(|(ext, k)| (k, name[..name.len() - ext.len()].to_string()))?;
+        if kind == Self::Rar {
+            let lower_stem = stem.to_lowercase();
+            if let Some(at) = lower_stem.rfind(".part") {
+                let n = &lower_stem[at + 5..];
+                if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) {
+                    if n.trim_start_matches('0') != "1" {
+                        return None;
+                    }
+                    if at > 0 && stem.is_char_boundary(at) {
+                        stem.truncate(at);
+                    }
+                }
+            }
+        }
+        Some((kind, stem))
     }
+}
+
+/// Unpacks a RAR into `folder` with the tar.exe that comes with Windows 11 (libarchive reads
+/// RAR 4 and 5). It refuses "../" and absolute paths and links that leave the folder by itself;
+/// anything that still is a link afterwards is removed. Returns how many files it wrote.
+fn extract_rar(path: &std::path::Path, folder: &std::path::Path, mark: Option<&[u8]>) -> Result<usize> {
+    let tar = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("tar.exe")).filter(|p| p.exists());
+    let Some(tar) = tar else { bail!("this Windows has no tar.exe, which is what unpacks RAR files") };
+    let mut cmd = std::process::Command::new(tar);
+    cmd.arg("-x").arg("-f").arg(path).arg("-C").arg(folder).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().context("cannot start tar.exe")?;
+    // Read the error text on the side so a chatty tar never blocks on a full pipe.
+    let err_pipe = child.stderr.take();
+    let err_reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(mut p) = err_pipe {
+            let _ = std::io::Read::read_to_string(&mut p, &mut s);
+        }
+        s
+    });
+    let deadline = Instant::now() + Duration::from_secs(3600);
+    let status = loop {
+        if let Some(st) = child.try_wait().context("tar.exe stopped unexpectedly")? {
+            break st;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("unpacking took too long and was stopped");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let stderr = err_reader.join().unwrap_or_default();
+    // Entries that would leave the folder are refused by tar.exe with a message and a nonzero
+    // exit; as with zip, that skips them and the rest still counts.
+    let only_refusals = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).all(|l| {
+        l.contains("Path contains '..'") || l.contains("Absolute path") || l.contains("Error exit delayed") || l.contains("Refusing")
+    });
+    if !status.success() && !only_refusals {
+        let low = stderr.to_lowercase();
+        if low.contains("password") || low.contains("encrypt") {
+            bail!("the RAR file is password-protected");
+        }
+        if low.contains("unrecognized") || low.contains("unsupported archive") || low.contains("unknown format") {
+            bail!("this Windows can't unpack RAR files (Windows 11 24H2 or later can)");
+        }
+        if low.contains("truncated") || low.contains("missing volume") || low.contains("next volume") {
+            bail!("the RAR file is incomplete or is only one part of a set");
+        }
+        let first = stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("tar.exe failed");
+        bail!("cannot unpack the RAR file: {}", first.trim_start_matches("tar.exe: ").trim_start_matches("tar: "));
+    }
+    fn finish(dir: &std::path::Path, mark: Option<&[u8]>) -> usize {
+        let mut files = 0;
+        let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
+            if meta.file_type().is_symlink() {
+                let _ = std::fs::remove_file(&p).or_else(|_| std::fs::remove_dir(&p));
+            } else if meta.is_dir() {
+                files += finish(&p, mark);
+            } else {
+                if let Some(mark) = mark {
+                    util::write_mark(&p, mark);
+                }
+                files += 1;
+            }
+        }
+        files
+    }
+    Ok(finish(folder, mark))
 }
 
 /// Where an archive entry goes inside `folder`; None for anything that would land outside it
@@ -2901,7 +3118,7 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
             }
             r.archive().files.iter().map(|f| f.size()).sum()
         }
-        ArchiveKind::Tar | ArchiveKind::TarGz => std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+        ArchiveKind::Tar | ArchiveKind::TarGz | ArchiveKind::Rar => std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
     };
     if let Some(free) = crate::win32::disk_free(&parent) {
         if need.saturating_add(DISK_RESERVE) > free {
@@ -2954,6 +3171,7 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
                     }
                 }
             }
+            ArchiveKind::Rar => files = extract_rar(path, &folder, mark)?,
             ArchiveKind::SevenZ => {
                 let mut r = sevenz_rust2::ArchiveReader::new(open()?, sevenz_rust2::Password::empty()).map_err(|e| anyhow!("not a readable 7z file: {e}"))?;
                 let mut failure: Option<anyhow::Error> = None;
@@ -3162,6 +3380,18 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
             r.headers.clone(),
         )
     };
+
+    // A video from a site: yt-dlp from the video pack does the fetching.
+    if item.rec.lock().video.is_some() {
+        return video::run(inner, item, token).await;
+    }
+
+    // A stream (HLS or DASH): fetched piece by piece. A playlist link counts too, when it was
+    // added without going through the New download dialog's quality picker.
+    if item.rec.lock().stream.is_some() || streams::looks_like_stream(&url) {
+        item.rec.lock().stream.get_or_insert_with(|| StreamJob { source: url.clone(), ..Default::default() });
+        return streams::run(inner, item, token).await;
+    }
 
     // A share link (Google Drive, Dropbox, SharePoint): the file behind it, worked out again at
     // every start because Drive's confirmation expires. The record keeps the link as given.

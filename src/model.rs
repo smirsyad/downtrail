@@ -234,6 +234,63 @@ pub struct DownloadRecord {
     /// Starts by itself at this time (Unix seconds); cleared once it starts or is paused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_at: Option<i64>,
+    /// A stream (HLS or DASH) that Downtrail fetches piece by piece, not one file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<StreamJob>,
+    /// A video from a site (YouTube and others), fetched by yt-dlp from the video pack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<VideoJob>,
+}
+
+/// A video-site download: the page, what was chosen, and what it is doing now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct VideoJob {
+    /// The page link (the row's own link when empty).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub page: String,
+    pub choice: StreamChoice,
+    /// A size guess from the lookup, for the bar before yt-dlp reports its own.
+    #[serde(default)]
+    pub est_bytes: u64,
+    /// The part being fetched now ("video", "audio", "joining"), for the details panel.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stage: String,
+    /// The quality in words ("1080p").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub quality: String,
+}
+
+/// What to take from a stream's playlist.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StreamChoice {
+    /// The highest quality.
+    #[default]
+    Best,
+    /// The best quality up to this height in pixels.
+    Height(u32),
+    /// Only the sound.
+    AudioOnly,
+}
+
+/// A stream download: where the playlist is, what was chosen from it, and how far it got.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StreamJob {
+    /// The playlist link (an HLS master or media playlist, or a DASH manifest).
+    pub source: String,
+    pub choice: StreamChoice,
+    /// Pieces already in the file, and the file's length with them.
+    #[serde(default)]
+    pub pieces_done: u32,
+    #[serde(default)]
+    pub out_len: u64,
+    #[serde(default)]
+    pub pieces_total: u32,
+    /// The part being fetched now ("video", "audio", "joining"), for the details panel.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stage: String,
+    /// The quality in words ("1080p"), once known.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub quality: String,
 }
 
 /// Where a download's expected checksum came from when Downtrail found it by itself.
@@ -573,6 +630,9 @@ pub struct Settings {
     pub collapsed_groups: u8,
     /// Confetti when a download over 1 GB or a whole queue finishes.
     pub celebrate: bool,
+    /// The version that ran last, to say "updated to ..." once after an update (empty before
+    /// this was kept: an existing install then counts as updated too).
+    pub last_version: String,
     /// Continue downloads that stopped because the network went away, once it's back.
     pub auto_resume: bool,
     /// Try downloads that failed on a server error (5xx, rate limited) again a few minutes later.
@@ -617,6 +677,21 @@ pub struct Settings {
     pub type_folders: std::collections::BTreeMap<String, String>,
     /// The user's own categories, after the built-in types in the sidebar.
     pub custom_categories: Vec<CustomCategory>,
+    /// Download from video sites (YouTube, Vimeo and others) with yt-dlp. Off until the user
+    /// turns it on; nothing is fetched or run before that.
+    pub video_pack: bool,
+    /// The user's own copies of the video programs ("" = look in Downtrail's tools folder,
+    /// then on the PATH).
+    pub ytdlp_path: String,
+    pub ffmpeg_path: String,
+    pub js_path: String,
+    /// Videos become MP4 where the streams allow it (else the original file type).
+    pub prefer_mp4: bool,
+    /// While paused for a metered connection or battery: only downloads of at least this many MB
+    /// wait; smaller ones go on (0: every download waits).
+    pub policy_min_mb: u32,
+    /// yt-dlp was checked for a newer version on this day (days since 1970).
+    pub ytdlp_checked: u32,
 }
 
 /// A speed limit that applies at set hours on set days.
@@ -720,6 +795,7 @@ impl Default for Settings {
             collapsed_groups: 0,
             best_speed: 0.0,
             celebrate: false,
+            last_version: String::new(),
             auto_resume: true,
             retry_failed: true,
             retry_max: 3,
@@ -741,6 +817,13 @@ impl Default for Settings {
             timed_limit: TimedLimit::default(),
             type_folders: Default::default(),
             custom_categories: Vec::new(),
+            video_pack: false,
+            ytdlp_path: String::new(),
+            ffmpeg_path: String::new(),
+            js_path: String::new(),
+            prefer_mp4: true,
+            policy_min_mb: 0,
+            ytdlp_checked: 0,
         }
     }
 }

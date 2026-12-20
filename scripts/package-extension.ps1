@@ -24,6 +24,8 @@ $files = @(
   "background.js", "shared.js", "popup.html", "popup.js", "options.html", "options.js", "style.css",
   "icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-128.png"
 )
+# Translations: one messages.json per language (manifest default_locale is en).
+$files += Get-ChildItem (Join-Path $src "_locales") -Directory | ForEach-Object { "_locales/$($_.Name)/messages.json" }
 foreach ($f in $files) {
   if (-not (Test-Path (Join-Path $src $f))) { throw "Missing extension file: $f" }
 }

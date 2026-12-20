@@ -1100,7 +1100,7 @@ impl App {
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 d ago" or the date, for a unix time.
-fn relative_time(t: i64) -> String {
+pub(super) fn relative_time(t: i64) -> String {
     let secs = (util::now_unix() - t).max(0);
     match secs {
         0..=59 => tr("brand.ago_now").to_string(),

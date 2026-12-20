@@ -7,9 +7,11 @@ All links are filled in; the text below is ready to paste.
 
 | Store | Package | Icon | Screenshots | Promo images |
 |---|---|---|---|---|
-| Chrome Web Store | `dist/byterush-extension-chrome-0.1.1.zip` | `assets/chrome-store-icon-128.png` | `assets/screenshot-1…5-*-1280x800.png` | Small `assets/promo-small-440x280.png` (required), marquee `assets/promo-marquee-1400x560.png` (optional) |
-| Edge Add-ons | `dist/byterush-extension-chrome-0.1.1.zip` | `assets/edge-logo-300.png` | same 5 screenshots | Small `promo-small-440x280.png`, large `promo-marquee-1400x560.png` (both optional) |
-| Firefox AMO | `dist/byterush-extension-firefox-0.1.1.zip` | taken from the package | same 5 screenshots | none |
+| Chrome Web Store | `dist/downtrail-extension-chrome-<version>.zip` | `assets/chrome-store-icon-128.png` | `assets/screenshot-1…6-*-1280x800.png` | Small `assets/promo-small-440x280.png` (required), marquee `assets/promo-marquee-1400x560.png` (optional) |
+| Edge Add-ons | `dist/downtrail-extension-chrome-<version>.zip` | `assets/edge-logo-300.png` | same 6 screenshots | Small `promo-small-440x280.png`, large `promo-marquee-1400x560.png` (both optional) |
+| Firefox AMO | `dist/downtrail-extension-firefox-<version>.zip` | taken from the package | same 6 screenshots | none |
+
+Screenshot 6 (link list) caption: "Download all links on this page: pick the files from a list". AMO tag: download.
 
 Rebuild the images with `scripts\render-store-assets.ps1` and the packages with `scripts\package-extension.ps1`.
 
@@ -19,7 +21,7 @@ Rebuild the images with `scripts\render-store-assets.ps1` and the packages with 
 - **Summary** (Chrome and Edge, 132 characters max; also AMO's summary):
   > Send downloads, links and media to the Downtrail desktop app for fast multi-connection downloading.
 - **Category:** Chrome: Productivity → Tools. Edge: Productivity. AMO: Download Management.
-- **Language:** English
+- **Language:** English. From extension 0.1.9 the extension itself also comes in Indonesian, Spanish, German, French, Simplified Chinese and Japanese (`extension/_locales`); the store text is English only.
 
 ## Description
 
@@ -31,7 +33,8 @@ Rebuild the images with `scripts\render-store-assets.ps1` and the packages with 
 > • Captures downloads: when you click a download link for a file type you choose (zip, exe, mp4, pdf and more), or for any file larger than a size you set, the link opens in Downtrail instead of the browser.
 > • Keeps your session: files behind a login download with the same cookies and referrer the page used.
 > • Right-click menu: “Download link with Downtrail” on links, “Download media with Downtrail” on images, video and audio, and “Download all links on this page…” on pages, which lets you pick the page’s files from a list in Downtrail.
-> • Toolbar popup: see whether Downtrail is running, turn capture on or off, send any link, or grab every file link on the current page.
+> • Links in a selection: select text that contains links, right-click and choose “Download links in selection”.
+> • Toolbar popup: see whether Downtrail is running, turn capture on or off, send any link, or grab every file link on the current page. It also lists the videos and streams (HLS and DASH) the page plays, each with a Download button, and, if you turned on the optional video pack in Downtrail, “Send this page’s video”.
 > • Opens Downtrail for you: send a link while the app is closed and it starts first (the browser asks once).
 > • If the app isn’t running, captured downloads stay in your browser as usual. Nothing is lost.
 >
@@ -49,10 +52,10 @@ Rebuild the images with `scripts\render-store-assets.ps1` and the packages with 
 | Permission | Justification |
 |---|---|
 | `downloads` | Detects downloads the user starts so matching ones can be handed to the Downtrail app, cancels the browser copy, and gives the download back to the browser if the app is unavailable. |
-| `contextMenus` | Adds “Download link with Downtrail”, “Download media with Downtrail” and “Download all links on this page…” to the right-click menu. |
+| `contextMenus` | Adds “Download link with Downtrail”, “Download media with Downtrail”, “Download all links on this page…” and “Download links in selection” to the right-click menu. |
 | `storage` | Saves the extension’s settings (app port, capture on/off, file types, size threshold, excluded sites, cookie sharing) on the user’s device. |
 | `cookies` | Reads the cookies of the site a download comes from, only for that single link, so downloads that require the user’s login work in the app. Sent only to the local app; can be turned off in the options. |
-| `scripting` | When the user chooses “Download all links on this page…”, reads the link addresses on that page so they can be sent to the app. When links are sent, looks on their page for the checksum shown for each file, so the app can check the downloads; only those checksums are sent, to the local app. When the popup is opened, lists the video files the page plays so the user can send one to the app. Runs only on those user actions. |
+| `scripting` | When the user chooses “Download all links on this page…”, reads the link addresses on that page so they can be sent to the app. When links are sent, looks on their page for the checksum shown for each file, so the app can check the downloads; only those checksums are sent, to the local app. When the user chooses “Download links in selection”, reads the links inside the selected text. When the popup is opened, lists the video files and stream playlists (.m3u8, .mpd) the page plays so the user can send one to the app. Runs only on those user actions. |
 | `notifications` | Tells the user when the Downtrail app isn’t running or a link couldn’t be sent. |
 | Host permission `<all_urls>` | Needed to read cookies for, and collect links from, whatever site the user downloads from (unknown in advance), and to reach the local app at `http://127.0.0.1`. |
 | Remote code | No. All code ships in the package; nothing is downloaded or evaluated at runtime. |

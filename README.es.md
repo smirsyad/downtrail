@@ -11,24 +11,24 @@ Hasta la versión 0.3.0, Downtrail se llamaba **ByteRush**; al actualizar se con
 
 ## Descarga
 
-Downtrail 0.3.8 para Windows 10 y 11 (x64).
+Downtrail 0.4.0 para Windows 10 y 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">Instalador</a></b><br>
-      <sub>7,6 MB. Añade Downtrail al menú Inicio y a Enviar a. Se actualiza desde Configuración → Acerca de.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe">Instalador</a></b><br>
+      <sub>7,8 MB. Añade Downtrail al menú Inicio y a Enviar a. Se actualiza desde Configuración → Acerca de.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">Zip portable</a></b><br>
-      <sub>7,9 MB. Sin instalación: descomprime y ejecuta Downtrail.exe. Para una memoria USB, añade junto a él un archivo vacío llamado <code>portable</code>.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip">Zip portable</a></b><br>
+      <sub>8,2 MB. Sin instalación: descomprime y ejecuta Downtrail.exe. Para una memoria USB, añade junto a él un archivo vacío llamado <code>portable</code>.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Complemento de Firefox</a></b><br>
-      <sub>Desde Firefox Add-ons. Para Chrome, Edge y otros navegadores Chromium, descarga el <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">zip de la extensión</a> (<a href="#install-unpacked">cómo instalarla</a>).</sub>
+      <sub>Desde Firefox Add-ons. Para Chrome, Edge y otros navegadores Chromium, descarga el <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip">zip de la extensión</a> (<a href="#install-unpacked">cómo instalarla</a>).</sub>
     </td>
   </tr>
 </table>
@@ -116,15 +116,19 @@ cargo run --example gen_icons --features icons
 | Sumas de comprobación | Downtrail encuentra la suma que publica el sitio de la descarga (cabeceras del servidor, archivos tipo `SHA256SUMS` junto a la descarga, el SHA-256 por recurso de GitHub, o el hash que la página muestra junto al enlace, leído por la extensión) o acepta una que pegues, y comprueba el archivo terminado. La lista, el panel de detalles y una notificación muestran el resultado y su origen; si no coincide, se ofrece volver a descargar o eliminar el archivo; clic derecho para comprobarlo de nuevo o copiar la suma. Se activa en Configuración → General |
 | Análisis antivirus | Opcional: Microsoft Defender analiza cada archivo terminado y Downtrail avisa si encuentra una amenaza. El análisis se hace en tu PC |
 | Mark of the Web | Los archivos terminados se marcan como procedentes de internet, como hacen los navegadores, para que SmartScreen y la Vista protegida de Office los revisen antes de ejecutarse o abrirse. Los archivos descomprimidos de un archivo marcado también reciben la marca |
-| Descomprimir archivos | Opcional (Configuración → General): un `.zip`, `.7z`, `.tar` o `.tar.gz` terminado se descomprime en una carpeta con su nombre y, si quieres, se elimina después; un archivo cuya suma no coincide no se descomprime, y nada se escribe fuera de la nueva carpeta |
+| Descomprimir archivos | Opcional (Configuración → General): un `.zip`, `.7z`, `.rar`, `.tar` o `.tar.gz` terminado se descomprime en una carpeta con su nombre y, si quieres, se elimina después; un archivo cuya suma no coincide no se descomprime, y nada se escribe fuera de la nueva carpeta |
 | **Añadir descargas** | |
 | Información previa | El diálogo Nueva descarga obtiene el nombre, el tamaño y si se puede reanudar antes de empezar, y avisa de duplicados |
-| Añadir en lote | Pega muchos enlaces a la vez, arrastra enlaces o archivos de enlaces a la ventana, o deja que Downtrail ofrezca los enlaces que copias en otras aplicaciones |
+| Añadir en lote | Pega muchos enlaces a la vez, arrastra enlaces o archivos de enlaces a la ventana, o deja que Downtrail ofrezca los enlaces que copias en otras aplicaciones. Varios enlaces se muestran como una lista para marcar, con el tamaño de cada archivo, un cuadro de filtro, filtros por tipo y los enlaces que ya tienes marcados como "Añadido antes" |
 | Enlaces de un rango | `photo[001-120].jpg` (o `[a-z]`) se convierte en todos los enlaces del rango, contados en el diálogo (hasta 1.000 a la vez) |
 | Plantillas de nombre | Configuración → General: nombra las descargas que no nombras tú con `{name}`, `{ext}`, `{date}`, `{site}` y `{n}`, con vista previa en el diálogo |
 | Al terminar | Por descarga: abrirla, mostrarla en su carpeta o ejecutar tu propio comando (`{file}`, `{folder}`, `{name}`; solo si permites comandos en Configuración) |
 | Línea de comandos y Enviar a | `Downtrail.exe --add <enlace>`, listas de enlaces y accesos `.url`, y **Enviar a → Downtrail** en el Explorador (consulta [Uso de la aplicación](#using-the-app)) |
 | Categorías | Comprimidos, Documentos, Música, Programas, Vídeo, Imágenes, Otros; opcionalmente cada tipo se guarda en su propia subcarpeta, con nombres de carpeta modificables (Configuración → General) |
+| **Vídeo** | |
+| Flujos (HLS y DASH) | Un enlace a una lista `.m3u8` o `.mpd` lo descarga el propio Downtrail, con sus conexiones, límites de velocidad, pausa y reanudación: eliges una calidad y los fragmentos se piden varios a la vez y se escriben en orden. Funcionan los flujos cifrados (AES-128) y fMP4. Los fragmentos HLS salen como un solo archivo `.ts`; una pista de sonido aparte la une el ffmpeg del paquete de vídeo. Un directo o un flujo protegido (DRM) se rechaza con palabras claras. No necesita nada más, y la extensión del navegador lista los flujos de la página en su ventana emergente |
+| Sitios de vídeo (paquete de vídeo) | Opcional y desactivado de forma predeterminada (Configuración → Vídeo). Al activarlo muestra lo que va a descargar y luego baja [yt-dlp](https://github.com/yt-dlp/yt-dlp), una compilación LGPL de [ffmpeg](https://github.com/BtbN/FFmpeg-Builds) y [Deno](https://github.com/denoland/deno) (unos 150 MB), cada uno comprobado con el SHA-256 que publica su versión; se pueden usar los programas que ya tengas en el PC. Pega el enlace de una página de vídeo de YouTube, Vimeo u otro sitio y Nueva descarga muestra el título, la duración y una lista de calidades con tamaños (se prefiere MP4); el vídeo pasa a ser una fila normal con progreso, pausa, reanudación, colas, programador, límites de velocidad y "Al terminar". Las listas de reproducción y los canales se abren como una lista para marcar, de 200 en 200 con **Cargar 200 más**. Con el paquete desactivado no se descarga nada y el enlace de un sitio de vídeo recibe una sola línea discreta que lo dice. Los programas se ejecutan por separado, sin ventana de consola, y terminan cuando termina Downtrail. Al desactivar el paquete se conservan hasta que elijas **Quitar los programas descargados** |
+| Límites | Los servicios con DRM (Netflix, Disney+, Spotify y similares) no se pueden descargar, y los directos no son compatibles. Respeta las condiciones del sitio y la ley del lugar donde vives |
 | **En el día a día** | |
 | La lista | Ordenadas por fecha, las descargas se agrupan en Hoy, Ayer, Esta semana y Anteriores (clic en un encabezado para plegarlo). Los archivos terminados muestran el icono de Windows, la búsqueda resalta las coincidencias y al seleccionar varias filas aparece una barra con su tamaño total y acciones para todas |
 | Página de uso | Clic en la tarjeta de uso al pie de la barra lateral, o búscala con Ctrl+K: cuánto descargaste en los últimos 7 días, 30 días o 12 meses, los sitios principales (con su velocidad media), tipos de archivo y horas de más actividad. Se cuenta solo en tu PC |
@@ -157,7 +161,8 @@ Qué hace:
 - **Captura descargas.** Al hacer clic en un enlace de descarga cuyo tipo está en la lista (zip, exe, mp4, pdf…) o que pesa más de 25 MB, se cancela la descarga del navegador y el enlace se abre en el diálogo *Nueva descarga* de Downtrail, con las cookies de la página. Si la aplicación no está abierta, el navegador descarga como siempre.
 - **Menú contextual.** *Descargar enlace con Downtrail*, *Descargar contenido multimedia con Downtrail* (imágenes, vídeo, audio) y *Descargar todos los enlaces de esta página…*
 - **Ventana emergente.** Muestra el estado de la conexión, un interruptor de captura, un cuadro para enviar un enlace y un botón para enviar todos los enlaces descargables de la página actual.
-- **Vídeos de esta página.** La ventana emergente lista los archivos de vídeo que reproduce la página (también en reproductores incrustados), cada uno con un botón Descargar. El vídeo transmitido por fragmentos (HLS/DASH) aún no es compatible; la ventana lo indica.
+- **Vídeos y flujos de esta página.** La ventana emergente lista los archivos de vídeo que reproduce la página (también en reproductores incrustados) y los flujos que carga por fragmentos (HLS y DASH), cada uno con un botón Descargar; Downtrail descarga los flujos por sí mismo. Con el paquete de vídeo activado, **Enviar el vídeo de esta página** manda el enlace de la página para que Downtrail busque el vídeo. Los navegadores Chromium ocultan ese botón en YouTube; Firefox lo muestra.
+- **Enlaces de la selección.** Selecciona texto que contenga enlaces, haz clic derecho y elige *Descargar enlaces de la selección*.
 - **Sumas de comprobación de la página.** Al enviar un enlace, o todos los de una página, busca en esa página la suma que aparece junto a cada enlace o en una línea con el nombre del archivo, y solo envía esos hashes para que Downtrail compruebe los archivos terminados. Si no puede saber qué hash corresponde a un archivo (varios junto a él, o uno compartido por dos enlaces), ese archivo se queda sin suma.
 - **Página de opciones.** Puerto de la aplicación, tipos de archivo, tamaño mínimo, sitios excluidos y uso compartido de cookies.
 
@@ -167,7 +172,7 @@ Qué hace:
 **Chrome / Edge / Brave**
 1. Abre `chrome://extensions` (o `edge://extensions`).
 2. Activa el **Modo de desarrollador**.
-3. Haz clic en **Cargar extensión sin empaquetar** y elige la carpeta: descomprime antes el [zip de la extensión](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip) de la versión, o usa la carpeta `extension` del repositorio.
+3. Haz clic en **Cargar extensión sin empaquetar** y elige la carpeta: descomprime antes el [zip de la extensión](https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip) de la versión, o usa la carpeta `extension` del repositorio.
 4. Fija el icono de Downtrail en la barra de herramientas.
 
 **Firefox**

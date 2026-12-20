@@ -11,24 +11,24 @@ Downtrail was called **ByteRush** until version 0.3.0; updating keeps your downl
 
 ## Download
 
-Downtrail 0.3.8 for Windows 10 and 11 (x64).
+Downtrail 0.4.0 for Windows 10 and 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">Installer</a></b><br>
-      <sub>7.6 MB. Adds Downtrail to the Start menu and Send to. Updates itself from Settings → About.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe">Installer</a></b><br>
+      <sub>7.8 MB. Adds Downtrail to the Start menu and Send to. Updates itself from Settings → About.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">Portable zip</a></b><br>
-      <sub>7.9 MB. No setup: unzip and run Downtrail.exe. For a USB stick, add an empty file named <code>portable</code> next to it.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip">Portable zip</a></b><br>
+      <sub>8.2 MB. No setup: unzip and run Downtrail.exe. For a USB stick, add an empty file named <code>portable</code> next to it.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox add-on</a></b><br>
-      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
+      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
     </td>
   </tr>
 </table>
@@ -116,16 +116,20 @@ cargo run --example gen_icons --features icons
 | Checksums | Downtrail finds the checksum a download's site publishes (server headers, `SHA256SUMS`-style files next to the download, GitHub's per-asset SHA-256, or the hash the download page shows next to the link, read by the browser extension) or takes one you paste, and checks the finished file against it. The list, the details panel and a notification show the result and where the checksum came from; a mismatch offers to download again or delete the file; right-click to check a file again or copy its checksum. Switchable in Settings → General |
 | Virus scan | Optional: Microsoft Defender scans each finished file and Downtrail warns you if it finds a threat. The scan runs on your PC |
 | Mark of the Web | Finished files are marked as coming from the internet, as browsers do, so SmartScreen and Office's Protected View check them before they run or open. Files unpacked from a marked archive get the mark too |
-| Unpack archives | Optional (Settings → General): a finished `.zip`, `.7z`, `.tar` or `.tar.gz` is unpacked into a folder named after it, and optionally deleted afterwards; an archive whose checksum doesn't match isn't unpacked, and nothing is written outside the new folder |
+| Unpack archives | Optional (Settings → General): a finished `.zip`, `.7z`, `.rar`, `.tar` or `.tar.gz` is unpacked into a folder named after it, and optionally deleted afterwards; an archive whose checksum doesn't match isn't unpacked, and nothing is written outside the new folder |
 | **Adding downloads** | |
 | File info probing | The New download dialog fetches name, size and resume support before you start, warns about duplicates, and says when a link opens a web page (a sign-in or "click here to download" page) instead of a file |
 | Share links | Google Drive links to large files get the file past Drive's virus-scan warning page (and say so in plain words when Drive refuses); Dropbox, SharePoint and OneDrive for work share links download the file instead of the preview page |
-| Batch add | Paste many links at once, drop links or link files on the window, or let Downtrail offer links you copy in other apps. Several links show as a list to tick, with filters by type, Select all and Select none |
+| Batch add | Paste many links at once, drop links or link files on the window, or let Downtrail offer links you copy in other apps. Several links show as a list to tick, with each file's size as the server answers, a filter box, filters by type, Select all and Select none, and links you already have marked "Added before" |
 | Links from a range | `photo[001-120].jpg` (or `[a-z]`) becomes every link in the range, counted in the dialog (up to 1,000 at once) |
 | Name templates | Settings → General: name downloads you don't name yourself from `{name}`, `{ext}`, `{date}`, `{site}` and `{n}`, previewed in the dialog |
 | When it finishes | Per download: open it, show it in its folder, or run your own command (`{file}`, `{folder}`, `{name}`; only if you allow commands in Settings) |
 | Command line and Send to | `Downtrail.exe --add <link>`, link lists and `.url` shortcuts, and Explorer's **Send to → Downtrail** (see [Using the app](#using-the-app)) |
 | Categories | Compressed, Documents, Music, Programs, Video, Images, Other, plus your own (a name, its file types and a folder); optionally saves each type into its own subfolder of the download folder, with folder names you can change (Settings → General) |
+| **Video** | |
+| Streams (HLS and DASH) | A link to an `.m3u8` or `.mpd` playlist is downloaded by Downtrail itself, with its own connections, speed limits, pause and resume: pick a quality and the pieces are fetched several at a time and written in order. Encrypted (AES-128) and fMP4 streams work. HLS pieces come out as one `.ts` file; a separate sound track is joined by the video pack's ffmpeg. A live stream or a protected one (DRM) is refused in plain words. It needs nothing extra, and the browser extension lists a page's streams in its popup |
+| Video sites (video pack) | Optional and off by default (Settings → Video). Turning it on lists what will be fetched, then downloads [yt-dlp](https://github.com/yt-dlp/yt-dlp), an LGPL build of [ffmpeg](https://github.com/BtbN/FFmpeg-Builds) and [Deno](https://github.com/denoland/deno) (about 150 MB), each checked against the SHA-256 its release publishes; programs already on your PC can be used instead. Paste a YouTube, Vimeo or other video page link and New download shows the title, length and a quality list with sizes (MP4 preferred); the video becomes a normal row with progress, pause, resume, queues, the scheduler, speed limits and "When it finishes". Playlists and channels open as a list to tick, 200 at a time with **Load 200 more**. With the pack off, nothing is downloaded and a video site's link gets one quiet line saying so. The programs run on their own, without a console window, and stop when Downtrail does. Switching the pack off keeps them until you choose **Remove downloaded programs** |
+| Limits | DRM-protected services (Netflix, Disney+, Spotify and the like) can't be downloaded, and live streams aren't supported. Follow the site's terms and the law where you live |
 | **Living with it** | |
 | The list | Sorted by date added, downloads are grouped under Today, Yesterday, Earlier this week and Older (click a heading to fold it). Finished files show Windows' own icon for them, search highlights the match, and selecting several rows brings up a bar with their total size and actions for all of them |
 | Usage page | Click the usage card at the bottom of the sidebar, or find it with Ctrl+K: how much you downloaded over the last 7 days, 30 days or 12 months, the top sites (with their average speed), file types and busiest hours. Counted on your PC only |
@@ -159,7 +163,8 @@ What it does:
 - **Opens the app.** Sending a link from the menu or the popup while Downtrail isn't running opens it first (the browser asks once), then hands the link over. Captured downloads never open it. Switchable in the options.
 - **Start without asking.** With Settings → Integration → "Start downloads from the browser without asking" on in the app, a single link from the extension starts right away, with Undo. Off by default.
 - **Popup.** Shows the connection status (with an Open Downtrail button when the app isn't running), a capture on/off switch, a button that lets just the next download stay in the browser, a box to send a link, and a button to send every downloadable link on the current page.
-- **Videos on this page.** The popup lists the video files the page plays (also inside embedded players) with a Download button each. Video that's streamed in pieces (HLS/DASH) isn't supported yet; the popup says so.
+- **Videos and streams on this page.** The popup lists the video files the page plays (also inside embedded players) and the streams it loads in pieces (HLS and DASH), with a Download button each; Downtrail fetches streams itself. With the video pack on, **Send this page's video** sends the page's link for Downtrail to find the video. Chromium browsers hide that button on YouTube; Firefox shows it.
+- **Links in a selection.** Select text that contains links, right-click and choose *Download links in selection*.
 - **Checksums from the page.** When it sends a link, or all links on a page, it looks on that page for the checksum shown next to each link or on a line naming its file, and passes just those hashes along, so Downtrail can check the finished files. If it can't tell which hash belongs to a file (several next to it, or one shared by two links), that file gets none.
 - **Options page.** App port, opening the app when it isn't running, file types, size threshold, a size below which files stay in the browser, excluded sites and cookie sharing.
 
@@ -168,7 +173,7 @@ What it does:
 **Chrome / Edge / Brave**
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip) from the release first, or use the repository's `extension` folder.
+3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip) from the release first, or use the repository's `extension` folder.
 4. Pin the Downtrail icon to the toolbar.
 
 **Firefox**

@@ -71,11 +71,7 @@ async function handoff(urls, { name, referrer, tabId, unchecked, clicked } = {})
     flashBadge("✓", "#5B7CFF");
   } else {
     flashBadge("!", "#EF4444");
-    const text = res.error !== BR.NOT_RUNNING
-      ? res.error
-      : tried
-        ? "Downtrail didn't open. Start it, then try again."
-        : "Start the Downtrail app, then try again.";
+    const text = res.error !== BR.NOT_RUNNING ? BR.errorText(res.error) : BR.t(tried ? "notifyDidntOpen" : "notifyStartApp");
     notify("Downtrail", text);
   }
   return res;
@@ -153,9 +149,10 @@ if (chrome.downloads.onDeterminingFilename) {
 // ignored rather than reported as an unchecked error.
 let menusQueue = Promise.resolve();
 const MENUS = [
-  { id: "br-link", title: "Download link with Downtrail", contexts: ["link"] },
-  { id: "br-media", title: "Download media with Downtrail", contexts: ["image", "video", "audio"] },
-  { id: "br-all", title: "Download all links on this page…", contexts: ["page"] },
+  { id: "br-link", title: "menuLink", contexts: ["link"] },
+  { id: "br-media", title: "menuMedia", contexts: ["image", "video", "audio"] },
+  { id: "br-all", title: "menuAll", contexts: ["page"] },
+  { id: "br-selection", title: "menuSelection", contexts: ["selection"] },
 ];
 
 function createMenus() {
@@ -166,7 +163,7 @@ function createMenus() {
           void chrome.runtime.lastError;
           let left = MENUS.length;
           for (const m of MENUS) {
-            chrome.contextMenus.create(m, () => {
+            chrome.contextMenus.create({ ...m, title: BR.t(m.title) }, () => {
               void chrome.runtime.lastError;
               if (--left === 0) resolve();
             });
@@ -188,7 +185,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   } else if (info.menuItemId === "br-all" && tab && tab.id !== undefined) {
     const { urls, unchecked } = await grabLinks(tab.id);
     if (!urls.length) {
-      notify("Downtrail", "No downloadable links found on this page.");
+      notify("Downtrail", BR.t("notifyNoLinks"));
+      return;
+    }
+    handoff(urls, { referrer, tabId: tab.id, unchecked, clicked: true });
+  } else if (info.menuItemId === "br-selection" && tab && tab.id !== undefined) {
+    const { urls, unchecked } = await selectionLinks(tab.id);
+    if (!urls.length) {
+      notify("Downtrail", BR.t("notifyNoLinksSelection"));
       return;
     }
     handoff(urls, { referrer, tabId: tab.id, unchecked, clicked: true });
@@ -300,9 +304,10 @@ async function pageChecksums(tabId, linkUrls, fileName) {
 
 /**
  * The video files the page in `tabId` plays or has loaded, in every frame: <video> and
- * <source> addresses, and media files in the page's resource list. Streams (blob: players,
- * .m3u8/.mpd playlists) can't be downloaded as one file yet, so they're only counted.
- * Returns {videos: [{url, title}], streamed}.
+ * <source> addresses, and media files in the page's resource list. Stream playlists
+ * (.m3u8/.mpd) are listed apart, for the app to download in pieces. A blob: player has no
+ * address to hand over, so it only sets `streamed` (the app can try the page itself).
+ * Returns {videos: [{url, title}], streams: [{url, title}], streamed}.
  */
 async function pageVideos(tabId) {
   let results = [];
@@ -313,14 +318,17 @@ async function pageVideos(tabId) {
         const FILE = /\.(mp4|m4v|webm|mov|mkv|ogv)(?:[?#]|$)/i;
         const STREAM = /\.(m3u8|mpd)(?:[?#]|$)/i;
         const found = new Set();
+        const lists = new Set();
         let streamed = false;
         const add = (u) => {
           if (!u) return;
-          if (u.startsWith("blob:") || STREAM.test(u)) {
+          if (u.startsWith("blob:")) {
             streamed = true;
             return;
           }
-          if (/^https?:\/\//i.test(u)) found.add(u.split("#")[0]);
+          if (!/^https?:\/\//i.test(u)) return;
+          if (STREAM.test(u)) lists.add(u.split("#")[0]);
+          else found.add(u.split("#")[0]);
         };
         document.querySelectorAll("video").forEach((v) => {
           add(v.currentSrc || v.src);
@@ -329,21 +337,24 @@ async function pageVideos(tabId) {
         for (const e of performance.getEntriesByType("resource")) {
           if (FILE.test(e.name) || STREAM.test(e.name)) add(e.name);
         }
-        return { videos: [...found], streamed, title: document.title || "" };
+        return { videos: [...found], lists: [...lists], streamed, title: document.title || "" };
       },
     });
   } catch {
-    return { videos: [], streamed: false };
+    return { videos: [], streams: [], streamed: false };
   }
   const videos = new Map();
+  const streams = new Map();
   let streamed = false;
   for (const r of results || []) {
     const v = r && r.result;
     if (!v) continue;
     streamed = streamed || v.streamed;
     for (const url of v.videos) if (!videos.has(url)) videos.set(url, v.title);
+    for (const url of v.lists) if (!streams.has(url)) streams.set(url, v.title);
   }
-  return { videos: [...videos].slice(0, 20).map(([url, title]) => ({ url, title })), streamed };
+  const top = (m) => [...m].slice(0, 20).map(([url, title]) => ({ url, title }));
+  return { videos: top(videos), streams: top(streams), streamed };
 }
 
 // Page link collection (used by the context menu and the popup)
@@ -378,6 +389,49 @@ async function grabLinks(tabId) {
   const urls = [...listed, ...others].slice(0, BR.MAX_LINKS);
   const unchecked = others.filter((u) => urls.includes(u));
   return { urls, unchecked, more: files.length - urls.length };
+}
+
+/**
+ * The links inside the text the user selected on the page: link elements (also ones only partly
+ * in the selection) and plain-text addresses. Links to files are ticked in the list; any other
+ * link is in it too, unticked, because the user chose that text on purpose.
+ */
+async function selectionLinks(tabId) {
+  let found = [];
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => {
+        const sel = window.getSelection();
+        const out = new Set();
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return [];
+        for (let i = 0; i < sel.rangeCount; i++) {
+          const part = sel.getRangeAt(i).cloneContents();
+          part.querySelectorAll("a[href]").forEach((a) => {
+            try {
+              out.add(new URL(a.getAttribute("href"), document.baseURI).href);
+            } catch {}
+          });
+          part.querySelectorAll("video[src], audio[src], source[src]").forEach((m) => {
+            try {
+              out.add(new URL(m.getAttribute("src"), document.baseURI).href);
+            } catch {}
+          });
+        }
+        (sel.toString().match(/https?:\/\/[^\s<>"')\]]+/g) || []).forEach((u) => out.add(u));
+        return [...out];
+      },
+    });
+    found = results.flatMap((r) => (r && r.result) || []);
+  } catch {
+    return { urls: [], unchecked: [], more: 0 };
+  }
+  const all = [...new Set(found.map((u) => u.split("#")[0]).filter((u) => /^https?:\/\//i.test(u)))];
+  const files = all.filter((u) => BR.isFileLink(u));
+  const others = all.filter((u) => !BR.isFileLink(u));
+  const urls = [...files, ...others].slice(0, BR.MAX_LINKS);
+  const unchecked = others.filter((u) => urls.includes(u));
+  return { urls, unchecked, more: all.length - urls.length };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {

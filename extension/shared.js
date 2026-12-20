@@ -17,9 +17,49 @@ const BR = {
     openApp: true,
   },
 
-  NOT_RUNNING: "Downtrail is not running",
+  // Error codes from send(); BR.errorText() turns them into words in the browser's language.
+  NOT_RUNNING: "not-running",
+  NO_LINKS: "no-links",
   /** Most links "Download all links on this page" sends (the app takes up to 1000 too). */
   MAX_LINKS: 1000,
+
+  /** Text in the browser's language (_locales/<lang>/messages.json), with $1, $2... filled in. */
+  t(key, ...subs) {
+    return chrome.i18n.getMessage(key, subs.map(String)) || key;
+  },
+
+  /** A send() error for people: known codes translated, anything else (the app's own) as is. */
+  errorText(error) {
+    if (error === BR.NOT_RUNNING) return BR.t("errNotRunning");
+    if (error === BR.NO_LINKS) return BR.t("errNoLinks");
+    return error || BR.t("errFailed");
+  },
+
+  /**
+   * Puts translated text into the page: `data-i18n` sets an element's text, where *bold*,
+   * _italic_ and `code` become those elements (built as nodes, never as HTML);
+   * `data-i18n-aria` and `data-i18n-title` set those attributes.
+   */
+  localize(root = document) {
+    document.documentElement.lang = BR.t("@@ui_locale").replace("_", "-");
+    for (const el of root.querySelectorAll("[data-i18n]")) BR.rich(el, BR.t(el.dataset.i18n));
+    for (const el of root.querySelectorAll("[data-i18n-aria]")) el.setAttribute("aria-label", BR.t(el.dataset.i18nAria));
+    for (const el of root.querySelectorAll("[data-i18n-title]")) el.title = BR.t(el.dataset.i18nTitle);
+  },
+
+  rich(el, text) {
+    el.textContent = "";
+    const marks = /\*([^*]+)\*|_([^_]+)_|`([^`]+)`/g;
+    let last = 0;
+    for (let m; (m = marks.exec(text)); ) {
+      el.append(text.slice(last, m.index));
+      const node = document.createElement(m[1] ? "b" : m[2] ? "i" : "code");
+      node.textContent = m[1] || m[2] || m[3];
+      el.append(node);
+      last = marks.lastIndex;
+    }
+    el.append(text.slice(last));
+  },
 
   async settings() {
     return chrome.storage.local.get(BR.DEFAULTS);
@@ -29,12 +69,22 @@ const BR = {
     return `http://127.0.0.1:${port}`;
   },
 
-  /** Resolves to {app, version} when the Downtrail app is reachable, otherwise null. */
+  /** "firefox", "edge" or "chrome" (any other Chromium browser): named in the app's Settings. */
+  browserName() {
+    const ua = navigator.userAgent;
+    return /Firefox\//.test(ua) ? "firefox" : /Edg\//.test(ua) ? "edge" : "chrome";
+  },
+
+  /**
+   * Resolves to {app, version} when the Downtrail app is reachable, otherwise null. The ping says
+   * which browser and extension version asked, so Settings → Integration can list them.
+   */
   async ping(port, timeoutMs = 1200) {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     try {
-      const res = await fetch(`${BR.base(port)}/ping`, { signal: ctl.signal, cache: "no-store" });
+      const who = `ext=${encodeURIComponent(chrome.runtime.getManifest().version)}&browser=${BR.browserName()}`;
+      const res = await fetch(`${BR.base(port)}/ping?${who}`, { signal: ctl.signal, cache: "no-store" });
       const json = await res.json();
       // "byterush" is the app id from before the rename; newer apps may answer "downtrail".
       return json && (json.app === "byterush" || json.app === "downtrail") ? json : null;
@@ -89,7 +139,7 @@ const BR = {
   async send({ urls, name, referrer, checksum, checksums, unchecked }) {
     const s = await BR.settings();
     const list = [...new Set(urls.filter((u) => /^https?:\/\//i.test(u)))];
-    if (!list.length) return { ok: false, error: "No downloadable links" };
+    if (!list.length) return { ok: false, error: BR.NO_LINKS };
     const headers = { "user-agent": navigator.userAgent };
     if (referrer && /^https?:/i.test(referrer)) headers.referer = referrer;
     // Cookies only make sense for a single link (they belong to its site).

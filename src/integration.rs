@@ -102,6 +102,9 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
     // The first-run checklist notes that the extension has been in touch.
     if sender == Sender::Extension {
         inner.extension_seen.store(true, std::sync::atomic::Ordering::Relaxed);
+        if path == "/ping" {
+            note_extension(&inner, query);
+        }
     }
     let adding = path == "/add" && (method == "GET" || method == "POST");
     if let (true, Sender::Page(site)) = (adding, &sender) {
@@ -118,7 +121,10 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
 
     let (status, payload): (&str, String) = match (method.as_str(), path) {
         ("OPTIONS", _) => ("204 No Content", String::new()),
-        ("GET", "/") | ("GET", "/ping") => ("200 OK", format!(r#"{{"ok":true,"app":"byterush","name":"Downtrail","version":"{}"}}"#, env!("CARGO_PKG_VERSION"))),
+        ("GET", "/") | ("GET", "/ping") => (
+            "200 OK",
+            format!(r#"{{"ok":true,"app":"byterush","name":"Downtrail","version":"{}","video":{}}}"#, env!("CARGO_PKG_VERSION"), inner.video_ready()),
+        ),
         ("GET", "/add") => {
             let mut urls = Vec::new();
             let mut name = None;
@@ -129,12 +135,12 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
                     _ => {}
                 }
             }
-            accept(&inner, &sender, urls, name, Headers::new(), None, Vec::new(), Vec::new())
+            accept(&inner, &sender, urls, name, Headers::new(), None, Vec::new(), Vec::new()).await
         }
         ("POST", "/add") => {
             let (urls, name, headers, checksum, checksums) = parse_body(&body);
             let unchecked = parse_unchecked(&body, &urls);
-            accept(&inner, &sender, urls, name, headers, checksum, checksums, unchecked)
+            accept(&inner, &sender, urls, name, headers, checksum, checksums, unchecked).await
         }
         _ => ("404 Not Found", r#"{"ok":false,"error":"not found"}"#.into()),
     };
@@ -274,12 +280,32 @@ fn parse_unchecked(body: &str, urls: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Remembers which browser's extension, and which version, just pinged (`/ping?ext=0.1.9&browser=firefox`),
+/// for Settings → Integration. Only what looks like a version and a known browser is kept.
+pub(crate) fn note_extension(inner: &Inner, query: &str) {
+    let (mut version, mut browser) = (None, None);
+    for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+        match k.as_ref() {
+            "ext" => version = Some(v.into_owned()),
+            "browser" => browser = Some(v.into_owned()),
+            _ => {}
+        }
+    }
+    let (Some(version), Some(browser)) = (version, browser) else { return };
+    let version: String = version.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(16).collect();
+    if version.is_empty() {
+        return;
+    }
+    let browser = if ["firefox", "chrome", "edge"].contains(&browser.as_str()) { browser } else { "other".to_string() };
+    inner.extensions.lock().insert(browser, (version, crate::util::now_unix()));
+}
+
 #[allow(clippy::too_many_arguments)]
-fn accept(
+async fn accept(
     inner: &Inner,
     sender: &Sender,
     urls: Vec<String>,
-    name: Option<String>,
+    mut name: Option<String>,
     mut headers: Headers,
     checksum: Option<String>,
     checksums: Vec<(String, String)>,
@@ -305,7 +331,19 @@ fn accept(
     let checksums = if urls.len() > 1 { checksums } else { Vec::new() };
     // Without the dialog only when the user turned it on, for one link from the extension that
     // isn't in the list already (a duplicate needs the dialog's choice).
-    let silent = *sender == Sender::Extension && n == 1 && inner.may_start_silently(&urls[0]);
+    let mut silent = *sender == Sender::Extension && n == 1 && inner.may_start_silently(&urls[0]);
+    if silent {
+        // Look at the link first. A file starts (under the name the server gives it); a web page,
+        // an error or no answer opens the dialog instead, which warns about it.
+        match inner.look_before_start(&urls[0], &headers).await {
+            Some(info) => {
+                if name.is_none() {
+                    name = info.file_name;
+                }
+            }
+            None => silent = false,
+        }
+    }
     inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked });
     ("200 OK", format!(r#"{{"ok":true,"accepted":{n},"started":{silent}}}"#))
 }

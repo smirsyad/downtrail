@@ -1,6 +1,6 @@
 use super::anim;
 use super::dialogs::{
-    file_error_text, AddDialog, AddRequest, AddResult, CloseChoice, CloseDialog, DeleteDialog, QueueDialog, RefreshDialog, RenameDialog,
+    file_error_text, AddDialog, AddRequest, AddResult, CloseChoice, MediaPick, CloseDialog, DeleteDialog, QueueDialog, RefreshDialog, RenameDialog,
     RefreshOutcome, SettingsDialog,
 };
 use super::tray::Tray;
@@ -95,6 +95,8 @@ pub(crate) enum Action {
     ShowShortcuts,
     /// Settings, opened on a tab.
     OpenSettingsTab(usize),
+    /// Settings → About with the release notes unfolded (the toast after an update).
+    OpenWhatsNew,
     Start(Vec<u64>),
     Pause(Vec<u64>),
     Restart(Vec<u64>),
@@ -252,6 +254,8 @@ pub struct App {
     japanese_fonts: Option<bool>,
     compact_applied: Option<bool>,
     first_frame: bool,
+    /// Whether this start's "updated to ..." check has run.
+    version_checked: bool,
     /// Start in the tray: the window (cloaked meanwhile) moves there once eframe has shown it,
     /// which it does after the first paint (and which would undo an earlier move).
     tray_start_pending: bool,
@@ -461,6 +465,7 @@ impl App {
             applied_pal: None,
             japanese_fonts: None,
             first_frame: true,
+            version_checked: false,
             tray_start_pending,
             dwm_round,
             dwm_border: None,
@@ -1397,7 +1402,8 @@ impl App {
                             }
                             _ => req.dir.clone(),
                         };
-                        let new_id = self.engine.add(AddOptions {
+                        let link = url.clone();
+                        let opts = AddOptions {
                             after: req.after,
                             url,
                             file_name,
@@ -1416,7 +1422,16 @@ impl App {
                             find_checksum: req.find_checksum,
                             overwrite: req.overwrite,
                             headers: req.headers.clone(),
-                        });
+                        };
+                        let new_id = match &req.media {
+                            None => self.engine.add(opts),
+                            Some(MediaPick::Stream { choice, quality }) => {
+                                self.engine.add_stream(opts, crate::model::StreamJob { source: link, choice: *choice, quality: quality.clone(), ..Default::default() })
+                            }
+                            Some(MediaPick::Video { choice, quality, est }) => {
+                                self.engine.add_video(opts, crate::model::VideoJob { choice: *choice, quality: quality.clone(), est_bytes: *est, ..Default::default() })
+                            }
+                        };
                         last_new = Some(new_id);
                         if let Some(at) = req.start_at {
                             self.engine.schedule(new_id, at);
@@ -1477,6 +1492,12 @@ impl App {
                 Action::OpenSettingsTab(tab) => {
                     self.settings_dialog = Some(SettingsDialog::new(self.settings.clone()).at_tab(tab))
                 }
+                Action::OpenWhatsNew => {
+                    // About is the last tab; its release notes load from GitHub as they are opened.
+                    let slot = std::sync::Arc::new(parking_lot::Mutex::new(crate::engine::ReleasesState::Loading));
+                    self.engine.fetch_releases(slot.clone());
+                    self.settings_dialog = Some(SettingsDialog::new(self.settings.clone()).at_tab(6).with_changelog(slot));
+                }
                 Action::OpenQueues => {
                     let sel = match self.filter {
                         Filter::Queue(q) => q,
@@ -1524,6 +1545,7 @@ impl App {
             match d.show(ctx, pal, &self.engine, &self.queues) {
                 AddResult::None => {}
                 AddResult::Cancel => d.open = false,
+                AddResult::VideoSettings => self.actions.push(Action::OpenSettingsTab(5)),
                 AddResult::Show(id) => {
                     d.open = false;
                     self.filter = Filter::All;
@@ -1710,6 +1732,21 @@ impl eframe::App for App {
             super::widgets::set_keyboard_nav(true);
         }
         self.settings = self.engine.settings();
+        if !self.version_checked {
+            // Once per start: after an update, say so, with a way to read what changed. A fresh
+            // install (no version kept and the first-run checklist not done) says nothing.
+            self.version_checked = true;
+            let current = env!("CARGO_PKG_VERSION");
+            if self.settings.last_version != current {
+                if !self.settings.last_version.is_empty() || self.settings.onboarding_done {
+                    self.toasts.push_with(trf("upd.updated", &[("v", &current)]), ToastKind::Info, now, vec![(tr("upd.whats_new").into(), ToastAction::WhatsNew)]);
+                }
+                let mut s = self.settings.clone();
+                s.last_version = current.to_string();
+                self.engine.update_settings(s.clone());
+                self.settings = s;
+            }
+        }
         super::tray::sync_after_done();
         if !self.pending_links.is_empty() {
             let text = std::mem::take(&mut self.pending_links).join("\n");
@@ -1879,6 +1916,7 @@ impl eframe::App for App {
                     self.filter = Filter::Completed;
                     self.search.clear();
                 }
+                ToastAction::WhatsNew => self.actions.push(Action::OpenWhatsNew),
                 ToastAction::OpenUpdate => {
                     if self.engine.can_self_update() {
                         self.engine.install_update();

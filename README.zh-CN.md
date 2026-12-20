@@ -11,24 +11,24 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 ## 下载
 
-适用于 Windows 10 和 11（x64）的 Downtrail 0.3.8。
+适用于 Windows 10 和 11（x64）的 Downtrail 0.4.0。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-setup-x64.exe">安装程序</a></b><br>
-      <sub>7.6 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe">安装程序</a></b><br>
+      <sub>7.8 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/Downtrail-0.3.8-windows-x64.zip">便携 zip</a></b><br>
-      <sub>7.9 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip">便携 zip</a></b><br>
+      <sub>8.2 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
-      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
     </td>
   </tr>
 </table>
@@ -116,15 +116,19 @@ cargo run --example gen_icons --features icons
 | 校验和 | Downtrail 会查找下载网站发布的校验和（服务器标头、下载旁的 `SHA256SUMS` 类文件、GitHub 每个附件的 SHA-256，或网页上链接旁显示的哈希，由扩展读取），也可以粘贴你自己的校验和，并在下载完成后校验文件。列表、详情面板和通知会显示结果及来源；不匹配时可以重新下载或删除文件；右键可以再次校验或复制校验和。可在 设置 → 常规 中开关 |
 | 病毒扫描 | 可选：Microsoft Defender 扫描每个已完成的文件，发现威胁时 Downtrail 会提醒你。扫描在你的电脑上进行 |
 | 网络标记 (Mark of the Web) | 已完成的文件会像浏览器那样被标记为来自互联网，因此 SmartScreen 和 Office 的受保护的视图会在运行或打开前检查它们。从带标记的压缩包解压出的文件也会带上标记 |
-| 解压缩 | 可选（设置 → 常规）：已完成的 `.zip`、`.7z`、`.tar` 或 `.tar.gz` 会解压到同名文件夹，并可选择之后删除压缩包；校验和不匹配的压缩包不会被解压，且不会写入新文件夹以外的位置 |
+| 解压缩 | 可选（设置 → 常规）：已完成的 `.zip`、`.7z`、`.rar`、`.tar` 或 `.tar.gz` 会解压到同名文件夹，并可选择之后删除压缩包；校验和不匹配的压缩包不会被解压，且不会写入新文件夹以外的位置 |
 | **添加下载** | |
 | 预先获取信息 | “新建下载”对话框在开始前获取文件名、大小和是否支持续传，并提示重复项 |
-| 批量添加 | 一次粘贴多个链接，把链接或链接文件拖到窗口上，或让 Downtrail 提示你在其他应用中复制的链接 |
+| 批量添加 | 一次粘贴多个链接，把链接或链接文件拖到窗口上，或让 Downtrail 提示你在其他应用中复制的链接。多个链接会显示为可勾选的列表，带有每个文件的大小、筛选框和按类型筛选；已在下载列表中的链接会标为“已添加过” |
 | 范围链接 | `photo[001-120].jpg`（或 `[a-z]`）会展开为范围内的所有链接，并在对话框中显示数量（一次最多 1,000 个） |
 | 文件名模板 | 设置 → 常规：用 `{name}`、`{ext}`、`{date}`、`{site}` 和 `{n}` 为你未命名的下载自动命名，并在对话框中预览 |
 | 完成后 | 每个下载可选择：打开文件、在文件夹中显示，或运行你自己的命令（`{file}`、`{folder}`、`{name}`；需要在设置中允许命令） |
 | 命令行和“发送到” | `Downtrail.exe --add <链接>`、链接列表和 `.url` 快捷方式，以及资源管理器中的 **发送到 → Downtrail**（参见[使用应用](#using-the-app)） |
 | 分类 | 压缩包、文档、音乐、程序、视频、图片、其他；可选择把每种类型保存到下载文件夹中各自的子文件夹，文件夹名称可修改（设置 → 常规） |
+| **视频** | |
+| 流媒体（HLS 和 DASH） | `.m3u8` 或 `.mpd` 播放列表的链接由 Downtrail 自己下载，使用自己的连接、限速、暂停和继续：选择画质后，分片会同时获取多个并按顺序写入。支持加密（AES-128）和 fMP4 流。HLS 分片合成一个 `.ts` 文件；单独的音轨由视频包中的 ffmpeg 合并。直播或受保护（DRM）的流会以明确的话拒绝。无需额外安装，浏览器扩展会在弹出窗口中列出页面的流 |
+| 视频网站（视频包） | 可选，默认关闭（设置 → 视频）。开启时会先列出将要获取的内容，再下载 [yt-dlp](https://github.com/yt-dlp/yt-dlp)、LGPL 版本的 [ffmpeg](https://github.com/BtbN/FFmpeg-Builds) 和 [Deno](https://github.com/denoland/deno)（约 150 MB），每个都用其发布页公布的 SHA-256 校验；电脑上已有的程序可以直接使用。粘贴 YouTube、Vimeo 或其他网站的视频页链接，新建下载会显示标题、时长和带大小的画质列表（优先 MP4）；视频会成为一条普通记录，有进度、暂停、继续、队列、计划任务、限速和“完成后”。播放列表和频道会打开为可勾选的列表，每次 200 个，可用 **再加载 200 个** 继续。关闭视频包时不下载任何内容，视频网站的链接只会得到一行安静的提示。这些程序独立运行，没有控制台窗口，并随 Downtrail 一起结束。关闭视频包后程序仍会保留，直到你选择 **删除已下载的程序** |
+| 限制 | 受 DRM 保护的服务（Netflix、Disney+、Spotify 等）无法下载，也不支持直播。请遵守网站条款和你所在地的法律 |
 | **日常使用** | |
 | 列表 | 按添加日期排序，分为今天、昨天、本周早些时候和更早（点击标题可折叠）。已完成的文件显示 Windows 图标，搜索会高亮匹配内容，选中多行时会出现显示总大小和批量操作的工具栏 |
 | 用量页面 | 点击侧边栏底部的用量卡片，或用 Ctrl+K 查找：最近 7 天、30 天或 12 个月的下载量、常用网站（及平均速度）、文件类型和最忙时段。只在你的电脑上统计 |
@@ -157,7 +161,8 @@ cargo run --example gen_icons --features icons
 - **接管下载。** 点击类型在列表中的下载链接（zip、exe、mp4、pdf……）或大于 25 MB 的文件时，会取消浏览器下载，并在 Downtrail 的 *新建下载* 对话框中打开该链接及网页的 Cookie。如果应用未运行，浏览器会照常下载。
 - **右键菜单。** *使用 Downtrail 下载链接*、*使用 Downtrail 下载媒体*（图片、视频、音频）和 *下载此页面上的所有链接……*
 - **弹出窗口。** 显示连接状态、接管开关、发送链接的输入框，以及发送当前页面所有可下载链接的按钮。
-- **此页面上的视频。** 弹出窗口列出页面正在播放的视频文件（包括嵌入式播放器中的），每个都有下载按钮。分段流式传输的视频（HLS/DASH）暂不支持，弹出窗口会注明。
+- **此页面上的视频和流。** 弹出窗口列出页面正在播放的视频文件（包括嵌入式播放器中的）以及页面分段加载的流（HLS 和 DASH），每个都有下载按钮；流由 Downtrail 自己下载。开启视频包后，**发送此页面的视频** 会发送页面链接，让 Downtrail 去查找视频。Chromium 内核浏览器在 YouTube 上隐藏该按钮，Firefox 会显示。
+- **所选内容中的链接。** 选中含有链接的文字，右键并选择 *下载所选内容中的链接*。
 - **来自网页的校验和。** 发送一个链接或页面上的所有链接时，扩展会在该页面查找每个链接旁边或注明其文件名的行中显示的校验和，只传递这些哈希，让 Downtrail 校验下载完成的文件。如果无法判断哪个哈希属于哪个文件（旁边有多个，或两个链接共用一个），该文件不会附带校验和。
 - **选项页。** 应用端口、文件类型、大小阈值、排除的网站和 Cookie 共享。
 
@@ -167,7 +172,7 @@ cargo run --example gen_icons --features icons
 **Chrome / Edge / Brave**
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.3.8/downtrail-extension-chrome-0.1.8.zip)，或者使用仓库中的 `extension` 文件夹。
+3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip)，或者使用仓库中的 `extension` 文件夹。
 4. 将 Downtrail 图标固定到工具栏。
 
 **Firefox**
