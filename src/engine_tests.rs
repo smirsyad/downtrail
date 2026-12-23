@@ -2384,11 +2384,12 @@ fn a_video_row_follows_what_yt_dlp_reports_and_ends_with_its_file() {
 #[test]
 fn ending_a_program_ends_what_it_started() {
     // cmd starts ping, which holds the output pipe open for half a minute.
-    let mut child = std::process::Command::new("cmd")
-        .args(["/c", "ping -n 30 127.0.0.1"])
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    // With no window, as the app runs its programs: a console one would be handed to Windows
+    // Terminal, which shows an error when the program is ended before the tab opens.
+    let mut cmd = std::process::Command::new("cmd");
+    cmd.args(["/c", "ping -n 30 127.0.0.1"]).stdout(std::process::Stdio::piped());
+    crate::tools::no_window(&mut cmd);
+    let mut child = cmd.spawn().unwrap();
     let tree = crate::win32::Tree::of(&child);
     let mut out = child.stdout.take().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(700));
