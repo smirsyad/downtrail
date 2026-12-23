@@ -67,7 +67,7 @@ Every feature is listed in [Features](docs/features.md).
     <td align="center">Right-click for every action, including tags and a speed limit per download</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 2.69 GB, this month 20.0 GB, a daily average and the 30-day total, a bar per day, and below it the top sites, file types and busiest hours (most between 15:00 and 16:00)."></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 2.08 GB, this month 18.7 GB, a daily average and the 30-day total, a bar per day, and below it the top sites, file types and busiest hours (most between 03:00 and 04:00)."></td>
     <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with a search box and tabs for General, Network, Appearance, Integration, Rules, Video and About. The General tab is grouped under headings: App, with the language, what closing the window does, and switches for starting with Windows and offering copied links, then Saving files."></td>
   </tr>
   <tr>
