@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Browser extension 0.1.12: videos on youtu.be links are sent with your YouTube sign-in.
 - "Check for updates" in Settings → Video now covers ffmpeg and Deno as well as yt-dlp. ffmpeg's download also keeps working when its current release series is dropped.
 - Video error messages now appear in your language instead of English.
 - A changed speed limit now applies to a video already downloading.

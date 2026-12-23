@@ -1,14 +1,16 @@
-/* Shared look for the Downtrail store images (rendered at exact pixel sizes). */
+/* Shared look for the Downtrail store images (rendered at exact pixel sizes). The app's own
+   colours (Graphite theme, one accent); the brand gradient is only the logo and the wordmark. */
 :root {
-  --brand-a: #8b5cff;
+  --accent: #6270ff;
+  --accent-text: #8c97ff;
   --brand-mid: #5b7cff;
   --brand-b: #17c3f2;
-  --bg: #0b0d12;
-  --surface: #161922;
+  --bg: #101217;
+  --surface: #181b22;
+  --surface2: #20242d;
   --border: #2a2e3a;
-  --text: #eef1f7;
-  --dim: #a3a9b8;
-  --success: #22c55e;
+  --text: #e7eaf1;
+  --dim: #989eae;
 }
 
 * {
@@ -25,11 +27,7 @@ body {
 
 body {
   position: relative;
-  background:
-    radial-gradient(900px 600px at 85% 10%, rgba(91, 124, 255, 0.28), transparent 60%),
-    radial-gradient(700px 500px at 10% 100%, rgba(23, 195, 242, 0.16), transparent 60%),
-    radial-gradient(600px 500px at 0% 0%, rgba(139, 92, 255, 0.18), transparent 60%),
-    var(--bg);
+  background: var(--bg);
   color: var(--text);
   font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -49,7 +47,7 @@ body {
   height: 40px;
 }
 
-.grad {
+.wordmark {
   background: linear-gradient(90deg, var(--brand-mid), var(--brand-b));
   -webkit-background-clip: text;
   background-clip: text;
@@ -63,44 +61,57 @@ h1 {
   letter-spacing: -0.025em;
 }
 
+h1 span {
+  color: var(--accent-text);
+}
+
 .sub {
   font-size: 19px;
   line-height: 1.5;
   color: var(--dim);
 }
 
+/* The app's trail: one line, a mark for each point. */
 .points {
   list-style: none;
   padding: 0;
   display: grid;
-  gap: 14px;
   font-size: 17px;
 }
 
 .points li {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
+  padding: 8px 0;
 }
 
-/* Rounded-square check, matching the app's shapes. */
 .points li::before {
   content: "";
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4L18 8'/%3E%3C/svg%3E") center / 14px no-repeat,
-    linear-gradient(135deg, var(--brand-a), var(--brand-b));
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--bg);
+  z-index: 1;
+}
+
+.points li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  height: 100%;
+  width: 2px;
+  background: var(--border);
 }
 
 .shot {
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow:
-    0 30px 80px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--border);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
   overflow: hidden;
   background: var(--surface);
 }
@@ -108,18 +119,4 @@ h1 {
 .shot img {
   display: block;
   width: 100%;
-}
-
-/* Crop helper: shows part of a capture, scaled. Set --img, --x, --y, --w (source px) via style. */
-.crop {
-  background-image: var(--img);
-  background-repeat: no-repeat;
-}
-
-.glow {
-  position: absolute;
-  border-radius: 40px;
-  filter: blur(60px);
-  background: linear-gradient(135deg, var(--brand-a), var(--brand-b));
-  opacity: 0.35;
 }
