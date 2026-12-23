@@ -1684,7 +1684,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     }
                 }
                 MediaState::NotFound(_, why) => {
-                    line(ui, trf("add.media_none", &[("why", why)]), pal.warning);
+                    line(ui, trf("add.media_none", &[("why", &widgets::friendly_error(why))]), pal.warning);
                     if why.contains("Settings") && link(ui, pal, tr("add.video_off_open")).clicked() {
                         self.want_video_settings = true;
                     }
@@ -2915,7 +2915,8 @@ impl SettingsDialog {
         }
         if let Some(err) = &st.error {
             ui.add_space(10.0);
-            ui.label(RichText::new(trf("vid.failed", &[("error", err)])).size(12.0).color(pal.danger));
+            let shown = widgets::friendly_error(err);
+            ui.label(RichText::new(trf("vid.failed", &[("error", &shown)])).size(12.0).color(pal.danger));
             ui.add_space(4.0);
             if !busy && self.s.video_pack && widgets::button(ui, pal, tr("vid.retry"), Kind::Secondary, true).clicked() {
                 engine.update_settings(self.s.clone());
@@ -2987,20 +2988,17 @@ impl SettingsDialog {
 
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                let note = match st.ytdlp_newer {
-                    Some(true) => Some((pal.warning, tr("vid.newer"))),
-                    Some(false) => Some((pal.text_dim, tr("vid.current"))),
-                    None => None,
-                };
+                let outdated = st.newer.as_ref().is_some_and(|n| !n.is_empty());
+                let note = st.newer.as_ref().map(|_| if outdated { (pal.warning, tr("vid.newer")) } else { (pal.text_dim, tr("vid.current")) });
                 if let Some((col, text)) = note {
                     ui.label(RichText::new(text).size(12.0).color(col));
                 }
-                if st.ytdlp_newer == Some(true) {
+                if outdated {
                     if widgets::button(ui, pal, tr("vid.update"), Kind::Primary, !busy).clicked() {
-                        engine.update_ytdlp();
+                        engine.update_tools();
                     }
                 } else if widgets::button(ui, pal, tr("vid.check"), Kind::Secondary, !busy).clicked() {
-                    engine.check_ytdlp_update();
+                    engine.check_tool_updates();
                 }
             });
         }

@@ -1009,6 +1009,29 @@ pub fn paint_segments(
 /// Which plain-words message (a locale key) fits a download's raw error, if any.
 pub fn error_kind(raw: &str) -> Option<&'static str> {
     let l = raw.to_ascii_lowercase();
+    // What the video engine says (engine/video.rs), by the part that tells each apart.
+    const VIDEO: [(&str, &str); 14] = [
+        ("no videos were found", "err.vid_none"),
+        ("video is private", "err.vid_private"),
+        ("not a robot", "err.vid_robot"),
+        ("needs you to sign in", "err.vid_signin"),
+        ("available in your region", "err.vid_region"),
+        ("hasn't started yet", "err.vid_upcoming"),
+        ("can't download live streams", "err.vid_live"),
+        ("copy-protected", "err.vid_drm"),
+        ("unavailable or was removed", "err.vid_gone"),
+        ("no video was found", "err.vid_none"),
+        ("the site may have changed", "err.vid_changed"),
+        ("busy or limiting requests", "err.server"),
+        ("video downloads are off", "err.vid_off"),
+        ("isn't set up yet", "err.vid_setup"),
+    ];
+    if let Some((_, key)) = VIDEO.iter().find(|(part, _)| l.contains(part)) {
+        return Some(key);
+    }
+    if l.contains("a video is using it") {
+        return Some("vid.busy");
+    }
     let code = error_code(&l);
     Some(match code {
         Some(404 | 410 | 550) => "err.gone",
@@ -1042,6 +1065,12 @@ fn error_code(lower: &str) -> Option<u16> {
 /// A download's error in plain words ("The file isn't on the server any more (404)"); the raw
 /// text when it's nothing recognised.
 pub fn friendly_error(raw: &str) -> String {
+    // A tool's own failure ("ffmpeg: …") keeps its name in front.
+    if let Some((name, rest)) = raw.split_once(": ") {
+        if crate::tools::ALL.iter().any(|t| t.name() == name) {
+            return format!("{name}: {}", friendly_error(rest));
+        }
+    }
     match error_kind(raw) {
         Some(key) => {
             let text = crate::i18n::tr(key);
@@ -2086,6 +2115,25 @@ mod logo_tests {
             let time = step as f64 * 0.137;
             let still = logo_image(78, time, 0.0, None);
             assert!(biggest_change(&still, &logo_image(78, time, 0.002, None)) <= 2);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::error_kind;
+
+    #[test]
+    fn what_the_video_engine_says_has_a_translation() {
+        for (raw, key) in [
+            ("this video is private", "err.vid_private"),
+            ("this video needs you to sign in (age check or members only)", "err.vid_signin"),
+            ("this site can't download live streams yet", "err.vid_live"),
+            ("no video was found on this page", "err.vid_none"),
+            ("video downloads are off; turn them on in Settings → Video", "err.vid_off"),
+            ("a video is using it; try again when that finishes", "vid.busy"),
+        ] {
+            assert_eq!(error_kind(raw), Some(key), "{raw}");
         }
     }
 }

@@ -244,7 +244,7 @@ pub(crate) fn friendly_error(stderr: &str) -> String {
     } else if let Some(net) = passing(stderr) {
         if net { "connection lost".into() } else { "the site is busy or limiting requests".into() }
     } else if has(&["unable to extract", "nsig", "signature", "http error 403", "player", "challenge", "unable to download webpage: http error 4"]) {
-        "the site may have changed; try Update yt-dlp in Settings → Video".into()
+        "the site may have changed; check for updates in Settings → Video".into()
     } else {
         // "ERROR: [vimeo] 123: Something odd" → "Something odd".
         let mut text = line.trim_start_matches("ERROR:").trim();
@@ -479,8 +479,8 @@ pub struct ToolsState {
     pub error: Option<String>,
     /// Versions of the programs in use, filled in by `refresh_tool_versions`.
     pub versions: Vec<(Tool, String)>,
-    /// A newer yt-dlp exists (checked on request).
-    pub ytdlp_newer: Option<bool>,
+    /// The downloaded programs that have a newer build (checked on request).
+    pub newer: Option<Vec<Tool>>,
     pub cancel: Option<CancellationToken>,
 }
 
@@ -539,42 +539,57 @@ impl Engine {
         });
     }
 
-    /// Replaces yt-dlp with the newest build (sites change often and break old ones).
-    pub fn update_ytdlp(&self) {
+    /// Replaces the programs found to be out of date with their newest builds (sites change
+    /// often and break old ones).
+    pub fn update_tools(&self) {
         let inner = self.0.clone();
-        let token = {
+        let (token, wanted) = {
             let mut t = inner.tools.lock();
-            if t.fetching.is_some() {
+            let wanted = t.newer.clone().unwrap_or_default();
+            if t.fetching.is_some() || wanted.is_empty() {
                 return;
             }
             let token = CancellationToken::new();
             t.error = None;
             t.cancel = Some(token.clone());
-            t.fetching = Some((Tool::YtDlp, 0, None));
-            token
+            t.fetching = Some((wanted[0], 0, None));
+            (token, wanted)
         };
         let engine = self.clone();
         self.0.rt.spawn(async move {
-            let i2 = inner.clone();
-            let res = match inner.ytdlp_lock.try_write() {
+            let mut failed = None;
+            match inner.ytdlp_lock.try_write() {
+                // No video is running any of them while this is held.
                 Ok(_alone) => {
-                    tools::install(&inner.client, Tool::YtDlp, &token, move |got, total| {
-                        i2.tools.lock().fetching = Some((Tool::YtDlp, got, total));
-                        i2.repaint();
-                    })
-                    .await
+                    for tool in wanted {
+                        inner.tools.lock().fetching = Some((tool, 0, None));
+                        inner.repaint();
+                        let i2 = inner.clone();
+                        let res = tools::install(&inner.client, tool, &token, move |got, total| {
+                            i2.tools.lock().fetching = Some((tool, got, total));
+                            i2.repaint();
+                        })
+                        .await;
+                        match res {
+                            Ok(()) => {
+                                if let Some(left) = &mut inner.tools.lock().newer {
+                                    left.retain(|t| *t != tool);
+                                }
+                            }
+                            Err(e) => {
+                                failed = Some(format!("{}: {}", tool.name(), short_error(&e)));
+                                break;
+                            }
+                        }
+                    }
                 }
-                Err(_) => Err(anyhow!(BUSY)),
-            };
+                Err(_) => failed = Some(BUSY.to_string()),
+            }
             {
                 let mut t = inner.tools.lock();
                 t.fetching = None;
                 t.cancel = None;
-                match res {
-                    Ok(()) => t.ytdlp_newer = Some(false),
-                    Err(e) if !token.is_cancelled() => t.error = Some(format!("yt-dlp: {}", short_error(&e))),
-                    Err(_) => {}
-                }
+                t.error = failed.filter(|_| !token.is_cancelled());
             }
             inner.repaint();
             engine.refresh_tool_versions();
@@ -588,12 +603,27 @@ impl Engine {
         }
     }
 
-    /// Looks whether a newer yt-dlp is published.
-    pub fn check_ytdlp_update(&self) {
+    /// Looks which of the downloaded programs in use have a newer build published.
+    pub fn check_tool_updates(&self) {
         let inner = self.0.clone();
+        let chosen = {
+            let s = inner.settings.read();
+            [s.ytdlp_path.clone(), s.ffmpeg_path.clone(), s.js_path.clone()]
+        };
         self.0.rt.spawn(async move {
-            let newer = tools::ytdlp_update_available(&inner.client).await.ok();
-            inner.tools.lock().ytdlp_newer = newer;
+            let (mut newer, mut failed) = (Vec::new(), false);
+            for (tool, chosen) in tools::ALL.into_iter().zip(chosen) {
+                if tools::locate(tool, &chosen).is_none_or(|f| f.how != tools::Source::Downloaded) {
+                    continue;
+                }
+                match tools::update_available(&inner.client, tool).await {
+                    Ok(true) => newer.push(tool),
+                    Ok(false) => {}
+                    Err(_) => failed = true,
+                }
+            }
+            // "Up to date" is only said when every program could be asked about.
+            inner.tools.lock().newer = (!failed || !newer.is_empty()).then_some(newer);
             inner.repaint();
         });
     }
@@ -799,7 +829,7 @@ async fn attempt(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken
             if let Ok(_alone) = inner.ytdlp_lock.try_write() {
                 inner.settings.write().ytdlp_checked = today;
                 inner.mark_dirty();
-                if let Ok(Ok(true)) = tokio::time::timeout(Duration::from_secs(8), tools::ytdlp_update_available(&inner.client)).await {
+                if let Ok(Ok(true)) = tokio::time::timeout(Duration::from_secs(8), tools::update_available(&inner.client, Tool::YtDlp)).await {
                     item.rec.lock().video.get_or_insert_with(VideoJob::default).stage = "updating yt-dlp".into();
                     item.touch();
                     let _ = tools::install(&inner.client, Tool::YtDlp, token, |_, _| {}).await;

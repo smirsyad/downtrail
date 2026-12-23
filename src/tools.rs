@@ -233,13 +233,12 @@ async fn get_text(client: &reqwest::Client, url: &str) -> Result<String> {
 pub async fn install(client: &reqwest::Client, tool: Tool, token: &CancellationToken, progress: impl Fn(u64, Option<u64>)) -> Result<()> {
     let base = tools_dir();
     std::fs::create_dir_all(&base).with_context(|| format!("cannot create {}", base.display()))?;
-    let zip_name = tool.zip_url().rsplit('/').next().unwrap_or("tool.zip").to_string();
     let sums = tokio::select! { s = get_text(client, tool.sums_url()) => s?, _ = token.cancelled() => bail!("cancelled") };
-    let expected = published_hash(&sums, &zip_name).ok_or_else(|| anyhow!("the release publishes no checksum for {zip_name}"))?;
+    let (zip_url, expected) = pick_build(tool, &sums).ok_or_else(|| anyhow!("the release publishes no checksum for {}", tool.name()))?;
 
     let part = base.join(format!("{}.zip.part", tool.dir_name()));
     let resp = tokio::select! {
-        r = client.get(tool.zip_url()).header("User-Agent", UA).send() => r.context("cannot reach the download site")?,
+        r = client.get(&zip_url).header("User-Agent", UA).send() => r.context("cannot reach the download site")?,
         _ = token.cancelled() => bail!("cancelled"),
     };
     if !resp.status().is_success() {
@@ -348,15 +347,43 @@ fn unpack(tool: Tool, zip_path: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-/// A newer yt-dlp is out: the published hash of its zip differs from the one installed.
-pub async fn ytdlp_update_available(client: &reqwest::Client) -> Result<bool> {
-    let installed = std::fs::read_to_string(tools_dir().join(Tool::YtDlp.dir_name()).join(".sha256")).unwrap_or_default();
+/// ffmpeg's release is rebuilt every day, so a new one is only worth offering once the copy
+/// here has this much age.
+const FFMPEG_STALE: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+
+/// A newer build of a downloaded program is out: the published hash of its zip differs from
+/// the one installed.
+pub async fn update_available(client: &reqwest::Client, tool: Tool) -> Result<bool> {
+    let marker = tools_dir().join(tool.dir_name()).join(".sha256");
+    let installed = std::fs::read_to_string(&marker).unwrap_or_default();
     if installed.trim().is_empty() {
         return Ok(false);
     }
-    let sums = get_text(client, Tool::YtDlp.sums_url()).await?;
-    let latest = published_hash(&sums, "yt-dlp_win.zip").ok_or_else(|| anyhow!("no checksum published"))?;
+    if tool == Tool::Ffmpeg {
+        let age = std::fs::metadata(&marker).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|a| a < FFMPEG_STALE) {
+            return Ok(false);
+        }
+    }
+    let sums = get_text(client, tool.sums_url()).await?;
+    let (_, latest) = pick_build(tool, &sums).ok_or_else(|| anyhow!("no checksum published"))?;
     Ok(latest != installed.trim())
+}
+
+/// The zip to fetch and its published hash. ffmpeg's address names a release series, which is
+/// dropped from the download page in time; the newest build is taken then.
+fn pick_build(tool: Tool, sums: &str) -> Option<(String, String)> {
+    let url = tool.zip_url();
+    let (folder, name) = url.rsplit_once('/')?;
+    if let Some(hash) = published_hash(sums, name) {
+        // A one-line "Hash : …" file has no names, so it can only be for the usual zip.
+        return Some((url.to_string(), hash));
+    }
+    if tool != Tool::Ffmpeg {
+        return None;
+    }
+    let fallback = "ffmpeg-master-latest-win64-lgpl-shared.zip";
+    published_hash(sums, fallback).map(|hash| (format!("{folder}/{fallback}"), hash))
 }
 
 /// Deletes the programs Downtrail downloaded (never a copy of the user's own).
@@ -396,6 +423,18 @@ mod tests {
         assert_eq!(published_hash(&sums, "missing.zip"), None);
         let ps = format!("\nAlgorithm : SHA256\nHash      : {}\nPath      : C:\\x\n", g.to_uppercase());
         assert_eq!(published_hash(&ps, "deno.zip"), Some(g));
+    }
+
+    #[test]
+    fn ffmpeg_falls_back_to_the_newest_build_when_its_series_is_gone() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let both = format!("{a}  ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip\n{b}  ffmpeg-master-latest-win64-lgpl-shared.zip\n");
+        let (url, hash) = pick_build(Tool::Ffmpeg, &both).unwrap();
+        assert!(url.ends_with("/ffmpeg-n8.1-latest-win64-lgpl-shared-8.1.zip") && hash == a);
+        let newer = format!("{b}  ffmpeg-master-latest-win64-lgpl-shared.zip\n");
+        let (url, hash) = pick_build(Tool::Ffmpeg, &newer).unwrap();
+        assert!(url.ends_with("/latest/ffmpeg-master-latest-win64-lgpl-shared.zip") && hash == b);
+        assert!(pick_build(Tool::YtDlp, &newer).is_none());
     }
 
     #[test]

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- "Check for updates" in Settings → Video now covers ffmpeg and Deno as well as yt-dlp. ffmpeg's download also keeps working when its current release series is dropped.
+- Video error messages now appear in your language instead of English.
 - A changed speed limit now applies to a video already downloading.
 - Fixed: pausing the only download left in a queue no longer announces the queue as finished, or runs its "when done" action.
 - Fixed: restarting a finished video downloads it again. It was reported as done without fetching anything, and a new video could pick up an older file of the same name.

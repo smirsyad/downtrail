@@ -2511,7 +2511,7 @@ fn yt_dlp_errors_become_plain_words() {
     assert_eq!(say("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader"), "this video is unavailable or was removed");
     assert_eq!(say("ERROR: [youtube] abc: The uploader has not made this video available in your country"), "this video isn't available in your region");
     assert_eq!(say("ERROR: Unsupported URL: https://example.com/x"), "no video was found on this page");
-    assert_eq!(say("ERROR: [youtube] abc: Unable to extract nsig function"), "the site may have changed; try Update yt-dlp in Settings → Video");
+    assert_eq!(say("ERROR: [youtube] abc: Unable to extract nsig function"), "the site may have changed; check for updates in Settings → Video");
     assert_eq!(say("ERROR: [youtube] abc: This live event will begin in 2 hours"), "this live stream or premiere hasn't started yet");
     assert!(!say("ERROR: [vimeo] 1: something odd happened").contains("ERROR"));
 }
