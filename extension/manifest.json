@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Downtrail Download Manager",
   "short_name": "Downtrail",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "icons": {
@@ -26,6 +26,9 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["videobutton.js"], "all_frames": true, "run_at": "document_idle" }
+  ],
   "permissions": ["downloads", "contextMenus", "storage", "cookies", "scripting", "notifications"],
   "host_permissions": ["<all_urls>"],
   "browser_specific_settings": {

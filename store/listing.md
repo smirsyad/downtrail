@@ -35,6 +35,7 @@ Rebuild the images with `scripts\render-store-assets.ps1` and the packages with 
 > • Right-click menu: “Download link with Downtrail” on links, “Download media with Downtrail” on images, video and audio, and “Download all links on this page…” on pages, which lets you pick the page’s files from a list in Downtrail.
 > • Links in a selection: select text that contains links, right-click and choose “Download links in selection”.
 > • Toolbar popup: see whether Downtrail is running, turn capture on or off, send any link, or grab every file link on the current page. It also lists the videos and streams (HLS and DASH) the page plays, each with a Download button, and, if you turned on the optional video pack in Downtrail, “Send this page’s video”.
+> • A “Download video” button beside video players, never over them, in the page’s own colours. It can be turned off in the extension’s settings.
 > • Opens Downtrail for you: send a link while the app is closed and it starts first (the browser asks once).
 > • If the app isn’t running, captured downloads stay in your browser as usual. Nothing is lost.
 >
@@ -53,11 +54,11 @@ Rebuild the images with `scripts\render-store-assets.ps1` and the packages with 
 |---|---|
 | `downloads` | Detects downloads the user starts so matching ones can be handed to the Downtrail app, cancels the browser copy, and gives the download back to the browser if the app is unavailable. |
 | `contextMenus` | Adds “Download link with Downtrail”, “Download media with Downtrail”, “Download all links on this page…” and “Download links in selection” to the right-click menu. |
-| `storage` | Saves the extension’s settings (app port, capture on/off, file types, size threshold, excluded sites, cookie sharing) on the user’s device. |
+| `storage` | Saves the extension’s settings (app port, capture on/off, file types, size threshold, excluded sites, cookie sharing, the video button) on the user’s device. |
 | `cookies` | Reads the cookies of the site a download comes from, only for that single link, so downloads that require the user’s login work in the app. Sent only to the local app; can be turned off in the options. |
 | `scripting` | When the user chooses “Download all links on this page…”, reads the link addresses on that page so they can be sent to the app. When links are sent, looks on their page for the checksum shown for each file, so the app can check the downloads; only those checksums are sent, to the local app. When the user chooses “Download links in selection”, reads the links inside the selected text. When the popup is opened, lists the video files and stream playlists (.m3u8, .mpd) the page plays so the user can send one to the app. Runs only on those user actions. |
 | `notifications` | Tells the user when the Downtrail app isn’t running or a link couldn’t be sent. |
-| Host permission `<all_urls>` | Needed to read cookies for, and collect links from, whatever site the user downloads from (unknown in advance), and to reach the local app at `http://127.0.0.1`. |
+| Host permission `<all_urls>` | Needed to read cookies for, and collect links from, whatever site the user downloads from (unknown in advance), and to reach the local app at `http://127.0.0.1`. A content script on web pages looks for video players, to place a “Download video” button beside them; it reads the player’s address and the page’s colours, and sends nothing unless the user clicks the button. |
 | Remote code | No. All code ships in the package; nothing is downloaded or evaluated at runtime. |
 
 ## Data usage answers

@@ -1,16 +1,22 @@
 use super::anim;
-use super::app::{status_color, Action, App, RowCache, RowData};
-use super::theme::{self, Palette};
+use super::app::{Action, App, RowCache, RowData};
+use super::theme::Palette;
+use super::trail;
 use super::widgets::{self, icon_button, paint_text, Icon, Kind};
 use crate::i18n::{tr, trf};
 use crate::model::Status;
 use crate::util;
 use crate::engine::{LogEntry, ScanResult};
+use crate::model::Signature;
 use egui::{pos2, vec2, Align, Align2, Color32, Context, CursorIcon, FontId, Frame, Id, Layout, Rect, RichText, ScrollArea, Sense, Stroke, Ui, UiBuilder};
 
 /// Default and smallest height of the details panel.
-const PANEL_H: f32 = 246.0;
+const PANEL_H: f32 = 200.0;
+/// From this height the panel also has room for the connections map.
+const MAP_H: f32 = 246.0;
 const MIN_H: f32 = 200.0;
+/// Between the panel's three columns.
+const COL_GAP: f32 = 24.0;
 /// How long the panel takes to slide open or shut.
 const PANEL_SECS: f32 = 0.22;
 
@@ -49,12 +55,18 @@ impl App {
             .exact_height(shown)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::default().fill(pal.surface))
+            .frame(Frame::default().fill(pal.bg))
             .show(ctx, |ui| {
                 let max = ui.max_rect();
                 ui.set_clip_rect(max.intersect(ui.clip_rect()));
                 ui.painter().hline(max.x_range(), max.top(), Stroke::new(1.0f32, pal.border));
                 let full = Rect::from_min_size(max.min, vec2(max.width(), panel_h));
+                // What the row doesn't say, on a neutral card. The row has the mark, the time
+                // and the numbers; they aren't repeated here. The trail crosses it faintly on its
+                // way to the speed: there are no marks on this stretch.
+                let card = Rect::from_min_max(pos2(full.left() + 8.0, full.top() + 8.0), pos2(full.right() - 8.0, full.bottom() - 8.0));
+                ui.painter().rect_filled(card, 10.0, pal.surface);
+                ui.painter().vline(full.left() + trail::X, full.top()..=max.bottom(), Stroke::new(2.0f32, trail::faint_color(pal)));
                 let grip = Rect::from_min_max(pos2(max.left(), max.top() - 3.0), pos2(max.right(), max.top() + 4.0));
                 let g = ui.interact(grip, Id::new("details_grip"), egui::Sense::click_and_drag());
                 let g = g.on_hover_cursor(egui::CursorIcon::ResizeVertical);
@@ -76,7 +88,8 @@ impl App {
                     self.settings = s;
                     self.details_drag = None;
                 }
-                let inner = full.shrink2(vec2(22.0, 18.0));
+                let left = full.left() + trail::X + 18.0;
+                let inner = Rect::from_min_max(pos2(left, full.top() + 18.0), pos2(full.right() - 18.0, full.bottom() - 16.0));
                 ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
                     // Another download selected: its details fade in rather than swap.
                     ui.multiply_opacity(t * widgets::switch_fade(ui.ctx(), Id::new("det_row_fade"), row.id, 0.18));
@@ -107,90 +120,39 @@ impl App {
         let now = ctx.input(|i| i.time);
         let area = ui.max_rect();
         // Room beyond the default height goes to the speed graph and the connection map.
-        let extra = (area.height() - (PANEL_H - 36.0)).max(0.0);
+        let extra = (area.height() - (MAP_H - 36.0)).max(0.0);
+        let map = area.height() >= MAP_H - 36.0 - 0.5;
         let painter = ui.painter().clone();
-        let left_w = (area.width() * 0.36).clamp(300.0, 400.0);
+        // Three columns of one width: the name and buttons, the facts, the speed graph.
+        let right = area.right() - 6.0;
+        let col_w = (right - area.left() - 2.0 * COL_GAP) / 3.0;
         let completed = row.rec.status == Status::Completed;
 
-        // Identity block
-        let cat = row.rec.category();
-        let ccol = theme::category_color(cat);
-        let ic = pos2(area.left() + 22.0, area.top() + 22.0);
-        let own = completed.then(|| self.file_icons.get(&row.rec)).flatten();
-        match own {
-            Some(tex) => {
-                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                painter.image(tex, Rect::from_center_size(ic, vec2(40.0, 40.0)), uv, Color32::WHITE);
-            }
-            None => widgets::icon_disc(&painter, ic, 22.0, cat.icon(), ccol, 1.0),
-        }
-        let name_r = paint_text(&painter, pos2(ic.x + 34.0, area.top() + 2.0), Align2::LEFT_TOP, &row.rec.file_name, 16.0, pal.text, left_w - 60.0);
-        let scol = anim::smooth_color(&ctx, Id::new(("dsc", row.id)), status_color(pal, row), 8.0);
-        let pulse = (row.rec.status == Status::Downloading && anim::enabled()).then(|| ((now * 0.9) % 1.0) as f32);
-        let status = row.status_label(&self.queues);
-        let badge = widgets::paint_badge(&painter, pos2(ic.x + 34.0, area.top() + 37.0), &status, scol, 1.0, pulse);
-        widgets::a11y_label(ui, name_r.union(badge), Id::new(("a11y_det_name", row.id)), format!("{}, {status}", row.rec.file_name));
-        let mut summary = header_summary(row);
-        if !row.rec.tags.is_empty() {
-            let tags: Vec<String> = row.rec.tags.iter().map(|t| format!("#{t}")).collect();
-            // Tags first: the size and time are also in Info, the tags only here.
-            summary = if summary.is_empty() { tags.join(" ") } else { format!("{} · {summary}", tags.join(" ")) };
-        }
-        let sx_text = badge.right() + 10.0;
-        paint_text(&painter, pos2(sx_text, badge.center().y), Align2::LEFT_CENTER, &summary, 12.0, pal.text_faint, (area.left() + left_w - sx_text).max(0.0));
+        // The name, as the panel's title (the list may be scrolled elsewhere), and any tags.
+        let name_w = col_w.max(80.0);
+        let name_r = paint_text(&painter, pos2(area.left(), area.top() + 1.0), Align2::LEFT_TOP, &row.rec.file_name, 16.0, pal.text, name_w);
+        let tags: Vec<String> = row.rec.tags.iter().map(|t| format!("#{t}")).collect();
+        let tags = tags.join(" ");
+        let title_r = if tags.is_empty() { name_r } else { name_r.union(paint_text(&painter, pos2(area.left(), area.top() + 24.0), Align2::LEFT_TOP, &tags, 12.0, pal.text_dim, name_w)) };
+        widgets::a11y_label(ui, title_r, Id::new(("a11y_det_name", row.id)), format!("{}, {} {tags}", row.rec.file_name, row.status_label(&self.queues)));
         // Info · Connections · Log head the area they switch, on the right.
-        let sx = area.left() + left_w + 28.0;
+        let sx = area.left() + col_w + COL_GAP;
         self.details_tabs(ui, pal, sx, area.top() + 9.0);
         let top = area.top() + 30.0;
 
-        let y0 = area.top() + 62.0;
-        let label_w = 78.0;
-        let kv = |ui: &Ui, y: f32, k: &str, v: &str| {
-            let a = paint_text(&painter, pos2(area.left(), y), Align2::LEFT_TOP, k, 12.0, pal.text_faint, label_w - 6.0);
-            let vw = left_w - label_w - 4.0;
-            let shown = widgets::elide_middle(&painter, v, 12.0, vw);
-            let b = paint_text(&painter, pos2(area.left() + label_w, y), Align2::LEFT_TOP, &shown, 12.0, pal.text_dim, vw);
-            widgets::a11y_label(ui, a.union(b), Id::new(("a11y_kv", k)), format!("{k}: {v}"));
-            if shown != v {
-                ui.interact(b, Id::new(("det_kv_tip", k)), Sense::hover()).on_hover_text(v);
-            }
-        };
-        kv(ui, y0, tr("det.link"), &row.rec.url);
-        kv(ui, y0 + 19.0, tr("det.saved_to"), &row.rec.path().display().to_string());
-        if let Status::Failed(e) = &row.rec.status {
-            // In plain words; the server's own message on hover (and in the Log tab).
-            let plain = widgets::friendly_error(e);
-            let r = paint_text(&painter, pos2(area.left(), y0 + 38.0), Align2::LEFT_TOP, &plain, 12.0, pal.danger, left_w);
-            widgets::a11y_label(ui, r, Id::new("a11y_det_err"), trf("log.failed", &[("error", &plain)]));
-            if plain != *e {
-                ui.interact(r, Id::new(("det_err_tip", row.id)), Sense::hover()).on_hover_text(e.as_str());
-            }
-        } else if row.missing {
-            let text = tr("list.missing");
-            let r = paint_text(&painter, pos2(area.left(), y0 + 38.0), Align2::LEFT_TOP, text, 12.0, pal.warning, left_w);
-            widgets::a11y_label(ui, r, Id::new("a11y_det_missing"), text.to_string());
-        } else if let Some((text, col)) = checksum_line(pal, row) {
-            paint_text(&painter, pos2(area.left(), y0 + 38.0), Align2::LEFT_TOP, tr("det.checksum"), 12.0, pal.text_faint, label_w - 6.0);
-            let mut vx = area.left() + label_w;
-            if let Some(ok) = row.rec.checksum_ok.filter(|_| row.rec.checksum.is_some()) {
-                // Stamps in when the check finishes (the list's mark does the same).
-                let st = widgets::appear_t(&ctx, Id::new(("ck_stamp_det", row.id)), Some(ok), now);
-                let scale = if ok && st < 1.0 { anim::ease_out_back(st).max(0.05) } else { 1.0 };
-                widgets::paint_mark(&painter, pos2(vx + 4.5, y0 + 38.0 + 8.0), 9.0 * scale, ok, col);
-                vx += 15.0;
-            }
-            let r = paint_text(&painter, pos2(vx, y0 + 38.0), Align2::LEFT_TOP, &text, 12.0, col, left_w - (vx - area.left()) - 4.0);
-            let spoken = format!("{}: {text}", tr("det.checksum"));
-            let resp = ui.interact(r, Id::new(("det_ck", row.id)), Sense::hover());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
-            if let Some(h) = &row.rec.checksum {
-                resp.on_hover_text(trf("det.ck_tip", &[("hash", h)]));
+        // Programs from before signatures were checked get theirs when first shown (once).
+        if completed && !row.missing && row.rec.signature.is_none() && crate::win32::can_be_signed(&row.rec.path()) {
+            let key = Id::new(("sig_asked", row.id, row.rec.completed_at));
+            if !ctx.data(|d| d.get_temp::<bool>(key).unwrap_or(false)) {
+                ctx.data_mut(|d| d.insert_temp(key, true));
+                self.engine.check_signature(row.id);
             }
         }
+        let btn_y = area.top() + 48.0;
 
-        // The buttons stay in the left column (up to the gap before Info). When they don't all
+        // The buttons stay in the first column. When they don't all
         // fit as words, Folder and Copy link become icon buttons, named on hover.
-        let btn_rect = Rect::from_min_size(pos2(area.left(), y0 + 58.0), vec2(left_w + 16.0, 36.0));
+        let btn_rect = Rect::from_min_size(pos2(area.left(), btn_y), vec2(col_w, 34.0));
         let refresh = matches!(&row.rec.status, Status::Failed(e) if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone")));
         let compact = {
             let first = if row.running {
@@ -257,12 +219,27 @@ impl App {
             }
         });
 
-        // Stats grid
-        let col_w = 132.0;
-        let dl = row.downloaded;
+        // Facts in the middle column, the speed graph in the third. In a narrow window, or
+        // with the file gone, there is no graph and the facts take both.
+        let graph_on = !row.missing && col_w >= 240.0;
+        let facts_w = if graph_on { col_w } else { right - sx };
         let parts_left = row.rec.segments.iter().filter(|s| !s.is_done()).count();
         let max = row.rec.connections;
         let seg_top = area.top() + 172.0 + extra;
+        // Too short for the full map: a thin bar of the parts along the card's foot, under
+        // every tab. A finished download has nothing left to show there.
+        let thin_bar = !map && !completed && !row.rec.segments.is_empty();
+        // The lists on the other tabs stop above that bar.
+        let foot = area.bottom() - if thin_bar { 6.0 } else { 0.0 };
+        if thin_bar {
+            let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 3.0), pos2(right, area.bottom() + 2.0));
+            widgets::paint_segments(&painter, &ctx, Id::new(("segs", row.id)), bar, &row.rec.segments, row.rec.total_size, pal, row.running, now);
+            let pct = row.progress().map(|p| format!("{:.1}%", p * 100.0)).unwrap_or_else(|| util::NO_VALUE.into());
+            let summary = trf("det.parts", &[("pct", &pct), ("n", &row.rec.segments.len())]);
+            let spoken = format!("{}: {summary}", tr("det.map"));
+            let hit = ui.interact(bar.expand2(vec2(0.0, 3.0)), Id::new(("det_thin_map", row.id)), Sense::hover()).on_hover_text(summary);
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
+        }
         // Another tab: what it shows fades in (the underline slides meanwhile).
         let ft = widgets::switch_fade(&ctx, Id::new("det_tab_fade"), self.details_tab as u64, 0.2);
         let painter = {
@@ -273,29 +250,37 @@ impl App {
         ui.multiply_opacity(ft);
         match self.details_tab {
             1 => {
-                parts_table(ui, pal, row, Rect::from_min_max(pos2(sx, top), pos2(area.right() - 12.0, seg_top - 10.0)));
-                self.segment_map(&painter, &ctx, pal, row, area, seg_top, completed, now);
+                let bottom = if map { seg_top - 10.0 } else { foot };
+                parts_table(ui, pal, row, Rect::from_min_max(pos2(sx, top), pos2(right, bottom)));
+                if map {
+                    self.segment_map(&painter, &ctx, pal, row, area, seg_top, completed, now);
+                }
                 return;
             }
             2 => {
-                log_list(ui, pal, row.id, log, Rect::from_min_max(pos2(sx, top), pos2(area.right() - 12.0, area.bottom())));
+                log_list(ui, pal, row.id, log, Rect::from_min_max(pos2(sx, top), pos2(right, foot)));
                 return;
             }
             _ => {}
         }
-        let stats = [
-            (tr("det.size"), row.rec.total_size.map(util::format_size).unwrap_or_else(|| tr("list.unknown").into())),
-            (tr("det.downloaded"), util::format_size(dl)),
-            if completed {
-                (tr("det.finished"), row.rec.completed_at.map(short_datetime).unwrap_or_else(|| util::NO_VALUE.into()))
-            } else {
-                (tr("det.speed"), if row.running { util::format_speed(row.speed) } else { util::NO_VALUE.into() })
-            },
-            if completed {
-                (tr("col.added"), short_datetime(row.rec.added_at))
-            } else {
-                (tr("det.time_left"), row.eta().map(util::format_eta).unwrap_or_else(|| util::NO_VALUE.into()))
-            },
+        // Label, value, its colour, and more to say on hover.
+        let mut facts: Vec<(&str, String, Color32, Option<String>)> = vec![
+            (tr("det.link"), row.rec.url.clone(), pal.text, None),
+            (tr("det.saved_to"), row.rec.path().display().to_string(), pal.text, None),
+        ];
+        // What the mark can't say: what went wrong or what it is waiting for, and what to do.
+        let hint = wait_note(row, &self.queues);
+        let with_hint = |what: String| hint.as_ref().map_or_else(|| what.clone(), |h| format!("{what}  ·  {h}"));
+        if let Status::Failed(e) = &row.rec.status {
+            // In plain words; the server's own message on hover (and in the Log tab).
+            let said = with_hint(widgets::friendly_error(e));
+            facts.push((tr("col.status"), said.clone(), pal.danger, Some(format!("{said}\n{e}"))));
+        } else if row.missing {
+            facts.push((tr("col.status"), with_hint(tr("list.missing").to_string()), pal.warning, None));
+        } else if let Some(h) = &hint {
+            facts.push((tr("col.status"), h.clone(), pal.text, None));
+        }
+        facts.push(
             // A stream or a video has no connections to count: its quality and what it is doing.
             if let Some((quality, stage, choice)) = row.rec.video.as_ref().map(|v| (&v.quality, &v.stage, v.choice)).or_else(|| row.rec.stream.as_ref().map(|s| (&s.quality, &s.stage, s.choice))) {
                 let q = match (quality.as_str(), choice) {
@@ -309,13 +294,14 @@ impl App {
                     "video" => "det.st_video",
                     "audio" => "det.st_audio",
                     "joining" => "det.st_joining",
+                    "remuxing" => "det.st_remuxing",
                     "finishing" => "det.st_finishing",
                     "converting" => "det.st_converting",
                     "starting" => "det.st_starting",
                     "updating yt-dlp" => "det.st_updating",
                     _ => "",
                 };
-                (tr("det.quality"), if what.is_empty() { q } else { format!("{q}  ·  {}", tr(what)) })
+                (tr("det.quality"), if what.is_empty() { q } else { format!("{q}  ·  {}", tr(what)) }, pal.text, None)
             } else {
                 (
                     tr("det.connections"),
@@ -327,62 +313,117 @@ impl App {
                     } else {
                         trf("det.conn_max", &[("max", &max)])
                     },
+                    pal.text,
+                    None,
                 )
             },
-            (
-                tr("det.resume_support"),
-                tr(if row.rec.segments.is_empty() && !row.rec.resumable {
-                    "det.not_checked"
-                } else if row.rec.resumable {
-                    "det.supported"
-                } else {
-                    "det.not_supported"
-                })
-                .into(),
-            ),
-        ];
-        for (i, (k, v)) in stats.iter().enumerate() {
-            let cx = sx + (i % 2) as f32 * col_w;
-            let cy = top + 4.0 + (i / 2) as f32 * 38.0;
-            let a = paint_text(&painter, pos2(cx, cy), Align2::LEFT_TOP, k, 11.0, pal.text_faint, col_w - 8.0);
-            let b = paint_text(&painter, pos2(cx, cy + 15.0), Align2::LEFT_TOP, v, 14.0, pal.text, col_w - 8.0);
-            widgets::a11y_label(ui, a.union(b), Id::new(("a11y_stat", i)), format!("{k}: {v}"));
-        }
-
-        // Speed graph (leaves room for the hide button in the corner)
-        let gx = sx + col_w * 2.0 + 12.0;
-        let graph = Rect::from_min_max(pos2(gx, top), pos2(area.right() - 12.0, area.top() + 154.0 + extra));
-        if graph.width() > 140.0 {
-            if completed && history.len() < 2 && !row.missing {
-                // Nothing recorded this session: a summary instead of an empty graph.
-                painter.rect_filled(graph, 10.0, pal.surface2);
-                let c = graph.center();
-                widgets::paint_mark(&painter, pos2(c.x, c.y - 12.0), 16.0, true, pal.success);
-                let when = row.rec.completed_at.map(short_datetime).unwrap_or_default();
-                let text = trf("det.finished_at", &[("when", &when)]);
-                paint_text(&painter, pos2(c.x, c.y + 14.0), Align2::CENTER_CENTER, &text, 12.0, pal.text_dim, graph.width() - 16.0);
-            } else if let Some((icon, note)) = (!row.running && history.len() < 2 || row.missing).then(|| wait_note(row, &self.queues)).flatten() {
-                // Not started, or waiting: why, and what starts it, instead of dashes and an
-                // empty graph.
-                painter.rect_filled(graph, 10.0, pal.surface2);
-                // Wrapped and centred as a block (icon over text), so a longer hint isn't cut off.
-                let mut job = egui::text::LayoutJob::single_section(note.clone(), egui::TextFormat::simple(FontId::proportional(12.0), pal.text_dim));
-                job.halign = egui::Align::Center;
-                job.wrap = egui::text::TextWrapping { max_width: (graph.width() - 32.0).max(40.0), max_rows: 3, break_anywhere: false, overflow_character: Some('…') };
-                let galley = painter.layout_job(job);
-                let c = graph.center();
-                let top = c.y - (18.0 + 8.0 + galley.size().y) / 2.0;
-                widgets::paint_icon(&painter, pos2(c.x, top + 9.0), 18.0, icon, pal.text_dim);
-                let pos = pos2(c.x - galley.rect.center().x, top + 26.0 - galley.rect.min.y);
-                let r = galley.rect.translate(pos.to_vec2());
-                painter.galley(pos, galley, pal.text_dim);
-                widgets::a11y_label(ui, r, Id::new(("a11y_wait", row.id)), note.clone());
+        );
+        if completed {
+            let when = row.rec.completed_at.map(short_datetime).unwrap_or_else(|| util::NO_VALUE.into());
+            facts.push((tr("det.finished"), when, pal.text, None));
+        } else {
+            let resume = tr(if row.rec.segments.is_empty() && !row.rec.resumable {
+                "det.not_checked"
+            } else if row.rec.resumable {
+                "det.supported"
             } else {
-                widgets::paint_graph(&painter, &ctx, Id::new(("graph", row.id)), graph, history, since_sample, pal, row.running, now);
+                "det.not_supported"
+            });
+            facts.push((tr("det.resume_support"), resume.to_string(), pal.text, None));
+        }
+        // A download with a time to be done by: that time, or that it won't make it.
+        if let Some(by) = row.rec.finish_by.filter(|_| !completed) {
+            let (key, col) = match row.rec.pace {
+                crate::model::PaceState::Ok => ("pace.by", pal.text),
+                crate::model::PaceState::Late => ("pace.late", pal.warning),
+                crate::model::PaceState::SizeUnknown => ("pace.unknown", pal.warning),
+            };
+            facts.push(("", trf(key, &[("when", &short_datetime(by))]), col, None));
+        }
+        if let Some((text, col)) = checksum_line(pal, row) {
+            facts.push((tr("det.checksum"), text, col, row.rec.checksum.as_ref().map(|h| trf("det.ck_tip", &[("hash", h)]))));
+        }
+        if let Some(sig) = row.rec.signature.as_ref().filter(|_| completed && !row.missing) {
+            let (text, col) = match sig {
+                Signature::Signed(who) => (trf("sig.by", &[("name", who)]), pal.text),
+                Signature::Untrusted(who) => (trf("sig.untrusted", &[("name", who)]), pal.warning),
+                Signature::Unsigned => (tr("sig.none").to_string(), pal.text_dim),
+                Signature::Broken => (tr("sig.broken").to_string(), pal.danger),
+            };
+            // A sentence of its own, so it takes the whole line.
+            facts.push(("", text.clone(), col, Some(text)));
+        }
+        let label_w = 84.0;
+        let mut y = top + 4.0;
+        for (i, (k, v, col, tip)) in facts.iter().enumerate() {
+            let labelled = !k.is_empty();
+            let a = labelled.then(|| paint_text(&painter, pos2(sx, y), Align2::LEFT_TOP, k, 12.0, pal.text_dim, label_w - 6.0));
+            let mut x = if labelled { sx + label_w } else { sx };
+            if let Some(ok) = row.rec.checksum_ok.filter(|_| *k == tr("det.checksum") && row.rec.checksum.is_some()) {
+                // Stamps in when the check finishes (the list's mark does the same).
+                let st = widgets::appear_t(&ctx, Id::new(("ck_stamp_det", row.id)), Some(ok), now);
+                let scale = if ok && st < 1.0 { anim::ease_out_back(st).max(0.05) } else { 1.0 };
+                widgets::paint_mark(&painter, pos2(x + 4.5, y + 8.0), 9.0 * scale, ok, *col);
+                x += 15.0;
+            }
+            let room = sx + facts_w - x;
+            // What it is waiting for, or what went wrong, is a sentence: it may take two lines.
+            let (shown, b, rows) = if *k == tr("col.status") {
+                let mut job = egui::text::LayoutJob::simple(v.clone(), FontId::proportional(12.0), *col, room);
+                job.wrap.max_rows = 2;
+                let galley = painter.layout_job(job);
+                let shown = if galley.elided { String::new() } else { v.clone() };
+                let b = Rect::from_min_size(pos2(x, y), galley.size());
+                let rows = galley.rows.len().max(1);
+                painter.galley(b.min, galley, *col);
+                (shown, b, rows)
+            } else {
+                let shown = widgets::elide_middle(&painter, v, 12.0, room);
+                let b = paint_text(&painter, pos2(x, y), Align2::LEFT_TOP, &shown, 12.0, *col, room);
+                (shown, b, 1)
+            };
+            y += 18.0 + (rows - 1) as f32 * 15.0;
+            let whole = a.map_or(b, |a| a.union(b));
+            let spoken = if labelled { format!("{k}: {v}") } else { v.clone() };
+            widgets::a11y_label(ui, whole, Id::new(("a11y_fact", row.id, i)), spoken);
+            let hint = tip.clone().or_else(|| (shown != *v).then(|| v.clone()));
+            if let Some(hint) = hint {
+                ui.interact(b, Id::new(("det_fact_tip", i)), Sense::hover()).on_hover_text(hint);
             }
         }
 
-        self.segment_map(&painter, &ctx, pal, row, area, seg_top, completed, now);
+        // Speed graph (leaves room for the hide button in the corner)
+        if graph_on {
+            let graph = Rect::from_min_max(pos2(sx + col_w + COL_GAP, top), pos2(right, area.top() + 154.0 + extra));
+            // The tightest of the limits on it: its own, its queue's, the overall or timed one.
+            let overall = self.engine.timed_limit_now().map(|(kbps, ..)| kbps).or_else(|| self.settings.speed_limit_enabled.then_some(self.settings.speed_limit_kbps));
+            let queue = self.queues.iter().find(|q| Some(q.id) == row.rec.queue_id).map(|q| q.speed_limit_kbps);
+            let limit = [Some(row.rec.speed_limit_kbps), queue, overall].into_iter().flatten().filter(|k| *k > 0).min();
+            let average = (completed && row.rec.active_secs > 0 && row.downloaded > 0).then(|| (row.downloaded as f64 / row.rec.active_secs as f64, row.rec.active_secs));
+            let hover = ui.interact(graph, Id::new(("det_graph", row.id)), Sense::hover());
+            let said = widgets::paint_graph(
+                &painter,
+                &ctx,
+                Id::new(("graph", row.id)),
+                graph,
+                widgets::Graph {
+                    history,
+                    since_sample,
+                    active: row.running,
+                    limit: limit.map(|k| k as f32 * 1024.0),
+                    average,
+                    finished: completed,
+                    hover: hover.hover_pos(),
+                },
+                pal,
+                now,
+            );
+            hover.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &said));
+        }
+
+        if map {
+            self.segment_map(&painter, &ctx, pal, row, area, seg_top, completed, now);
+        }
     }
 
     /// Info · Connections · Log, at the top of the area they switch (from `left`, centred on `y`).
@@ -448,7 +489,7 @@ fn empty_state(painter: &egui::Painter, pal: &Palette, region: Rect, icon: Icon,
 }
 
 /// A date and time as the list's Added column shows it.
-fn short_datetime(ts: i64) -> String {
+pub(super) fn short_datetime(ts: i64) -> String {
     chrono::DateTime::from_timestamp(ts, 0)
         .map(|d| {
             let fmt = if crate::i18n::current() == crate::i18n::Language::En { "%b %d, %H:%M" } else { "%Y-%m-%d %H:%M" };
@@ -457,67 +498,54 @@ fn short_datetime(ts: i64) -> String {
         .unwrap_or_default()
 }
 
-/// One line beside the status badge: size and finish time, or progress so far.
 /// Why a download that isn't running is waiting, and what starts it (for the details panel):
 /// waiting for a free slot in a running queue, in a queue that starts at a set time, in a
 /// queue that isn't running, not started yet, or paused part-way; for a failed one, what to
 /// do next. None while it's running or once it's finished.
-fn wait_note(row: &RowData, queues: &[crate::model::Queue]) -> Option<(Icon, String)> {
+fn wait_note(row: &RowData, queues: &[crate::model::Queue]) -> Option<String> {
     if row.running {
         return None;
     }
     if row.missing {
-        return Some((Icon::Search, tr("det.missing_hint").to_string()));
+        return Some(tr("det.missing_hint").to_string());
     }
     // Failed: what to do about it (what went wrong is already in red on the left).
     if let Status::Failed(e) = &row.rec.status {
         return Some(if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone")) {
-            (Icon::Edit, tr("det.fail_refresh").to_string())
+            tr("det.fail_refresh").to_string()
         } else if row.retry_at.is_some() {
-            (Icon::Refresh, tr("det.fail_auto").to_string())
+            tr("det.fail_auto").to_string()
         } else if row.downloaded > 0 {
-            (Icon::Refresh, tr("det.fail_retry_resume").to_string())
+            tr("det.fail_retry_resume").to_string()
         } else {
-            (Icon::Refresh, tr("det.fail_retry").to_string())
+            tr("det.fail_retry").to_string()
         });
     }
     if row.rec.status != Status::Stopped {
         return None;
     }
     if let Some(at) = row.rec.start_at {
-        return Some((Icon::Calendar, trf("det.wait_at", &[("time", &util::clock_time(at))])));
+        return Some(trf("det.wait_at", &[("time", &util::clock_time(at))]));
     }
     let queue = row.rec.queue_id.and_then(|id| queues.iter().find(|q| q.id == id));
     if let Some(q) = queue {
         let name = q.display_name();
         if row.waiting {
-            return Some((Icon::NavQueue, trf("det.wait_slot", &[("queue", &name)])));
+            return Some(trf("det.wait_slot", &[("queue", &name)]));
         }
         if q.schedule.enabled && !q.active && row.downloaded == 0 {
             let time = format!("{:02}:{:02}", q.schedule.start_h, q.schedule.start_m);
-            return Some((Icon::Calendar, trf("det.wait_sched", &[("queue", &name), ("time", &time)])));
+            return Some(trf("det.wait_sched", &[("queue", &name), ("time", &time)]));
         }
     }
     if row.downloaded > 0 {
         let pct = row.progress().map(|f| format!("{:.0}%", f * 100.0)).unwrap_or_else(|| util::format_size(row.downloaded));
-        return Some((Icon::Pause, trf("det.wait_paused", &[("done", &pct)])));
+        return Some(trf("det.wait_paused", &[("done", &pct)]));
     }
     Some(match queue {
-        Some(q) => (Icon::NavQueue, trf("det.wait_queue", &[("queue", &q.display_name())])),
-        None => (Icon::Play, tr("det.wait_start").to_string()),
+        Some(q) => trf("det.wait_queue", &[("queue", &q.display_name())]),
+        None => tr("det.wait_start").to_string(),
     })
-}
-
-fn header_summary(row: &RowData) -> String {
-    let size = row.rec.total_size.map(util::format_size);
-    if row.rec.status == Status::Completed {
-        let when = row.rec.completed_at.map(|t| trf("det.finished_at", &[("when", &short_datetime(t))]));
-        return [size, when].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    }
-    match size {
-        Some(total) => trf("det.of_total", &[("done", &util::format_size(row.downloaded)), ("total", &total)]),
-        None => util::format_size(row.downloaded),
-    }
 }
 
 /// The details panel's checksum line: what the file is checked against, and the result.
@@ -660,6 +688,7 @@ fn log_text(pal: &Palette, e: &LogEntry) -> (String, Color32) {
         }
         LogEntry::Retry { part, error } => (trf("log.retry", &[("part", part), ("error", error)]), pal.warning),
         LogEntry::Throttled { conns } => (trf("log.throttled", &[("n", conns)]), pal.warning),
+        LogEntry::SlowRestart { part } => (trf("log.slow", &[("part", part)]), pal.warning),
         LogEntry::Paused => (tr("log.paused").into(), pal.text_dim),
         LogEntry::Finished => (tr("log.finished").into(), pal.success),
         LogEntry::Failed(err) => (trf("log.failed", &[("error", err)]), pal.danger),
@@ -683,5 +712,7 @@ fn log_text(pal: &Palette, e: &LogEntry) -> (String, Color32) {
         LogEntry::ExtractSkipped => (tr("log.extract_skipped").into(), pal.warning),
         LogEntry::ArchiveDeleted => (tr("log.archive_deleted").into(), pal.text_dim),
         LogEntry::ServerFileChanged => (tr("log.server_changed").into(), pal.warning),
+        LogEntry::Mp4Saved => (tr("log.mp4_saved").into(), pal.success),
+        LogEntry::Mp4Kept(e) => (trf("log.mp4_kept", &[("error", e)]), pal.warning),
     }
 }

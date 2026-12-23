@@ -85,5 +85,12 @@
   "optConnectedVersion": { "message": "已连接 · v$1" },
   "optAppNotRunning": { "message": "应用未运行" },
   "optReachable": { "message": "可以连接到 Downtrail v$1" },
-  "optNoAnswer": { "message": "没有响应。应用是否在运行并已启用集成？" }
+  "optNoAnswer": { "message": "没有响应。应用是否在运行并已启用集成？" },
+  "popExtVersion": { "message": "扩展 $1" },
+  "vidDownload": { "message": "下载视频" },
+  "vidHide": { "message": "隐藏此按钮" },
+  "vidNeedPack": { "message": "请在 Downtrail 设置中开启视频功能" },
+  "optVideoHeading": { "message": "视频" },
+  "optVideoButton": { "message": "在视频播放器旁显示下载按钮" },
+  "optVideoButtonSub": { "message": "按钮位于播放器旁边，不会遮挡画面，并使用网页本身的配色。" }
 }

@@ -85,5 +85,12 @@
   "optConnectedVersion": { "message": "接続済み · v$1" },
   "optAppNotRunning": { "message": "アプリが起動していません" },
   "optReachable": { "message": "Downtrail v$1 に接続できます" },
-  "optNoAnswer": { "message": "応答がありません。アプリが起動していて、連携が有効になっていますか？" }
+  "optNoAnswer": { "message": "応答がありません。アプリが起動していて、連携が有効になっていますか？" },
+  "popExtVersion": { "message": "拡張機能 $1" },
+  "vidDownload": { "message": "動画をダウンロード" },
+  "vidHide": { "message": "このボタンを隠す" },
+  "vidNeedPack": { "message": "Downtrail の設定で「動画」をオンにしてください" },
+  "optVideoHeading": { "message": "動画" },
+  "optVideoButton": { "message": "動画プレーヤーにダウンロードボタンを表示" },
+  "optVideoButtonSub": { "message": "プレーヤーに重ねず横に、ページの色で表示します。" }
 }

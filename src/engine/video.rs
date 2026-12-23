@@ -31,6 +31,8 @@ pub struct VideoInfo {
     pub seconds: f64,
     pub site: String,
     pub qualities: Vec<Quality>,
+    /// Address of its picture, or empty.
+    pub thumbnail: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +40,44 @@ pub struct PlaylistEntry {
     pub url: String,
     pub title: String,
     pub seconds: Option<f64>,
+    pub thumbnail: String,
+}
+
+/// A small picture, decoded.
+pub struct Picture {
+    pub size: [usize; 2],
+    pub rgba: Vec<u8>,
+}
+
+/// The most that is read for one picture, and the widest it is kept.
+const PICTURE_MAX_BYTES: usize = 3 * 1024 * 1024;
+const PICTURE_MAX_WIDTH: u32 = 320;
+
+/// The address of the picture yt-dlp names for a video: its own pick, or, in a playlist's list
+/// (several sizes, smallest first), the first one wide enough.
+fn thumbnail_of(info: &serde_json::Value) -> String {
+    let web = |u: &str| if u.starts_with("https://") || u.starts_with("http://") { u.to_string() } else { String::new() };
+    if let Some(u) = info.get("thumbnail").and_then(|t| t.as_str()) {
+        return web(u);
+    }
+    let Some(list) = info.get("thumbnails").and_then(|t| t.as_array()) else { return String::new() };
+    let wide = |t: &&serde_json::Value| t.get("width").and_then(|w| w.as_u64()).is_some_and(|w| w >= 160);
+    let pick = list.iter().find(wide).or_else(|| list.last());
+    pick.and_then(|t| t.get("url")).and_then(|u| u.as_str()).map(web).unwrap_or_default()
+}
+
+pub(crate) fn decode_picture(bytes: &[u8]) -> Option<Picture> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    reader.limits(limits);
+    let mut img = reader.decode().ok()?;
+    if img.width() > PICTURE_MAX_WIDTH {
+        img = img.thumbnail(PICTURE_MAX_WIDTH, PICTURE_MAX_WIDTH);
+    }
+    let img = img.to_rgba8();
+    Some(Picture { size: [img.width() as usize, img.height() as usize], rgba: img.into_raw() })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -230,6 +270,30 @@ pub(crate) fn video_qualities(info: &serde_json::Value, can_join: bool) -> Vec<Q
 impl Engine {
     /// Looks at a link for the New download dialog: an HLS or DASH playlist, or (with the video
     /// pack on) a page with a video or playlist. Ordinary file links never get here.
+    /// Fetches the picture at `url` into `out`. Nothing but the address is sent; on any failure
+    /// `out` simply stays empty.
+    pub fn fetch_picture(&self, url: String, out: Arc<Mutex<Option<Picture>>>) {
+        let inner = self.0.clone();
+        self.0.rt.spawn(async move {
+            let got = tokio::time::timeout(Duration::from_secs(10), async {
+                let mut res = inner.client.get(&url).send().await.ok()?.error_for_status().ok()?;
+                let mut bytes = Vec::new();
+                while let Some(chunk) = res.chunk().await.ok()? {
+                    bytes.extend_from_slice(&chunk);
+                    if bytes.len() > PICTURE_MAX_BYTES {
+                        return None;
+                    }
+                }
+                tokio::task::spawn_blocking(move || decode_picture(&bytes)).await.ok()?
+            })
+            .await;
+            if let Ok(Some(picture)) = got {
+                *out.lock() = Some(picture);
+                inner.repaint();
+            }
+        });
+    }
+
     pub fn look_for_media(&self, url: String, headers: Headers, probe: ProbeInfo, slot: Arc<Mutex<MediaState>>) {
         let inner = self.0.clone();
         let engine = self.clone();
@@ -528,6 +592,7 @@ pub(crate) fn parse_lookup(url: &str, json: &serde_json::Value, can_join: bool, 
                             url: link.to_string(),
                             title: e.get("title").and_then(|t| t.as_str()).unwrap_or(link).to_string(),
                             seconds: e.get("duration").and_then(|d| d.as_f64()),
+                            thumbnail: thumbnail_of(e),
                         })
                     })
                     .collect()
@@ -539,7 +604,7 @@ pub(crate) fn parse_lookup(url: &str, json: &serde_json::Value, can_join: bool, 
         return MediaState::Playlist(url.to_string(), PlaylistInfo { title, entries, site, limit, loading: false });
     }
     let seconds = json.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0);
-    MediaState::Video(url.to_string(), VideoInfo { title, seconds, site, qualities: video_qualities(json, can_join) })
+    MediaState::Video(url.to_string(), VideoInfo { title, seconds, site, qualities: video_qualities(json, can_join), thumbnail: thumbnail_of(json) })
 }
 
 fn add_request_headers(cmd: &mut std::process::Command, headers: &Headers) {
@@ -714,7 +779,6 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
     // what the finished ones held is added back so the bar only moves forward.
     let (mut base, mut last_in_file, mut file_total): (u64, u64, u64) = (0, 0, 0);
     let mut produced: Option<PathBuf> = None;
-    let mut last_save = Instant::now();
     let status = loop {
         let line = tokio::select! {
             l = rx.recv() => l,
@@ -757,11 +821,6 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
                     v.stage = "downloading".into();
                 }
             }
-            drop(r);
-            if last_save.elapsed() >= Duration::from_secs(2) {
-                inner.mark_dirty();
-                last_save = Instant::now();
-            }
         } else if let Some(rest) = line.strip_prefix("DTP|") {
             let name = rest.split('|').next().unwrap_or("");
             let stage = match name {
@@ -799,4 +858,21 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
         v.stage.clear();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::*;
+
+    #[test]
+    fn a_videos_picture_is_found_and_a_bad_one_is_dropped() {
+        let one = serde_json::json!({ "thumbnail": "https://i.example/a.jpg" });
+        assert_eq!(thumbnail_of(&one), "https://i.example/a.jpg");
+        let list = serde_json::json!({ "thumbnails": [{ "url": "https://i.example/s.jpg", "width": 120 }, { "url": "https://i.example/m.jpg", "width": 336 }] });
+        assert_eq!(thumbnail_of(&list), "https://i.example/m.jpg");
+        // Only web addresses are ever fetched.
+        assert_eq!(thumbnail_of(&serde_json::json!({ "thumbnail": "file:///c:/x.png" })), "");
+        assert_eq!(thumbnail_of(&serde_json::json!({})), "");
+        assert!(decode_picture(b"<html>not a picture</html>").is_none());
+    }
 }

@@ -15,6 +15,8 @@ const BR = {
     excludedHosts: "",
     // Links sent by a click (menu, popup) start the app first when it isn't running.
     openApp: true,
+    // A "Download video" button beside players on web pages (videobutton.js).
+    videoButton: true,
   },
 
   // Error codes from send(); BR.errorText() turns them into words in the browser's language.
@@ -202,6 +204,28 @@ const BR = {
 
   baseName(path) {
     return (path || "").split(/[\\/]/).pop() || "";
+  },
+
+  /** A file name for a video: the link's own if it has one, else the page title. */
+  videoName(url, title) {
+    let last = url.split(/[?#]/)[0].split("/").pop() || "";
+    try {
+      last = decodeURIComponent(last).trim();
+    } catch {} // a stray "%" in the name
+    if (/\.(mp4|m4v|webm|mov|mkv|ogv)$/i.test(last) && last.length > 4) return last;
+    const ext = (url.match(/\.(mp4|m4v|webm|mov|mkv|ogv)(?:[?#]|$)/i) || [, "mp4"])[1].toLowerCase();
+    const base = (title || "video").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "video";
+    return `${base}.${ext}`;
+  },
+
+  /**
+   * Whether a page's own address may be sent for its video. Chromium stores don't allow
+   * downloading from YouTube, so the Chrome and Edge builds leave that out (the popup's link
+   * field still takes any link).
+   */
+  pageVideoOk(url) {
+    if (!/^https?:/i.test(url || "")) return false;
+    return BR.browserName() === "firefox" || !/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(BR.hostOf(url));
   },
 
   hostOf(url) {

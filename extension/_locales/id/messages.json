@@ -85,5 +85,12 @@
   "optConnectedVersion": { "message": "Terhubung · v$1" },
   "optAppNotRunning": { "message": "Aplikasi tidak berjalan" },
   "optReachable": { "message": "Downtrail v$1 dapat dijangkau" },
-  "optNoAnswer": { "message": "Tidak ada jawaban. Apakah aplikasi berjalan dengan integrasi aktif?" }
+  "optNoAnswer": { "message": "Tidak ada jawaban. Apakah aplikasi berjalan dengan integrasi aktif?" },
+  "popExtVersion": { "message": "Ekstensi $1" },
+  "vidDownload": { "message": "Unduh video" },
+  "vidHide": { "message": "Sembunyikan tombol ini" },
+  "vidNeedPack": { "message": "Aktifkan Video di pengaturan Downtrail" },
+  "optVideoHeading": { "message": "Video" },
+  "optVideoButton": { "message": "Tampilkan tombol unduh pada pemutar video" },
+  "optVideoButtonSub": { "message": "Letaknya di samping pemutar, tidak menutupinya, dengan warna halaman itu." }
 }

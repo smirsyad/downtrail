@@ -1,6 +1,6 @@
 [package]
 name = "downtrail"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "Downtrail - a fast multi-connection download manager with a fully animated UI"
 license = "MIT"
@@ -27,7 +27,7 @@ open = "5"
 url = "2"
 percent-encoding = "2"
 anyhow = "1"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sys-locale = "0.3"
 raw-window-handle = "0.6"
 tray-icon = "0.21"

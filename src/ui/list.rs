@@ -1,6 +1,8 @@
 use super::anim::{self, fade, lerp_color};
 use super::app::{status_color, Action, App, Filter, RowCache, RowData, SortKey};
-use super::theme::{self, Palette};
+use super::rows::{GROUP_NEXT, GROUP_NOW};
+use super::theme::Palette;
+use super::trail::{self, Stop};
 use super::widgets::{self, paint_text, Icon, Kind};
 use crate::i18n::{tr, trf};
 use crate::model::{ColumnPref, Status};
@@ -40,21 +42,22 @@ const COLUMN_DEFS: [(&str, Option<SortKey>, f32); 6] = [
     ("col.status", Some(SortKey::Status), 122.0),
     ("col.added", Some(SortKey::Added), 112.0),
 ];
-const NAME_MIN_W: f32 = 170.0;
+const NAME_MIN_W: f32 = 220.0;
 
 /// The user's column layout, completed with any column it doesn't mention.
 pub(crate) fn column_prefs(saved: &[ColumnPref]) -> Vec<ColumnPref> {
     let mut out: Vec<ColumnPref> = saved.iter().filter(|p| COLUMN_DEFS.iter().any(|d| d.0 == p.key)).cloned().collect();
     for (key, _, w) in COLUMN_DEFS {
         if !out.iter().any(|p| p.key == key) {
-            out.push(ColumnPref { key: key.to_string(), width: w, visible: true });
+            // The mark on the trail says the state; the words are there for who wants them.
+            out.push(ColumnPref { key: key.to_string(), width: w, visible: key != "col.status" });
         }
     }
     out
 }
 
-/// Name first (it takes the remaining width), then the visible columns in the user's order.
-/// When the window is too narrow, columns are dropped from the end.
+/// "Added" beside the trail, then Name (it takes the remaining width), then the other visible
+/// columns in the user's order. When the window is too narrow, columns are dropped.
 fn columns(ctx: &egui::Context, width: f32, prefs: &[ColumnPref]) -> Vec<Col> {
     let all: Vec<(&'static str, Option<SortKey>, f32)> = prefs
         .iter()
@@ -66,7 +69,8 @@ fn columns(ctx: &egui::Context, width: f32, prefs: &[ColumnPref]) -> Vec<Col> {
     // speed…), keeping progress and status to the last.
     const DROP_ORDER: [&str; 6] = ["col.added", "col.eta", "col.speed", "col.size", "col.status", "col.progress"];
     for key in DROP_ORDER {
-        if used.iter().map(|c| c.2).sum::<f32>() + 30.0 + NAME_MIN_W <= width {
+        let sum: f32 = used.iter().map(|c| if c.0 == "col.added" { trail::ADDED_W } else { c.2 }).sum();
+        if sum + LEAD + TAIL + NAME_MIN_W <= width {
             break;
         }
         used.retain(|c| c.0 != key);
@@ -76,19 +80,53 @@ fn columns(ctx: &egui::Context, width: f32, prefs: &[ColumnPref]) -> Vec<Col> {
         .into_iter()
         .filter_map(|(title, key, w)| {
             let keep = used.iter().any(|u| u.0 == title);
-            let v = anim::ease_in_out(anim::bool_anim(ctx, egui::Id::new(("col_fit", title)), keep, 9.0));
+            let v = anim::ease_in_out(anim::timed_toggle(ctx, egui::Id::new(("col_fit", title)), keep, anim::MOVE));
+            let w = if title == "col.added" { trail::ADDED_W } else { w };
             (v > 0.005).then_some((title, key, w * v, v))
         })
         .collect();
     let fixed: f32 = shown.iter().map(|c| c.2).sum();
-    let name_w = (width - fixed - 30.0).max(NAME_MIN_W);
-    let mut cols = vec![Col { key: Some(SortKey::Name), title: "col.name", x: 16.0, w: name_w, vis: 1.0 }];
-    let mut x = 16.0 + name_w;
-    for (title, key, w, vis) in shown {
+    let name_w = (width - fixed - LEAD - TAIL).max(NAME_MIN_W);
+    // "Added" always leads, beside the line, wherever the saved order has it.
+    let mut cols = Vec::new();
+    let mut x = LEAD;
+    if let Some(&(title, key, w, vis)) = shown.iter().find(|c| c.0 == "col.added") {
+        cols.push(Col { key, title, x, w, vis });
+        x += w;
+    }
+    cols.push(Col { key: Some(SortKey::Name), title: "col.name", x, w: name_w, vis: 1.0 });
+    x += name_w;
+    for (title, key, w, vis) in shown.into_iter().filter(|c| c.0 != "col.added") {
         cols.push(Col { key, title, x, w, vis });
         x += w;
     }
     cols
+}
+
+/// Before the first column, for the marks.
+const LEAD: f32 = trail::INSET - 2.0;
+/// Room after the last column for the button that appears on hover.
+const TAIL: f32 = 46.0;
+
+/// When a download was added, short: the time today, the day this year, else the year.
+pub(super) fn added_short(ts: i64) -> String {
+    use chrono::Datelike;
+    let now = chrono::Local::now();
+    chrono::DateTime::from_timestamp(ts, 0)
+        .map(|d| {
+            let d = d.with_timezone(&chrono::Local);
+            let format = if d.date_naive() == now.date_naive() {
+                "%H:%M"
+            } else if d.year() != now.year() {
+                "%Y"
+            } else if crate::i18n::current() == crate::i18n::Language::En {
+                "%b %d"
+            } else {
+                "%m-%d"
+            };
+            d.format(format).to_string()
+        })
+        .unwrap_or_default()
 }
 
 /// A checksum mark stamping in: its scale (overshooting, then settling) and, for a mismatch,
@@ -144,6 +182,9 @@ impl App {
         // runs on its own and would pull against the position worked out below.
         let instant = keep_id.is_some();
         self.row_rects.clear();
+        let head_top = ui.cursor().top();
+        // Reserved first, so the line is under the filter bar and the headings.
+        let head_line = ui.painter().add(Shape::Noop);
         self.filter_bar_ui(ui, pal);
         self.header(ui, pal, &cols, &prefs);
 
@@ -166,6 +207,8 @@ impl App {
             return;
         }
         let list_rect = ui.available_rect_before_wrap();
+        let trail_x = list_rect.left() + trail::X;
+        ui.painter().set(head_line, Shape::vline(trail_x, head_top..=list_rect.top(), Stroke::new(2.0f32, trail::line_color(pal))));
         let bar_t = anim::ease_in_out(anim::bool_anim(&ctx, Id::new("selbar"), self.selected.len() >= 2, 10.0));
         // How open each date group is (0 folded .. 1 open). A folding group keeps its rows in the
         // list (see `fold_hidden`) until it has closed like a drawer.
@@ -208,7 +251,10 @@ impl App {
                 let mut drawers: Vec<Option<(f32, f32, f32)>> = Vec::new();
                 let mut groups_end = 0.0;
                 let ys: Option<Vec<f32>> = cache.groups.as_ref().map(|g| {
-                    let order: [u8; 4] = if self.sort.1 { [3, 2, 1, 0] } else { [0, 1, 2, 3] };
+                    let mut order: [u8; crate::ui::rows::GROUP_COUNT] = [GROUP_NEXT, GROUP_NOW, 0, 1, 2, 3];
+                    if self.sort.1 {
+                        order.reverse();
+                    }
                     let mut ys = Vec::with_capacity(n);
                     let (mut y, mut k) = (0.0, 0);
                     for grp in order {
@@ -293,10 +339,36 @@ impl App {
                 // While a group folds, every row follows the drawers exactly (a gliding row would
                 // trail into a group that is opening).
                 let jump = if folding { 0.0 } else { max_jump };
+                // The trail: one line for the whole list, painted once, so gliding rows can't
+                // open gaps in it. Dashed over what hasn't started.
+                {
+                    let top = clip.top();
+                    let mut end = area.top() + content_h - if group_heads.last().is_some_and(|h| h.0 + GROUP_H >= content_h - 0.5) { GROUP_H / 2.0 } else { row_h / 2.0 };
+                    end = end.min(clip.bottom());
+                    let next = group_heads.iter().position(|h| h.1 == GROUP_NEXT);
+                    let dashed = next.map(|i| {
+                        let from = if i == 0 { top } else { area.top() + group_heads[i].0 + GROUP_H / 2.0 };
+                        let to = group_heads.get(i + 1).map_or(end, |h| area.top() + h.0 + GROUP_H / 2.0);
+                        (from.clamp(top, end.max(top)), to.clamp(top, end.max(top)))
+                    });
+                    let x = area.left() + trail::X;
+                    match dashed {
+                        Some((from, to)) => {
+                            trail::line(ui.painter(), pal, x, top, from, false);
+                            trail::line(ui.painter(), pal, x, from, to, true);
+                            trail::line(ui.painter(), pal, x, to, end, false);
+                        }
+                        None => trail::line(ui.painter(), pal, x, top, end, false),
+                    }
+                    // Past the last mark it carries on to the foot of the list, so it meets the
+                    // details panel (or the status bar) however short the list is.
+                    trail::line(ui.painter(), pal, x, end.max(top), clip.bottom(), false);
+                }
+
                 let draw = |k: usize, target: f32, h: f32, app: &mut App, ui: &mut Ui| {
                     let row = &cache.rows[cache.visible[k]];
                     // Rows glide to their new position when sorting, filtering or removing.
-                    let sy = anim::smooth_near(&ctx, Id::new(("row_y", row.id)), target, 15.0, jump);
+                    let sy = anim::glide(&ctx, Id::new(("row_y", row.id)), target, anim::MOVE, jump);
                     let rect = Rect::from_min_size(area.min + vec2(0.0, sy), vec2(width, h));
                     let drawer = drawers.get(k).copied().flatten();
                     let band = drawer.map(|(top, bottom, _)| Rect::from_x_y_ranges(clip.x_range(), (area.top() + top)..=(area.top() + bottom)));
@@ -355,7 +427,7 @@ impl App {
                 for (y, grp, count) in group_heads {
                     // Headings glide with the rows (folding a group, removing rows) instead of
                     // jumping ahead of them.
-                    let y = anim::smooth_near(&ctx, Id::new(("group_y", grp)), y, 15.0, jump);
+                    let y = anim::glide(&ctx, Id::new(("group_y", grp)), y, anim::MOVE, jump);
                     let rect = Rect::from_min_size(area.min + vec2(0.0, y), vec2(width, GROUP_H));
                     if clip.intersects(rect) {
                         self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]);
@@ -423,16 +495,24 @@ impl App {
         let ctx = ui.ctx();
         let hover = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
         let p = ui.painter();
-        p.rect_filled(rect.shrink2(vec2(6.0, 2.0)), 6.0, fade(pal.row_hover, hover));
+        let mut back = rect.shrink2(vec2(8.0, 2.0));
+        back.set_left(rect.left() + trail::INSET);
+        p.rect_filled(back, 6.0, fade(pal.row_hover, hover));
+        // A marker on the line; "Now" in the accent.
+        let now = grp == GROUP_NOW;
+        let cy = rect.center().y;
+        p.circle_filled(pos2(rect.left() + trail::X, cy), 4.5, if now { pal.accent } else { pal.text_faint });
+        let col = if now { pal.accent_text } else { lerp_color(pal.text_dim, pal.text, hover) };
+        let lr = paint_text(p, pos2(rect.left() + trail::INSET + 4.0, cy), Align2::LEFT_CENTER, label, 12.5, col, 200.0);
+        let nr = paint_text(p, pos2(lr.right() + 6.0, cy), Align2::LEFT_CENTER, &format!("· {count}"), 12.0, pal.text_faint, 80.0);
         // A chevron that turns from ▸ to ▾.
-        let c = pos2(rect.left() + 22.0, rect.center().y);
+        let c = pos2(nr.right() + 11.0, cy);
         let a = open * std::f32::consts::FRAC_PI_2;
         let rot = |x: f32, y: f32| c + vec2(x * a.cos() - y * a.sin(), x * a.sin() + y * a.cos());
-        let col = lerp_color(pal.text_faint, pal.text_dim, hover);
-        p.add(Shape::line(vec![rot(-2.0, -4.0), rot(2.0, 0.0), rot(-2.0, 4.0)], Stroke::new(1.5f32, col)));
-        let lr = paint_text(p, pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, 12.5, lerp_color(pal.text_dim, pal.text, hover), 200.0);
-        paint_text(p, pos2(lr.right() + 8.0, rect.center().y), Align2::LEFT_CENTER, &count.to_string(), 12.0, pal.text_faint, 80.0);
-        p.hline((lr.right() + 34.0)..=(rect.right() - 16.0), rect.center().y, Stroke::new(1.0f32, fade(pal.border, 0.7)));
+        let chevron = lerp_color(pal.text_faint, pal.text_dim, hover);
+        p.add(Shape::line(vec![rot(-2.0, -4.0), rot(2.0, 0.0), rot(-2.0, 4.0)], Stroke::new(1.5f32, chevron)));
+        let rule = if now { fade(pal.accent, 0.45) } else { fade(pal.border, 0.7) };
+        p.hline((nr.right() + 24.0)..=(rect.right() - 16.0), cy, Stroke::new(1.0f32, rule));
         if resp.clicked() {
             let mut s = self.settings.clone();
             s.collapsed_groups ^= 1 << grp;
@@ -512,7 +592,7 @@ impl App {
         let ctx = ui.ctx().clone();
         let (rect, bar) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::CLICK);
         ui.painter()
-            .hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0f32, pal.border));
+            .hline((rect.left() + trail::INSET)..=(rect.right() - 8.0), rect.bottom() - 0.5, Stroke::new(1.0f32, pal.border));
         // Right-click the header: show or hide columns, or reset the layout.
         bar.context_menu(|ui| self.column_menu(ui, prefs));
         let mut new_prefs: Option<Vec<ColumnPref>> = None;
@@ -521,7 +601,7 @@ impl App {
         for c in cols {
             let r = Rect::from_min_size(pos2(rect.left() + c.x, rect.top()), vec2(c.w, HEADER_H));
             let id = Id::new(("hdr", c.title));
-            let movable = c.title != "col.name";
+            let movable = c.title != "col.name" && c.title != "col.added";
             // Drag a header to reorder it; click it to sort.
             let resp = ui.interact(r, id, if movable { Sense::CLICK | Sense::DRAG } else { Sense::CLICK });
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(c.title)));
@@ -538,7 +618,7 @@ impl App {
                     // Move this column to where the pointer is among the visible ones.
                     let mut order = new_prefs.clone().unwrap_or_else(|| prefs.to_vec());
                     let from = order.iter().position(|p| p.key == c.title);
-                    let target = cols.iter().skip(1).find(|o| px >= o.x && px < o.x + o.w).map(|o| o.title);
+                    let target = cols.iter().filter(|o| o.title != "col.name" && o.title != "col.added").find(|o| px >= o.x && px < o.x + o.w).map(|o| o.title);
                     if let (Some(from), Some(t)) = (from, target) {
                         if t != c.title {
                             if let Some(to) = order.iter().position(|p| p.key == t) {
@@ -665,7 +745,6 @@ impl App {
         self.row_rects.insert(row.id, rect);
         // Rows can be dragged onto a queue in the sidebar; finished ones also out of the window,
         // as files, once the pointer leaves it.
-        let finished = row.rec.status == Status::Completed;
         let resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
         // Read out as "name, status, 45%" (built only when a screen reader asks).
         let is_selected = self.selected.contains(&row.id);
@@ -678,7 +757,6 @@ impl App {
             crate::perf::note(&format!("row drag: started with {} rows", ids.len()));
             self.row_drag = Some((ids, row.id));
         }
-        let _ = finished;
         let compact = self.settings.compact_rows;
         let seen = self.seen.get(&row.id).copied().unwrap_or(0.0);
         let appear = anim::ease_out_cubic(anim::progress(now, seen, 0.5));
@@ -695,15 +773,21 @@ impl App {
         let sel = anim::bool_anim(&ctx, id.with("s"), selected, 14.0);
 
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        let r = rect
-            .shrink2(vec2(4.0, 2.0))
-            .translate(vec2((1.0 - appear) * 40.0 - rem * 24.0, 0.0));
+        let slide = (1.0 - appear) * 40.0 - rem * 24.0;
+        // The highlight starts clear of the line.
+        let mut r = rect.shrink2(vec2(8.0, 2.0));
+        r.set_left(rect.left() + trail::INSET);
+        let r = r.translate(vec2(slide, 0.0));
+        // Columns are measured from here.
+        let ox = rect.left() + slide;
         let bg = lerp_color(fade(pal.row_hover, hover), pal.row_sel, sel);
         painter.rect_filled(r, 10.0, fade(bg, alpha));
-        if sel > 0.01 {
-            let bar = Rect::from_center_size(pos2(r.left() + 2.5, r.center().y), vec2(3.0, (r.height() - 18.0) * sel));
-            painter.rect_filled(bar, 2.0, fade(pal.accent, alpha * sel));
-        }
+        // The mark stays on the line while its row slides in or out.
+        let stop = Stop::of(row);
+        let dot_at = pos2(rect.left() + trail::X, r.center().y);
+        trail::mark(&painter, pal, dot_at, if compact { 10.0 } else { trail::STOP_R }, stop, pal.bg, alpha);
+        ui.interact(trail::mark_rect(dot_at).intersect(ui.clip_rect()), id.with("stop"), Sense::hover())
+            .on_hover_text(row.status_label(&self.queues));
         // The keyboard cursor's row gets a focus outline while navigating by keyboard.
         if widgets::keyboard_nav() && self.cursor == Some(row.id) {
             painter.rect_stroke(r, 10.0, Stroke::new(2.0f32, fade(pal.accent, alpha)), StrokeKind::Inside);
@@ -713,13 +797,14 @@ impl App {
         let text = fade(pal.text, alpha);
         let dim = fade(pal.text_dim, alpha);
         let faint = fade(pal.text_faint, alpha);
-        let x = |c: &Col| r.left() + c.x;
-        let at = |c: &Col, dy: f32| pos2(r.left() + c.x + 6.0, cy + dy);
+        let x = |c: &Col| ox + c.x;
+        let at = |c: &Col, dy: f32| pos2(ox + c.x + 6.0, cy + dy);
+        let has_status = cols.iter().any(|c| c.title == "col.status");
 
         for c in cols {
             // Each cell stays inside its column, and fades with it while the column folds.
             let painter = {
-                let cell = Rect::from_min_max(pos2(r.left() + c.x, r.top()), pos2(r.left() + c.x + c.w, r.bottom()));
+                let cell = Rect::from_min_max(pos2(ox + c.x, r.top()), pos2(ox + c.x + c.w, r.bottom()));
                 let mut p = painter.with_clip_rect(cell.intersect(painter.clip_rect()));
                 p.multiply_opacity(c.vis);
                 p
@@ -727,20 +812,17 @@ impl App {
             match c.title {
                 "col.name" => {
                     let cat = row.category;
-                    let ccol = theme::category_color(cat);
-                    let ic = pos2(x(c) + 18.0, cy);
+                    let quiet = pal.text_dim;
+                    let ic = pos2(x(c) + 16.0, cy);
                     let grow = 1.0 + hover * 0.06;
+                    let radius = if compact { 11.0 } else { 14.0 } * grow;
                     // Finished files show Windows' own icon for them; the rest their category.
                     let own = (row.rec.status == Status::Completed).then(|| self.file_icons.get(&row.rec)).flatten();
                     match own {
-                        Some(tex) => {
-                            let s = if compact { 22.0 } else { 30.0 } * grow;
-                            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                            painter.image(tex, Rect::from_center_size(ic, vec2(s, s)), uv, egui::Color32::WHITE.gamma_multiply(alpha));
-                        }
-                        None => widgets::icon_disc(&painter, ic, if compact { 12.0 } else { 16.0 } * grow, cat.icon(), ccol, alpha),
+                        Some(tex) => widgets::icon_tile(&painter, ic, radius, tex, quiet, alpha),
+                        None => widgets::icon_disc(&painter, ic, radius, cat.icon(), quiet, alpha),
                     }
-                    let tx = x(c) + 44.0;
+                    let tx = x(c) + 38.0;
                     if compact {
                         // One line: the name (a failure shows in the status column).
                         let nr = widgets::paint_text_marked(&painter, pos2(tx, cy), Align2::LEFT_CENTER, &row.rec.file_name, 13.5, text, c.w - 66.0, &self.search, fade(pal.accent_text, alpha));
@@ -767,11 +849,27 @@ impl App {
                         Status::Failed(e) => (widgets::friendly_error(e), fade(pal.danger, alpha)),
                         Status::Completed if row.missing => (tr("list.missing").to_string(), fade(pal.warning, alpha)),
                         Status::Completed if row.rec.checksum_ok == Some(false) => (tr("list.ck_bad").to_string(), fade(pal.danger, alpha)),
+                        Status::Completed if row.rec.signature == Some(crate::model::Signature::Broken) => (tr("list.sig_broken").to_string(), fade(pal.danger, alpha)),
                         _ => (row.host.clone(), faint),
                     };
                     let st = widgets::appear_t(&ctx, Id::new(("ck_stamp", row.id)), row.rec.checksum_ok, now);
                     let shake = if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(false) { stamp(st, false).1 } else { 0.0 };
                     let sr = paint_text(&painter, pos2(tx + shake, cy + 10.0), Align2::LEFT_CENTER, &sub, 11.5, sub_col, c.w - 52.0);
+                    // What the mark can't say by itself, after the host.
+                    let note = match stop {
+                        _ if has_status => None,
+                        Stop::Paused(_) => Some((row.status_label(&self.queues), pal.warning)),
+                        Stop::Waiting => Some((row.status_label(&self.queues), pal.text_dim)),
+                        Stop::Running(_) if row.rec.status != Status::Downloading => Some((row.status_label(&self.queues), pal.text_dim)),
+                        _ => None,
+                    };
+                    if let Some((note, col)) = note {
+                        let dot = paint_text(&painter, pos2(sr.right() + 5.0, cy + 10.0), Align2::LEFT_CENTER, "·", 11.5, faint, 10.0);
+                        let room = tx + c.w - 46.0 - (dot.right() + 5.0);
+                        if room > 24.0 {
+                            paint_text(&painter, pos2(dot.right() + 5.0, cy + 10.0), Align2::LEFT_CENTER, &note, 11.5, fade(col, alpha), room);
+                        }
+                    }
                     // A verified download says so after its host.
                     if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(true) && !row.missing {
                         if let Some(h) = &row.rec.checksum {
@@ -813,7 +911,15 @@ impl App {
                         }
                     }
                 }
+                // Nothing to show for a download that has nothing yet: no "0%", no empty bar.
+                "col.progress" if !row.running && row.downloaded == 0 && row.rec.status != Status::Completed => {}
+                // A finished download's mark already says so: its bar fades away.
                 "col.progress" => {
+                    let done = anim::bool_anim(&ctx, id.with("done"), row.rec.status == Status::Completed, 6.0);
+                    if done > 0.99 {
+                        continue;
+                    }
+                    let alpha = alpha * (1.0 - done);
                     let bar_w = c.w - 66.0;
                     let bar = Rect::from_min_size(pos2(x(c) + 6.0, cy - 3.0), vec2(bar_w, 6.0));
                     let scol = anim::smooth_color(&ctx, id.with("pc"), super::rows::status_bar_color(pal, row), 8.0);
@@ -822,18 +928,18 @@ impl App {
                         .progress()
                         .map(|p| format!("{:.0}%", anim::smooth_live(&ctx, id.with("pct"), p * 100.0, 5.0).floor()))
                         .unwrap_or_else(|| util::NO_VALUE.into());
-                    paint_text(&painter, pos2(x(c) + c.w - 14.0, cy), Align2::RIGHT_CENTER, &pct, 12.5, dim, 50.0);
+                    paint_text(&painter, pos2(x(c) + c.w - 14.0, cy), Align2::RIGHT_CENTER, &pct, 12.5, fade(pal.text_dim, alpha), 50.0);
                 }
                 "col.speed" => {
                     let (s, col) = if row.running && row.speed > 0.0 {
                         (util::format_speed(anim::smooth_live(&ctx, id.with("spd"), row.speed as f32, 4.0) as f64), text)
                     } else {
-                        (util::NO_VALUE.to_string(), faint)
+                        (String::new(), faint)
                     };
                     paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 14.0, col, c.w - 8.0);
                 }
                 "col.eta" => {
-                    let s = row.eta().map(util::format_eta).unwrap_or_else(|| util::NO_VALUE.into());
+                    let s = row.eta().map(util::format_eta).unwrap_or_default();
                     paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 13.0, if row.eta().is_some() { text } else { faint }, c.w - 8.0);
                 }
                 "col.status" => {
@@ -843,23 +949,20 @@ impl App {
                     widgets::paint_badge(&painter, pos2(x(c) + 4.0, cy), &row.status_label(&self.queues), scol, alpha * (1.0 - act), pulse);
                 }
                 "col.added" => {
-                    let s = chrono::DateTime::from_timestamp(row.rec.added_at, 0)
-                        .map(|d| d.with_timezone(&chrono::Local).format(if crate::i18n::current() == crate::i18n::Language::En { "%b %d, %H:%M" } else { "%Y-%m-%d %H:%M" }).to_string())
-                        .unwrap_or_default();
-                    paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 12.5, dim, c.w - 8.0);
+                    paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &added_short(row.rec.added_at), 12.5, dim, c.w - 8.0);
                 }
                 _ => {}
             }
         }
 
-        // Quick actions on hover: pause/resume (or open), show in folder, remove from list.
+        // On hover, the one thing you'd most likely do: pause, resume, open or find the file.
+        // Everything else is in the right-click menu and the details panel.
         if act > 0.01 {
             let mut buttons: Vec<(Icon, &str, Action, f32)> = Vec::new();
             // Pause and resume share one button whose icon morphs between ▶ and ❚❚.
             let pp = anim::bool_anim(&ctx, id.with("pp"), row.running, 11.0);
             if row.missing {
                 buttons.push((Icon::Search, tr("menu.locate"), Action::LocateFile(row.id), 0.0));
-                buttons.push((Icon::Refresh, tr("menu.again"), Action::Restart(vec![row.id]), 0.0));
             } else if row.rec.status == Status::Completed {
                 buttons.push((Icon::OpenFile, tr("menu.open"), Action::OpenFile(row.id), 0.0));
             } else if row.running {
@@ -868,8 +971,6 @@ impl App {
                 let tip = tr(&row.start_key("menu"));
                 buttons.push((Icon::PlayPause, tip, Action::Start(vec![row.id]), pp));
             }
-            buttons.push((Icon::Folder, tr("menu.folder"), Action::OpenFolder(row.id), 0.0));
-            buttons.push((Icon::Remove, tr("menu.remove"), Action::Remove(vec![row.id]), 0.0));
             let (size, gap) = (if compact { 26.0 } else { 30.0 }, 2.0);
             let inner = buttons.len() as f32 * size + (buttons.len() - 1) as f32 * gap;
             let right = r.right() - 10.0;
@@ -985,8 +1086,9 @@ impl App {
     /// A download that just finished: a soft green sweep crosses its row and a check pops onto
     /// its icon, then both fade (plays once).
     fn finish_flourish(&mut self, ui: &Ui, pal: &Palette, id: u64, rect: Rect, now: f64) {
+        let mark = pos2(rect.left() + trail::X, rect.center().y);
         if self.celebrate_ids.remove(&id) {
-            self.burst(pos2(rect.left() + 42.0, rect.center().y), now);
+            self.burst(mark, now);
         }
         let Some(&t0) = self.finished_at.get(&id) else { return };
         let t = ((now - t0) / 1.3) as f32;
@@ -996,23 +1098,29 @@ impl App {
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let x = rect.left() - 140.0 + (rect.width() + 280.0) * anim::ease_in_out(t);
         soft_band(&p, Rect::from_min_max(pos2(x - 140.0, rect.top()), pos2(x + 140.0, rect.bottom())), fade(pal.success, 0.22 * (1.0 - t)));
-        // The check: overshoots as it pops in, settles, fades at the end.
-        let grow = (t / 0.22).min(1.0);
-        let scale = if grow < 1.0 { 1.25 * anim::ease_out_cubic(grow) } else { 1.0 + 0.25 * (1.0 - ((t - 0.22) / 0.12).min(1.0)) };
-        let a = if t > 0.7 { (1.0 - t) / 0.3 } else { 1.0 };
-        let c = pos2(rect.left() + 42.0, rect.center().y + 9.0);
-        let r = 7.0 * scale;
-        p.circle_filled(c, r + 1.5, fade(pal.surface, a));
-        p.circle_filled(c, r, fade(pal.success, a));
-        let k = r / 7.0;
-        p.add(egui::Shape::line(
-            vec![c + vec2(-3.2, 0.2) * k, c + vec2(-0.9, 2.5) * k, c + vec2(3.4, -2.4) * k],
-            Stroke::new(1.6f32, fade(egui::Color32::WHITE, a)),
-        ));
+        // A ring spreads from the mark, which has just turned into a check.
+        let e = anim::ease_out_cubic((t / 0.6).min(1.0));
+        p.circle_stroke(mark, trail::STOP_R + 1.0 + 8.0 * e, Stroke::new(2.0 * (1.0 - e), fade(pal.success_bar, 1.0 - e)));
         ui.ctx().request_repaint();
     }
 
     fn row_menu(&mut self, ui: &mut Ui, row: &RowData) {
+        // A long menu on a short window: closer rows first, and scrolling for what still
+        // doesn't fit, so no entry ends up below the edge.
+        let room = ui.ctx().screen_rect().height();
+        if room < 720.0 {
+            let spacing = ui.spacing_mut();
+            spacing.button_padding.y = 2.0;
+            spacing.interact_size.y = 25.0;
+            spacing.item_spacing.y = 2.0;
+        }
+        // The minimum as well as the maximum: otherwise the area takes only what is left below
+        // the pointer, and egui never has a reason to move the menu up.
+        let most = room - 24.0;
+        ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, |ui| self.row_menu_items(ui, row));
+    }
+
+    fn row_menu_items(&mut self, ui: &mut Ui, row: &RowData) {
         let ids: Vec<u64> = if self.selected.contains(&row.id) {
             self.selected.iter().copied().collect()
         } else {
@@ -1153,6 +1261,42 @@ impl App {
             }
         });
         widgets::menu_icon(ui, &r.response, Icon::Gauge, None);
+        if !completed {
+            let by = row.rec.finish_by;
+            let r = ui.menu_button(format!("{pad}{}", tr("menu.finish_by")), |ui| {
+                let now = util::now_unix();
+                // Tonight and tomorrow morning are the usual answers; the rest is typed.
+                let mut picked: Option<Option<i64>> = None;
+                for hours in [1i64, 3, 8] {
+                    if ui.button(trf("pace.in_hours", &[("n", &hours)])).clicked() {
+                        picked = Some(Some(now + hours * 3600));
+                    }
+                }
+                for minutes in [23 * 60u16, 8 * 60] {
+                    let at = crate::engine::next_time_of_day(minutes);
+                    if ui.button(trf("pace.at", &[("when", &super::details::short_datetime(at))])).clicked() {
+                        picked = Some(Some(at));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    let id = egui::Id::new("finish_by_time");
+                    let (mut h, mut m) = ui.ctx().data(|d| d.get_temp::<(u8, u8)>(id)).unwrap_or((18, 0));
+                    super::dialogs::time_edit(ui, &mut h, &mut m, tr("menu.finish_by"));
+                    ui.ctx().data_mut(|d| d.insert_temp(id, (h, m)));
+                    if ui.button(tr("pace.set")).clicked() {
+                        picked = Some(Some(crate::engine::next_time_of_day(u16::from(h) * 60 + u16::from(m))));
+                    }
+                });
+                if by.is_some() && ui.button(tr("pace.clear")).clicked() {
+                    picked = Some(None);
+                }
+                if let Some(at) = picked {
+                    self.engine.set_finish_by(&ids, at);
+                    ui.close_menu();
+                }
+            });
+            widgets::menu_icon(ui, &r.response, Icon::Calendar, None);
+        }
         if item(ui, true, Icon::Link, tr("menu.copy"), "Ctrl+C") {
             self.actions.push(Action::CopyLink(ids.clone()));
             ui.close_menu();
@@ -1189,6 +1333,10 @@ impl App {
             ui.close_menu();
         }
         ui.separator();
+        if item(ui, true, Icon::Search, tr("pal.tidy"), "") {
+            self.actions.push(Action::OpenTidy);
+            ui.close_menu();
+        }
         if item(ui, true, Icon::Keyboard, tr("keys.title"), "F1") {
             self.actions.push(Action::ShowShortcuts);
             ui.close_menu();
@@ -1399,12 +1547,15 @@ impl App {
             + widgets::small_button_width(ui, Some(Icon::Plus), tr("flt.save"))
             + if in_view { widgets::small_button_width(ui, Some(Icon::Trash), tr("flt.delete")) + GAP } else { 0.0 }
             + GAP;
-        let full_w = ui.available_width();
+        // Clear of the trail on the left.
+        let lead = trail::INSET - 4.0;
+        let outer_w = ui.available_width();
+        let full_w = outer_w - lead - 8.0;
         let two_rows = left_w + right_w + 24.0 + 2.0 * (PAD + 4.0) > full_w;
         let rows = if two_rows { 2.0 } else { 1.0 };
         let card_h = rows * widgets::PILL_H + (rows - 1.0) * GAP + 2.0 * PAD;
         let (top_m, bottom_m) = (2.0, 8.0);
-        let full_h = top_m + card_h + bottom_m;
+        let full_h = top_m + 6.0 + card_h + bottom_m;
 
         // The gap egui would put after the bar opens with it (added on its own, it would push the
         // list down all at once on the first frame). Whole pixels only: at a fraction of one,
@@ -1412,10 +1563,10 @@ impl App {
         let ppp = ctx.pixels_per_point();
         let whole = |v: f32| (v * ppp).round() / ppp;
         let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 0.0);
-        let (outer, _) = ui.allocate_exact_size(vec2(full_w, whole((full_h + gap) * t)), Sense::hover());
+        let (outer, _) = ui.allocate_exact_size(vec2(outer_w, whole((full_h + gap) * t)), Sense::hover());
         ui.spacing_mut().item_spacing.y = gap;
         // The card slides down a little as it opens, clipped to the space it has so far.
-        let card = Rect::from_min_size(pos2(outer.left(), outer.top() + top_m - whole((1.0 - t) * 10.0)), vec2(full_w, card_h));
+        let card = Rect::from_min_size(pos2(outer.left() + lead, outer.top() + top_m + 6.0 - whole((1.0 - t) * 10.0)), vec2(full_w, card_h));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(card.shrink2(vec2(PAD + 4.0, PAD)))

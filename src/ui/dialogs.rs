@@ -1,4 +1,7 @@
 use super::anim::{self, fade, lerp_color};
+use super::settings_find;
+use super::thumbs;
+use crate::engine::ZipListing;
 use super::theme::{self, Palette};
 use super::widgets::{self, paint_text, Kind};
 use crate::engine::{is_video_site, ChecksumLookup, Engine, FileError, IntegrationState, MediaState, MoveState, ProbeState, ReleasesState, UpdateState};
@@ -119,6 +122,8 @@ fn field_label(ui: &mut Ui, pal: &Palette, text: &str) -> Response {
     // The same style as a toggle row's title, so every setting is headed alike.
     ui.add_space(4.0);
     let r = ui.label(RichText::new(text).color(pal.text));
+    // With the control under it, when Settings search shows this row.
+    settings_find::mark(ui, text, Rect::from_min_size(r.rect.min, vec2(ui.available_width(), r.rect.height() + 36.0)));
     ui.add_space(2.0);
     r
 }
@@ -157,7 +162,8 @@ fn help(ui: &mut Ui, pal: &Palette, text: &str) {
 
 /// The heading of a group of settings, in the sidebar's section style.
 fn group_title(ui: &mut Ui, pal: &Palette, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).size(11.0).color(pal.text_faint));
+    let r = ui.label(RichText::new(text.to_uppercase()).size(11.0).color(pal.text_faint));
+    settings_find::mark(ui, text, r.rect);
 }
 
 /// A further group on the same page: set apart from the one above, then its heading.
@@ -221,7 +227,7 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
         }
         let mut sky = ui.painter().clone();
         sky.multiply_opacity(activity);
-        widgets::warp_stars(ui.ctx(), &sky, field, logo.center(), &mut stars, &mut seed, target, activity, logo.height());
+        widgets::warp_stars(ui.ctx(), &sky, field, logo.center(),&mut stars, &mut seed, target, activity, logo.height());
         ui.ctx().data_mut(|d| {
             d.insert_temp(id.with("stars"), stars);
             d.insert_temp(id.with("seed"), seed);
@@ -288,7 +294,9 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
             let _ = open::that(PRIVACY_URL);
         }
         // Changelog: loads the release notes from GitHub on first click, then toggles them.
-        if widgets::button(ui, pal, tr("about.changelog"), Kind::Secondary, true).clicked() {
+        let log = widgets::button(ui, pal, tr("about.changelog"), Kind::Secondary, true);
+        settings_find::mark(ui, tr("about.changelog"), log.rect);
+        if log.clicked() {
             if changelog.is_some() {
                 *changelog = None;
             } else {
@@ -407,7 +415,7 @@ fn open_doc(file: &str, url: &str) {
 
 fn toggle_row(ui: &mut Ui, pal: &Palette, title: &str, sub: &str, value: &mut bool) -> bool {
     let mut changed = false;
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         let text_w = ui.available_width() - 68.0;
         ui.allocate_ui_with_layout(vec2(text_w, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
@@ -423,6 +431,7 @@ fn toggle_row(ui: &mut Ui, pal: &Palette, title: &str, sub: &str, value: &mut bo
             }
         });
     });
+    settings_find::mark(ui, title, row.response.rect);
     changed
 }
 
@@ -432,7 +441,7 @@ fn input(text: &mut String) -> TextEdit<'_> {
         .margin(Margin::symmetric(10, 7))
 }
 
-fn close_requested(ctx: &Context, open: bool, out: &ModalOut) -> bool {
+pub(super) fn close_requested(ctx: &Context, open: bool, out: &ModalOut) -> bool {
     out.backdrop_clicked || (open && ctx.input(|i| i.key_pressed(Key::Escape)))
 }
 
@@ -448,6 +457,10 @@ pub struct AddRequest {
     pub size: Option<u64>,
     pub resumable: bool,
     pub headers: Headers,
+    /// Files picked out of a .zip: one per entry of `urls` (which all name the archive), and the
+    /// folder they go in.
+    pub zip: Vec<ZipJob>,
+    pub zip_folder: String,
     /// Sort by type applies: each link's folder follows its file type (`dir` is the folder of
     /// a single link).
     pub sort: Option<Settings>,
@@ -574,6 +587,17 @@ pub struct AddDialog {
     media_pick: usize,
     /// The links in the list are video pages (from a playlist): one quality applies to all.
     list_media: bool,
+    /// What was read of a remote .zip's contents.
+    zip: Arc<Mutex<ZipListing>>,
+    /// The archive being picked from, and its files by the key each has in the list. Empty
+    /// unless the list shows an archive's files.
+    zip_url: String,
+    zip_jobs: std::collections::HashMap<String, ZipJob>,
+    /// Files of the archive that can't be fetched.
+    zip_skipped: usize,
+    thumbs: thumbs::Thumbs,
+    /// A playlist video's link to the address of its picture.
+    thumb_urls: std::collections::HashMap<String, String>,
     /// Titles (and lengths in seconds) of the videos in such a list, by link.
     titles: std::collections::HashMap<String, (String, Option<f64>)>,
     /// A link in the dialog asked for Settings → Video.
@@ -720,6 +744,12 @@ impl AddDialog {
             more_open: false,
             media_pick: 0,
             list_media: false,
+            zip: Arc::new(Mutex::new(ZipListing::Idle)),
+            zip_url: String::new(),
+            zip_jobs: Default::default(),
+            zip_skipped: 0,
+            thumbs: Default::default(),
+            thumb_urls: Default::default(),
             titles: std::collections::HashMap::new(),
             want_video_settings: false,
             want_more_videos: false,
@@ -849,6 +879,75 @@ impl AddDialog {
     }
 
     /// The stream or video these links are, with the chosen quality.
+    /// Turns the list of links into the list of an archive's files.
+    fn show_zip(&mut self, url: String, files: Vec<ZipJob>, skipped: usize) {
+        self.zip_url = url;
+        self.zip_skipped = skipped;
+        let mut keys = Vec::with_capacity(files.len());
+        for (i, f) in files.into_iter().enumerate() {
+            // The part after # is never sent; it only tells the rows apart.
+            let key = format!("{}#zip={i}", self.zip_url.split('#').next().unwrap_or_default());
+            self.titles.insert(key.clone(), (f.name.clone(), None));
+            self.sizes.asked.insert(key.clone());
+            self.sizes.sizes.lock().insert(key.clone(), Some(f.size));
+            self.zip_jobs.insert(key.clone(), f);
+            keys.push(key);
+        }
+        self.urls = keys.join("\n");
+        self.list = true;
+        self.text_chosen = false;
+        self.off.clear();
+    }
+
+    fn leave_zip(&mut self) {
+        self.zip_jobs.clear();
+        *self.zip.lock() = ZipListing::Idle;
+        self.list = false;
+        self.off.clear();
+        self.list_filter = None;
+        self.list_query.clear();
+    }
+
+    /// The folder an archive's files go in: its name without ".zip".
+    fn zip_folder(&self) -> String {
+        let name = util::filename_from_url(&self.zip_url).unwrap_or_default();
+        let stem = match name.len().checked_sub(4) {
+            Some(at) if name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(".zip") => &name[..at],
+            _ => &name,
+        };
+        let stem = util::sanitize_filename(stem);
+        if stem.is_empty() { "archive".to_string() } else { stem }
+    }
+
+    /// For one link to a .zip on a server that sends parts: offers to choose from what is inside.
+    fn zip_block(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine, urls: &[String], probe: &ProbeState) {
+        let [url] = urls else { return };
+        let ProbeState::Done(u, Ok(info)) = probe else { return };
+        let is_zip = |n: &str| n.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase().ends_with(".zip");
+        let zip = is_zip(url) || info.file_name.as_deref().is_some_and(is_zip);
+        if u != url || !zip || info.page || crate::ftp::is_ftp(url) {
+            return;
+        }
+        let state = self.zip.lock().clone();
+        let note = |ui: &mut Ui, text: &str, color| {
+            ui.label(RichText::new(text).size(12.0).color(color));
+        };
+        ui.add_space(6.0);
+        match state {
+            _ if !info.resumable => note(ui, tr("zip.no_range"), pal.text_dim),
+            ZipListing::Looking(z) if z == *url => {
+                note(ui, tr("zip.reading"), pal.text_dim);
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+            }
+            ZipListing::Failed(z, why) if z == *url => note(ui, tr(why), pal.warning),
+            _ => {
+                if widgets::button(ui, pal, tr("zip.choose"), Kind::Secondary, true).clicked() {
+                    engine.list_zip(url.clone(), self.headers.clone(), self.zip.clone());
+                }
+            }
+        }
+    }
+
     fn media_pick_now(&self, urls: &[String]) -> Option<MediaPick> {
         if self.list_media {
             let (choice, _) = Self::playlist_choices()[self.media_pick.min(4)];
@@ -901,6 +1000,9 @@ impl AddDialog {
         let (size, resumable, find_checksum) = if media.is_some() { (None, false, false) } else { (size, resumable, find_checksum) };
         let checksum = if media.is_some() { None } else { checksum };
         let checksum_source = if media.is_some() { None } else { checksum_source };
+        // Files out of an archive: each is a download of the archive's link, with its place in it.
+        let zip: Vec<ZipJob> = urls.iter().filter_map(|u| self.zip_jobs.get(u).cloned()).collect();
+        let zipped = !zip.is_empty();
         // Videos from a playlist are named after their titles.
         let names = match (&media, self.list_media) {
             (Some(MediaPick::Video { choice, .. }), true) => urls
@@ -914,8 +1016,12 @@ impl AddDialog {
             start_at,
             silent: false,
             media,
-            urls: urls.to_vec(),
-            name: if urls.len() == 1 && !self.name_edited && !self.template.is_empty() {
+            urls: if zipped { vec![self.zip_url.clone(); zip.len()] } else { urls.to_vec() },
+            zip_folder: if zipped { self.zip_folder() } else { String::new() },
+            zip,
+            name: if zipped {
+                None
+            } else if urls.len() == 1 && !self.name_edited && !self.template.is_empty() {
                 self.template_names(urls).into_iter().next().flatten()
             } else {
                 (urls.len() == 1 && !self.name.trim().is_empty()).then(|| self.name.trim().to_string())
@@ -927,13 +1033,13 @@ impl AddDialog {
             connections: self.connections,
             queue: self.queue,
             start: start && start_at.is_none(),
-            size,
-            resumable,
+            size: if zipped { None } else { size },
+            resumable: resumable && !zipped,
             headers: self.headers.clone(),
-            sort: self.sort.clone(),
-            checksum,
-            checksum_source,
-            find_checksum,
+            sort: if zipped { None } else { self.sort.clone() },
+            checksum: if zipped { None } else { checksum },
+            checksum_source: if zipped { None } else { checksum_source },
+            find_checksum: find_checksum && !zipped,
             overwrite: self.overwrite,
             page_checksums: self.page_checksums.iter().filter(|(u, _)| urls.contains(u)).map(|(u, h)| (u.clone(), h.clone())).collect(),
         })
@@ -942,7 +1048,19 @@ impl AddDialog {
     pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine, queues: &[Queue]) -> AddResult {
         let now = ctx.input(|i| i.time);
         let all_urls = parse_urls(&self.urls);
-        let list_mode = self.list && all_urls.len() > 1;
+        let mut all_urls = all_urls;
+        if self.zip_jobs.is_empty() {
+            let ready = match &*self.zip.lock() {
+                ZipListing::Ready(u, files, skipped) if all_urls.len() == 1 && all_urls[0] == *u => Some((u.clone(), files.clone(), *skipped)),
+                _ => None,
+            };
+            if let Some((url, files, skipped)) = ready {
+                self.show_zip(url, files, skipped);
+                all_urls = parse_urls(&self.urls);
+            }
+        }
+        let zipped = !self.zip_jobs.is_empty();
+        let list_mode = self.list && (all_urls.len() > 1 || zipped);
         if list_mode {
             self.mark_added_before(engine, &all_urls);
         }
@@ -955,7 +1073,7 @@ impl AddDialog {
             (None, Some(applied)) if applied != "-" => self.undo_rule(),
             _ => {}
         }
-        if urls.len() == 1 && urls[0] != self.probed_for && now - self.last_edit > 0.45 {
+        if !zipped && urls.len() == 1 && urls[0] != self.probed_for && now - self.last_edit > 0.45 {
             // A checksum found for the previous link doesn't belong to this one (the first link
             // keeps one handed over with it).
             let first = self.probed_for.is_empty();
@@ -984,7 +1102,7 @@ impl AddDialog {
             }
         }
         // A playlist link or a web page: look for a stream or video behind it.
-        if !self.list_media && urls.len() == 1 {
+        if !self.list_media && !zipped && urls.len() == 1 {
             if let ProbeState::Done(u, Ok(info)) = &probe {
                 if *u == urls[0] && self.media_for != *u {
                     self.media_for = u.clone();
@@ -1073,7 +1191,7 @@ impl AddDialog {
                 area = area.vertical_scroll_offset(y);
             }
             let body = area.show(ui, |ui| {
-            let lbl_add_links = field_label(ui, pal, tr(if list_mode { "add.links_list" } else { "add.links" }));
+            let lbl_add_links = field_label(ui, pal, tr(if zipped { "zip.files" } else if list_mode { "add.links_list" } else { "add.links" }));
             if list_mode {
                 self.link_list(ui, pal, engine, &all_urls);
                 self.focused = true;
@@ -1129,7 +1247,12 @@ impl AddDialog {
             }
             }
             // Several links: a list to tick, or the plain text to edit.
-            if all_urls.len() > 1 {
+            if zipped {
+                if link(ui, pal, tr("zip.back")).clicked() {
+                    self.urls = self.zip_url.clone();
+                    self.leave_zip();
+                }
+            } else if all_urls.len() > 1 {
                 let label = if list_mode { tr("add.as_text") } else { tr("add.as_list") };
                 if link(ui, pal, label).clicked() {
                     if list_mode {
@@ -1194,9 +1317,12 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             ui.add_space(6.0);
             // The list above already says what the links are; the card is for one link or a text of links.
             if !list_mode {
-                self.info_card(ui, pal, &urls, &probe, &media, now);
+                self.info_card(ui, pal, engine, &urls, &probe, &media, now);
             }
             self.media_block(ui, pal, &urls, &media);
+            if !list_mode {
+                self.zip_block(ui, pal, engine, &urls, &probe);
+            }
             let dup = self.dups.1.first().map(|(id, name)| {
                 let text = if self.dups.1.len() == 1 { trf("add.dup_one", &[("name", name)]) } else { trf("add.dup_many", &[("n", &self.dups.1.len())]) };
                 (*id, text)
@@ -1231,7 +1357,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 paint_text(ui.painter(), pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, text, 13.0, pal.text_dim, label_w);
                 resp
             };
-            if urls.len() <= 1 {
+            if urls.len() <= 1 && !zipped {
                 ui.horizontal(|ui| {
                     let lbl = inline_label(ui, tr("add.save_as"));
                     let r = ui.add(input(&mut self.name).desired_width(ui.available_width()).hint_text(widgets::hint(pal, tr("add.save_as_hint"))));
@@ -1255,6 +1381,8 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             });
             // Says where sorting puts it: the end of a long path is often scrolled out of view.
             let hint = match sorted_into {
+                _ if zipped && self.zip_skipped > 0 => Some(format!("{}. {}", trf("zip.folder", &[("folder", &self.zip_folder())]), trf("zip.skipped", &[("n", &self.zip_skipped)]))),
+                _ if zipped => Some(trf("zip.folder", &[("folder", &self.zip_folder())])),
                 _ if self.sort.is_none() => None,
                 _ if urls.len() > 1 => Some(tr("add.sorted_many").to_string()),
                 Some(folder) => Some(trf("add.sorted", &[("folder", &folder)])),
@@ -1263,7 +1391,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             note(ui, "sorted", hint.map(|h| (h, pal.text_dim)));
             // A file of that name is already there: keep both (rename the new one) or replace it.
             let name = self.name.trim().to_string();
-            let exists = urls.len() == 1 && !name.is_empty() && std::path::Path::new(self.dir.trim()).join(&name).exists();
+            let exists = !zipped && urls.len() == 1 && !name.is_empty() && std::path::Path::new(self.dir.trim()).join(&name).exists();
             if let Some(name) = widgets::last_some(&ctx, Id::new("add_exists_v"), exists.then_some(name)) {
                 widgets::reveal(ui, Id::new("add_exists"), exists, |ui| {
                     ui.add_space(4.0);
@@ -1280,7 +1408,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             // A checksum that can't be right opens it, since the Download button waits on that.
             // A video or stream is put together from pieces, so there is no checksum to check.
             let media_found = self.list_media || matches!((urls.as_slice(), &media), ([u], MediaState::Stream(m, _) | MediaState::Video(m, _)) if u == m);
-            let with_checksum = urls.len() == 1 && !media_found;
+            let with_checksum = urls.len() == 1 && !media_found && !zipped;
             let checksum_typed = with_checksum && !self.checksum.trim().is_empty();
             let checksum_bad = checksum_typed && util::parse_checksum(&self.checksum).is_none();
             let when_text = if self.at_on {
@@ -1541,6 +1669,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     if widgets::button(ui, pal, tr("add.media_choose"), Kind::Secondary, true).clicked() {
                         self.urls = p.entries.iter().map(|e| e.url.clone()).collect::<Vec<_>>().join("\n");
                         self.titles = p.entries.iter().map(|e| (e.url.clone(), (e.title.clone(), e.seconds))).collect();
+                        self.thumb_urls = p.entries.iter().map(|e| (e.url.clone(), e.thumbnail.clone())).collect();
                         self.list_media = true;
                         self.list = true;
                         self.text_chosen = false;
@@ -1565,7 +1694,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
         });
     }
 
-    fn info_card(&mut self, ui: &mut Ui, pal: &Palette, urls: &[String], probe: &ProbeState, media: &MediaState, now: f64) {
+    fn info_card(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine, urls: &[String], probe: &ProbeState, media: &MediaState, now: f64) {
         let (rect, card) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::hover());
         // A stream, video or playlist behind the link: the card names that, not the page's file.
         let found = match (urls, media) {
@@ -1678,7 +1807,22 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 }
             }
             5 => {
-                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), theme::category_color(Category::Video), a);
+                // The video's picture stands in for the icon once it has arrived.
+                let url = match media {
+                    MediaState::Video(_, v) if engine.settings().video_thumbs => v.thumbnail.as_str(),
+                    _ => "",
+                };
+                let (tx, maxw) = match self.thumbs.get(ui.ctx(), engine, url) {
+                    Some(texture) => {
+                        let pic = Rect::from_min_size(pos2(rect.left() + 8.0, rect.top() + 6.0), vec2(85.0, 48.0));
+                        thumbs::paint(ui, &texture, pic, 6.0, a);
+                        (pic.right() + 12.0, rect.right() - pic.right() - 24.0)
+                    }
+                    None => {
+                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), theme::category_color(Category::Video), a);
+                        (tx, maxw)
+                    }
+                };
                 paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &found_title.unwrap_or_default(), 14.0, fade(pal.text, a), maxw);
                 paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &found_sub.unwrap_or_default(), 12.0, fade(pal.text_dim, a), maxw);
             }
@@ -1805,7 +1949,9 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             });
         });
         ui.add_space(4.0);
-        let row_h = 26.0;
+        // Videos get their pictures, small, for the rows in view; the place is kept for all.
+        let pictures = self.list_media && engine.settings().video_thumbs;
+        let row_h = if pictures { 32.0 } else { 26.0 };
         let mut list_focused = false;
         Frame::default().fill(pal.input).corner_radius(8.0).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1846,6 +1992,16 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                         let label = if added { format!("{}, {}", r.1, tr("add.added_before")) } else { r.1.clone() };
                         let check = widgets::named(ui.checkbox(&mut on, ""), &label);
                         row_focused = check.has_focus();
+                        if pictures {
+                            let (pic, _) = ui.allocate_exact_size(vec2(46.0, 26.0), Sense::hover());
+                            let url = self.thumb_urls.get(&r.0).cloned().unwrap_or_default();
+                            match self.thumbs.get(ui.ctx(), engine, &url) {
+                                Some(texture) => thumbs::paint(ui, &texture, pic, 4.0, 1.0),
+                                None => {
+                                    ui.painter().rect_filled(pic, 4.0, pal.surface2);
+                                }
+                            }
+                        }
                         let site_w = 150.0_f32.min(ui.available_width() * 0.4);
                         let size_w = 72.0;
                         let name_w = (ui.available_width() - site_w - size_w - 16.0).max(40.0);
@@ -1921,6 +2077,7 @@ pub struct SettingsDialog {
     video_confirm: bool,
     /// The Video tab has read the programs' versions.
     video_loaded: bool,
+    find: settings_find::Find,
 }
 
 impl SettingsDialog {
@@ -1937,7 +2094,7 @@ impl SettingsDialog {
     }
 
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, video_confirm: false, video_loaded: false }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, video_confirm: false, video_loaded: false, find: Default::default() }
     }
 
     /// Returns true when the dialog asks to close.
@@ -1957,14 +2114,48 @@ impl SettingsDialog {
             ];
             use widgets::Icon;
             let icons = [Icon::Gear, Icon::Gauge, Icon::CatImage, Icon::Link, Icon::Filter, Icon::CatVideo, Icon::Info];
-            widgets::segmented_icons(ui, pal, Id::new("settings_tabs"), &tabs, &icons, &mut self.tab, ui.available_width());
-            ui.add_space(12.0);
+            // Search: every setting on every tab, by its title and description.
+            let texts: Vec<(String, String)> = settings_find::INDEX.iter().map(|e| settings_find::words(e, self.s.retry_max)).collect();
+            let found = settings_find::matches(&self.find.query, &texts);
+            let enter = settings_find::keys(ui, &mut self.find, found.len());
+            let field = Id::new("settings_search");
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) {
+                ui.memory_mut(|m| m.request_focus(field));
+            }
+            let typed = ui.add(input(&mut self.find.query).id(field).hint_text(widgets::hint(pal, tr("set.search"))));
+            if widgets::named(typed, tr("set.search")).changed() {
+                self.find.typed();
+            }
+            ui.add_space(8.0);
+            let found = settings_find::matches(&self.find.query, &texts);
+            // A short window or a large interface size gets a shorter page that scrolls, so
+            // the title and Done stay on screen (290: the dialog around the page).
+            let body_h = (ui.ctx().screen_rect().height() - 290.0).clamp(160.0, 400.0).floor();
+            let searching = !self.find.query.trim().is_empty();
+            let mut picked = None;
+            if searching {
+                // As tall as the tabs and page it stands in for, so the dialog doesn't jump.
+                let h = body_h + 46.0;
+                ui.allocate_ui(vec2(ui.available_width(), h), |ui| {
+                    ui.set_min_height(h);
+                    ScrollArea::vertical().id_salt("settings_results").max_height(h).min_scrolled_height(h).auto_shrink([false, true]).show(ui, |ui| {
+                        picked = settings_find::results(ui, pal, &mut self.find, &found, &texts, &tabs, enter);
+                    });
+                });
+            }
+            if let Some(i) = picked {
+                let entry = &settings_find::INDEX[i];
+                self.tab = entry.tab;
+                self.find.show_row(entry);
+                ui.ctx().request_repaint();
+            }
+            if !searching {
+                widgets::segmented_icons(ui, pal, Id::new("settings_tabs"), &tabs, &icons, &mut self.tab, ui.available_width());
+                ui.add_space(12.0);
+            }
             let tf = anim::smooth(ui.ctx(), Id::new("settings_tab_f"), self.tab as f32, 14.0);
             let dist = (tf - self.tab as f32).abs().min(1.0);
-            // A short window or a large interface size gets a shorter page that scrolls, so
-            // the title and Done stay on screen (250: the dialog around the page).
-            let body_h = (ui.ctx().screen_rect().height() - 250.0).clamp(160.0, 400.0).floor();
-            let body = ui.allocate_ui(vec2(ui.available_width(), body_h), |ui| {
+            let body = (!searching).then(|| ui.allocate_ui(vec2(ui.available_width(), body_h), |ui| {
                 ui.set_min_height(body_h);
                 let cue_id = Id::new(("settings_cue", self.tab));
                 let jump = widgets::take_scroll_jump(ui.ctx(), cue_id);
@@ -1985,6 +2176,7 @@ impl SettingsDialog {
                         // Every row ends 14 px short of the edge: room for the scroll bar,
                         // and one right edge for toggles, buttons and fields alike.
                         egui::Frame::NONE.inner_margin(Margin { right: 14, ..Default::default() }).show(ui, |ui| {
+                            settings_find::arm(ui, &self.find);
                             match self.tab {
                                 0 => self.general(ui, pal, engine),
                                 1 => self.network(ui, pal),
@@ -1994,10 +2186,11 @@ impl SettingsDialog {
                                 5 => self.video(ui, pal, engine),
                                 _ => about(ui, pal, &mut self.s, engine, &mut self.changelog),
                             }
+                            settings_find::show_target(ui, pal, &mut self.find, dist < 0.05);
                         });
                     });
                 (cue_id, sc.inner_rect, sc.state.offset.y, sc.content_size.y)
-            });
+            }));
             ui.add_space(6.0);
             let footer = ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2011,8 +2204,10 @@ impl SettingsDialog {
             });
             // More above or below: the edge fades and a round arrow, in the middle of the
             // bottom row, offers the rest.
-            let (cue_id, view, offset, content_h) = body.inner;
-            widgets::scroll_cue(ui, pal, cue_id, view, offset, content_h, pal.surface, 14.0, 40.0, footer.response.rect.center().y);
+            if let Some(body) = body {
+                let (cue_id, view, offset, content_h) = body.inner;
+                widgets::scroll_cue(ui, pal, cue_id, view, offset, content_h, pal.surface, 14.0, 40.0, footer.response.rect.center().y);
+            }
         });
         self.visible = out.visible;
         close || close_requested(ctx, self.open, &out)
@@ -2034,6 +2229,7 @@ impl SettingsDialog {
 
     fn rules(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
         help(ui, pal, tr("set.rules_sub"));
+        settings_find::mark(ui, tr("set.tab_rules"), ui.min_rect());
         ui.add_space(6.0);
         let queues = engine.queues();
         if self.rule_saved.len() != self.s.site_rules.len() {
@@ -2457,6 +2653,8 @@ impl SettingsDialog {
                 });
             });
         }
+        ui.add_space(10.0);
+        toggle_row(ui, pal, tr("set.polite"), tr("set.polite_sub"), &mut self.s.polite);
         ui.add_space(12.0);
         field_label(ui, pal, tr("set.retries"));
         ui.horizontal(|ui| widgets::named_slider(ui, &mut self.s.max_retries, 0..=20, tr("set.retries"), |s| s, |d| d));
@@ -2566,7 +2764,8 @@ impl SettingsDialog {
         toggle_row(ui, pal, tr("set.integration"), tr("set.integration_sub"), &mut self.s.integration);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("set.port")).color(pal.text_dim));
+            let l = ui.label(RichText::new(tr("set.port")).color(pal.text_dim));
+            settings_find::mark(ui, tr("set.port"), l.rect);
             let r = ui.add(egui::DragValue::new(&mut self.s.port).range(1024..=65535));
             widgets::named(r, tr("set.port"));
             let (col, txt) = match engine.integration_state() {
@@ -2753,6 +2952,8 @@ impl SettingsDialog {
             }
             ui.add_space(6.0);
             toggle_row(ui, pal, tr("vid.prefer_mp4"), tr("vid.prefer_mp4_sub"), &mut self.s.prefer_mp4);
+            toggle_row(ui, pal, tr("vid.streams_mp4"), tr("vid.streams_mp4_sub"), &mut self.s.streams_mp4);
+            toggle_row(ui, pal, tr("vid.thumbs"), tr("vid.thumbs_sub"), &mut self.s.video_thumbs);
 
             ui.add_space(12.0);
             field_label(ui, pal, tr("vid.own_title"));
@@ -2970,87 +3171,111 @@ impl QueueDialog {
                     let Some(edit) = self.edit.as_mut() else { return };
                     let live = queues.iter().find(|q| q.id == edit.id);
                     let active = live.is_some_and(|q| q.active);
-                    let lbl_q_name = field_label(ui, pal, tr("q.name"));
-                    let r = ui.add(input(&mut edit.name));
-                    widgets::named(r, tr("q.name")).labelled_by(lbl_q_name.id);
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(tr("q.at_once")).color(pal.text_dim));
-                        widgets::named_slider(ui, &mut edit.max_concurrent, 1..=10, tr("q.at_once"), |s| s, |d| d);
-                    });
-                    // One limit shared by the queue's running downloads.
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(RichText::new(tr("q.limit")).color(pal.text_dim));
+                    // On a short window the settings scroll; the buttons under them stay put.
+                    let most = (ui.ctx().screen_rect().height() - 210.0).max(160.0);
+                    ScrollArea::vertical().id_salt("queue_body").max_height(most).min_scrolled_height(most).auto_shrink([false, true]).show(ui, |ui| {
+                        let lbl_q_name = field_label(ui, pal, tr("q.name"));
+                        let r = ui.add(input(&mut edit.name));
+                        widgets::named(r, tr("q.name")).labelled_by(lbl_q_name.id);
                         ui.add_space(4.0);
-                        let id = edit.id;
-                        for (label, v) in [(tr("menu.limit_none").to_string(), 0), ("512 KB/s".into(), 512), ("2 MB/s".into(), 2048), ("10 MB/s".into(), 10240)] {
-                            if widgets::chip(ui, pal, Id::new(("q_limit", id, v)), &label, edit.speed_limit_kbps == v).clicked() {
-                                edit.speed_limit_kbps = v;
-                            }
-                        }
-                        ui.add_space(4.0);
-                        let mut kbps = edit.speed_limit_kbps;
-                        let r = ui.add(
-                            egui::DragValue::new(&mut kbps)
-                                .range(0..=10_000_000)
-                                .speed(16.0)
-                                // The "No limit" chip already says it; this is where to type another.
-                                .custom_formatter(|v, _| if v < 1.0 { tr("q.limit_custom").to_string() } else { kbps_text(v) })
-                                .custom_parser(|t| kbps_parse(t).or(Some(0.0))),
-                        );
-                        let r = widgets::named(r, tr("q.limit"));
-                        if r.changed() {
-                            edit.speed_limit_kbps = kbps;
-                        }
-                        mb_hint(ui, pal, edit.speed_limit_kbps);
-                    })
-                    .response
-                    .on_hover_text(tr("q.limit_tip"));
-                    // What the PC does once this queue has nothing left.
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.label(RichText::new(tr("q.when_done")).color(pal.text_dim));
-                        ui.add_space(4.0);
-                        let id = edit.id;
-                        for (v, key) in [(0u8, "tray.after_none"), (1, "tray.after_sleep"), (2, "tray.after_shutdown")] {
-                            if widgets::chip(ui, pal, Id::new(("q_when", id, v)), tr(key), edit.when_done == v).clicked() {
-                                edit.when_done = v;
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(tr("q.when_done_tip"));
-                    ui.add_space(8.0);
-                    toggle_row(ui, pal, tr("q.scheduler"), tr("q.scheduler_sub"), &mut edit.schedule.enabled);
-                    let reveal = anim::bool_anim(ui.ctx(), Id::new(("sched_reveal", edit.id)), edit.schedule.enabled, 12.0);
-                    ui.scope(|ui| {
-                        ui.multiply_opacity(0.35 + 0.65 * reveal);
-                        if !edit.schedule.enabled {
-                            ui.disable();
-                        }
-                        let id = edit.id;
-                        let sch = &mut edit.schedule;
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr("q.start_at")).color(pal.text_dim));
-                            time_edit(ui, &mut sch.start_h, &mut sch.start_m, tr("q.start_at"));
-                            ui.add_space(10.0);
-                            if widgets::chip(ui, pal, Id::new(("stop_at", id)), tr("q.stop_at"), sch.stop_enabled).clicked() {
-                                sch.stop_enabled = !sch.stop_enabled;
-                            }
-                            ui.add_enabled_ui(sch.stop_enabled, |ui| time_edit(ui, &mut sch.stop_h, &mut sch.stop_m, tr("q.stop_at")));
+                            ui.label(RichText::new(tr("q.at_once")).color(pal.text_dim));
+                            widgets::named_slider(ui, &mut edit.max_concurrent, 1..=10, tr("q.at_once"), |s| s, |d| d);
                         });
+                        // One limit shared by the queue's running downloads.
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            let days = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"];
-                            for (i, d) in days.iter().enumerate() {
-                                if widgets::chip(ui, pal, Id::new(("day", id, i)), tr(d), sch.days[i]).clicked() {
-                                    sch.days[i] = !sch.days[i];
+                            ui.label(RichText::new(tr("q.limit")).color(pal.text_dim));
+                            ui.add_space(4.0);
+                            let id = edit.id;
+                            for (label, v) in [(tr("menu.limit_none").to_string(), 0), ("512 KB/s".into(), 512), ("2 MB/s".into(), 2048), ("10 MB/s".into(), 10240)] {
+                                if widgets::chip(ui, pal, Id::new(("q_limit", id, v)), &label, edit.speed_limit_kbps == v).clicked() {
+                                    edit.speed_limit_kbps = v;
                                 }
                             }
+                            ui.add_space(4.0);
+                            let mut kbps = edit.speed_limit_kbps;
+                            let r = ui.add(
+                                egui::DragValue::new(&mut kbps)
+                                    .range(0..=10_000_000)
+                                    .speed(16.0)
+                                    // The "No limit" chip already says it; this is where to type another.
+                                    .custom_formatter(|v, _| if v < 1.0 { tr("q.limit_custom").to_string() } else { kbps_text(v) })
+                                    .custom_parser(|t| kbps_parse(t).or(Some(0.0))),
+                            );
+                            let r = widgets::named(r, tr("q.limit"));
+                            if r.changed() {
+                                edit.speed_limit_kbps = kbps;
+                            }
+                            mb_hint(ui, pal, edit.speed_limit_kbps);
+                        })
+                        .response
+                        .on_hover_text(tr("q.limit_tip"));
+                        // What the PC does once this queue has nothing left.
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.label(RichText::new(tr("q.when_done")).color(pal.text_dim));
+                            ui.add_space(4.0);
+                            let id = edit.id;
+                            for (v, key) in [(0u8, "tray.after_none"), (1, "tray.after_sleep"), (2, "tray.after_shutdown")] {
+                                if widgets::chip(ui, pal, Id::new(("q_when", id, v)), tr(key), edit.when_done == v).clicked() {
+                                    edit.when_done = v;
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(tr("q.when_done_tip"));
+                        ui.add_space(8.0);
+                        let mut timed = edit.finish_at.is_some();
+                        if toggle_row(ui, pal, tr("q.finish_by"), tr("q.finish_by_sub"), &mut timed) {
+                            edit.finish_at = timed.then_some(8 * 60);
+                        }
+                        if let Some(at) = edit.finish_at.as_mut() {
+                            ui.horizontal(|ui| {
+                                let (mut h, mut m) = ((*at / 60) as u8, (*at % 60) as u8);
+                                time_edit(ui, &mut h, &mut m, tr("q.finish_by"));
+                                *at = u16::from(h) * 60 + u16::from(m);
+                                let warn = match engine.queue_pace(edit.id) {
+                                    Some(PaceState::Late) => Some("pace.queue_late"),
+                                    Some(PaceState::SizeUnknown) => Some("pace.queue_unknown"),
+                                    _ => None,
+                                };
+                                if let Some(key) = warn {
+                                    ui.label(RichText::new(tr(key)).size(12.0).color(pal.warning));
+                                }
+                            });
+                        }
+                        ui.add_space(8.0);
+                        toggle_row(ui, pal, tr("q.scheduler"), tr("q.scheduler_sub"), &mut edit.schedule.enabled);
+                        let reveal = anim::bool_anim(ui.ctx(), Id::new(("sched_reveal", edit.id)), edit.schedule.enabled, 12.0);
+                        ui.scope(|ui| {
+                            ui.multiply_opacity(0.35 + 0.65 * reveal);
+                            if !edit.schedule.enabled {
+                                ui.disable();
+                            }
+                            let id = edit.id;
+                            let sch = &mut edit.schedule;
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(tr("q.start_at")).color(pal.text_dim));
+                                time_edit(ui, &mut sch.start_h, &mut sch.start_m, tr("q.start_at"));
+                                ui.add_space(10.0);
+                                if widgets::chip(ui, pal, Id::new(("stop_at", id)), tr("q.stop_at"), sch.stop_enabled).clicked() {
+                                    sch.stop_enabled = !sch.stop_enabled;
+                                }
+                                ui.add_enabled_ui(sch.stop_enabled, |ui| time_edit(ui, &mut sch.stop_h, &mut sch.stop_m, tr("q.stop_at")));
+                            });
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let days = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"];
+                                for (i, d) in days.iter().enumerate() {
+                                    if widgets::chip(ui, pal, Id::new(("day", id, i)), tr(d), sch.days[i]).clicked() {
+                                        sch.days[i] = !sch.days[i];
+                                    }
+                                }
+                            });
                         });
                     });
                     ui.add_space(12.0);
@@ -3074,6 +3299,7 @@ impl QueueDialog {
                             || l.schedule != edit.schedule
                             || l.speed_limit_kbps != edit.speed_limit_kbps
                             || l.when_done != edit.when_done
+                            || l.finish_at != edit.finish_at
                         {
                             engine.update_queue(edit);
                         }
@@ -3094,7 +3320,7 @@ impl QueueDialog {
     }
 }
 
-fn time_edit(ui: &mut Ui, h: &mut u8, m: &mut u8, what: &str) {
+pub(super) fn time_edit(ui: &mut Ui, h: &mut u8, m: &mut u8, what: &str) {
     ui.spacing_mut().item_spacing.x = 2.0;
     let r = ui.add(egui::DragValue::new(h).range(0..=23).custom_formatter(|n, _| format!("{:02}", n as u8)));
     widgets::named(r, &trf("a11y.hours", &[("what", &what)]));
@@ -3752,7 +3978,7 @@ impl UsageDialog {
                 let value = p.layout_no_wrap(util::format_size(*v), egui::FontId::proportional(14.0), pal.text);
                 let w = title.size().x.max(value.size().x) + 20.0;
                 let target = (x - w / 2.0).clamp(chart.left(), chart.right() - w);
-                let left = anim::smooth_near(ui.ctx(), Id::new("usage_card_x"), target, 22.0, if card_a < 0.05 { 0.0 } else { f32::INFINITY });
+                let left = anim::glide(ui.ctx(), Id::new("usage_card_x"), target, anim::MOVE, if card_a < 0.05 { 0.0 } else { f32::INFINITY });
                 let card = Rect::from_min_size(pos2(left, chart.top() + (1.0 - card_a) * 4.0), vec2(w, 44.0));
                 let mut p = p.clone();
                 p.multiply_opacity(card_a);

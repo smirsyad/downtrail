@@ -1,16 +1,19 @@
 use super::anim::{self, fade, lerp_color};
+use super::trail::{self, Stop};
 use super::app::{Action, App, Filter, RowCache};
 use super::theme::Palette;
 use super::widgets::{self, paint_text, Icon};
 use crate::i18n::{tr, trf};
 use crate::util;
+use crate::model::{NAV_CATEGORIES, NAV_QUEUES, NAV_TAGS, NAV_VIEWS};
 use crate::model::Category;
 use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, ScrollArea, Sense, Shape, Ui};
 
 const ITEM_H: f32 = 30.0;
 /// The usage card's height (with its margins): full, and as a one-line strip.
 const USAGE_FULL_H: f32 = 64.0;
-const USAGE_SMALL_H: f32 = 44.0;
+/// The one-line strip is as tall as the status bar, so their top lines meet.
+const USAGE_SMALL_H: f32 = 30.0;
 
 struct NavItem<'a> {
     filter: Filter,
@@ -106,7 +109,7 @@ impl App {
                 };
 
                 let narrow = self.nav_narrow;
-                section(ui, pal, tr("nav.library"), None, None, narrow);
+                section(ui, pal, tr("nav.library"), None, None, narrow, None);
                 let library = [
                     (Filter::All, Icon::NavAll, tr("nav.all"), all, false),
                     (Filter::Active, Icon::NavDown, tr("nav.downloading"), active, any_active),
@@ -118,7 +121,14 @@ impl App {
                     track(r, filter, self);
                 }
 
-                section(ui, pal, tr("nav.categories"), None, None, narrow);
+                // Folding applies to the full sidebar; the narrow one has dividers, not headings.
+                let closed = self.settings.nav_closed;
+                let open = |bit: u8| closed & bit == 0 || narrow > 0.5;
+                let mut toggled = 0u8;
+                if section(ui, pal, tr("nav.categories"), None, None, narrow, Some(open(NAV_CATEGORIES))).2 {
+                    toggled |= NAV_CATEGORIES;
+                }
+                widgets::reveal(ui, Id::new("nav_cats_fold"), open(NAV_CATEGORIES), |ui| {
                 for c in Category::all() {
                     let count = cache.counts.categories.get(&c).copied().unwrap_or(0);
                     let filter = Filter::Category(c);
@@ -138,25 +148,33 @@ impl App {
                     let r = self.nav_item(ui, pal, item, now);
                     track(r, filter, self);
                 }
+                });
 
                 // Tags, once any download has one (or a tag view is open). The section folds in
                 // and out instead of appearing in one frame.
                 let tags = cache.counts.tags.clone();
                 let show_tags = !tags.is_empty() || matches!(self.filter, Filter::Tag(_));
                 widgets::reveal(ui, Id::new("nav_tags_sec"), show_tags, |ui| {
-                    section(ui, pal, tr("nav.tags"), None, None, narrow);
+                    if section(ui, pal, tr("nav.tags"), None, None, narrow, Some(open(NAV_TAGS))).2 {
+                        toggled |= NAV_TAGS;
+                    }
+                    widgets::reveal(ui, Id::new("nav_tags_fold"), open(NAV_TAGS), |ui| {
                     for (name, count) in &tags {
                         let filter = Filter::Tag(crate::model::tag_id(name));
                         let item = NavItem { filter, icon: Icon::Tag, label: name, count: *count, live: false, visible: true, tip: None, ring: None, sub: None, queue_toggle: None };
                         let r = self.nav_item(ui, pal, item, now);
                         track(r, filter, self);
                     }
+                    });
                 });
 
                 // Saved views.
                 let views = self.settings.views.clone();
                 widgets::reveal(ui, Id::new("nav_views_sec"), !views.is_empty(), |ui| {
-                    section(ui, pal, tr("nav.views"), None, None, narrow);
+                    if section(ui, pal, tr("nav.views"), None, None, narrow, Some(open(NAV_VIEWS))).2 {
+                        toggled |= NAV_VIEWS;
+                    }
+                    widgets::reveal(ui, Id::new("nav_views_fold"), open(NAV_VIEWS), |ui| {
                     for (i, v) in views.iter().enumerate() {
                         let filter = Filter::View(i as u16);
                         // While a view is open, its count is how many downloads it shows.
@@ -165,19 +183,27 @@ impl App {
                         let r = self.nav_item(ui, pal, item, now);
                         track(r, filter, self);
                     }
+                    });
                 });
 
-                let (gear, plus) = section(ui, pal, tr("nav.queues"), Some(tr("nav.manage_queues")), Some(tr("nav.add_queue")), narrow);
+                let (gear, plus, fold) = section(ui, pal, tr("nav.queues"), Some(tr("nav.manage_queues")), Some(tr("nav.add_queue")), narrow, Some(open(NAV_QUEUES)));
+                if fold {
+                    toggled |= NAV_QUEUES;
+                }
                 if gear {
                     self.actions.push(Action::OpenQueues);
                 }
                 if plus {
                     // A new queue, opened in the Queues dialog ready to name.
+                    if !open(NAV_QUEUES) {
+                        toggled |= NAV_QUEUES;
+                    }
                     let n = self.queues.len() + 1;
                     let id = self.engine.add_queue(&trf("q.new_name", &[("n", &n)]));
                     self.queues = self.engine.queues();
                     self.queue_dialog = Some(super::dialogs::QueueDialog::new(id));
                 }
+                widgets::reveal(ui, Id::new("nav_queues_fold"), open(NAV_QUEUES), |ui| {
                 for q in self.queues.clone() {
                     let count = cache.counts.queues.get(&q.id).copied().unwrap_or(0);
                     let filter = Filter::Queue(q.id);
@@ -200,6 +226,13 @@ impl App {
                     let r = self.nav_item(ui, pal, item, now);
                     track(r, filter, self);
                 }
+                });
+                if toggled != 0 {
+                    let mut st = self.settings.clone();
+                    st.nav_closed ^= toggled;
+                    self.engine.update_settings(st.clone());
+                    self.settings = st;
+                }
                 ui.add_space(12.0);
 
                 // Sliding selection indicator, painted beneath the items.
@@ -207,17 +240,7 @@ impl App {
                     let top = origin + anim::smooth(&ctx, Id::new("nav_ind"), sr.top() - origin, 16.0);
                     let h = anim::smooth(&ctx, Id::new("nav_ind_h"), sr.height(), 16.0);
                     let rect = Rect::from_min_size(pos2(sr.left(), top), vec2(sr.width(), h));
-                    ui.painter().set(
-                        slot,
-                        Shape::Vec(vec![
-                            Shape::rect_filled(rect, 8.0, pal.accent_soft),
-                            Shape::rect_filled(
-                                Rect::from_min_size(pos2(rect.left(), rect.top() + 8.0), vec2(3.0, rect.height() - 16.0)),
-                                2.0,
-                                pal.accent,
-                            ),
-                        ]),
-                    );
+                    ui.painter().set(slot, Shape::rect_filled(rect, 8.0, pal.accent_soft));
                 }
             });
         self.nav_content_h = out.content_size.y;
@@ -231,7 +254,9 @@ impl App {
     /// only the bars are left, and the tooltip carries the amounts.
     fn usage_card(&mut self, ui: &mut Ui, pal: &Palette, h: f32, full: f32) {
         let avail = ui.available_rect_before_wrap();
-        let rect = Rect::from_min_max(pos2(avail.left() + 4.0, avail.bottom() - h + 6.0), pos2(avail.right() - 4.0, avail.bottom() - 6.0));
+        // The strip has less air around it than the full card.
+        let inset = egui::lerp(3.0..=6.0, full);
+        let rect = Rect::from_min_max(pos2(avail.left() + 4.0, avail.bottom() - h + inset), pos2(avail.right() - 4.0, avail.bottom() - inset));
         if rect.width() < 30.0 {
             return;
         }
@@ -244,8 +269,9 @@ impl App {
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
         let hover = anim::bool_anim(ui.ctx(), id.with("h"), resp.hovered(), 16.0);
         let p = ui.painter();
-        p.rect_filled(rect, 10.0, lerp_color(pal.surface2, pal.row_hover, hover * 0.8));
-        p.rect_stroke(rect, 10.0, egui::Stroke::new(1.0f32, pal.border), egui::StrokeKind::Inside);
+        // As a strip, on the same pixel row as the status bar's top line.
+        p.hline(rect.x_range(), rect.top() - egui::lerp(2.5..=3.0, full),egui::Stroke::new(1.0f32, pal.border));
+        p.rect_filled(rect, 10.0, fade(pal.row_hover, hover));
         if resp.has_focus() {
             widgets::focus_ring(p, rect, 10.0, pal);
         }
@@ -273,8 +299,8 @@ impl App {
         let (bw, gap) = (bw * k, gap * k);
         let bars_w = natural * k;
         let left = egui::lerp(rect.right() - 12.0 - bars_w..=rect.center().x - bars_w / 2.0, n);
-        let base = rect.bottom() - egui::lerp(9.0..=11.0, full);
-        let top = rect.top() + egui::lerp(9.0..=11.0, full);
+        let base = rect.bottom() - egui::lerp(5.0..=11.0, full);
+        let top = rect.top() + egui::lerp(5.0..=11.0, full);
         for (k, (_, v)) in days.iter().enumerate() {
             let bx = left + k as f32 * (bw + gap);
             let bh = ((*v as f32 / max) * (base - top)).max(2.0);
@@ -332,33 +358,36 @@ impl App {
         let wide = 1.0 - n;
         let nudge = (hover * 2.0 + s * 2.0) * wide;
         let icon_at = pos2(egui::lerp(rect.left() + 18.0..=rect.center().x, n) + nudge, rect.center().y);
-        // A thin ring around the icon fills with the running downloads' overall progress.
-        let ring_vis = anim::bool_anim(&ctx, id.with("ring"), item.ring.is_some(), 8.0);
-        if ring_vis > 0.01 {
-            let frac = anim::smooth_live(&ctx, id.with("ring_p"), item.ring.unwrap_or(1.0), 3.0).clamp(0.0, 1.0);
-            let r = 10.5;
-            painter.circle_stroke(icon_at, r, egui::Stroke::new(1.6f32, fade(pal.track, ring_vis * alpha)));
-            if frac > 0.002 {
-                let steps = (48.0 * frac).ceil().max(2.0) as usize;
-                let pts: Vec<egui::Pos2> = (0..=steps)
-                    .map(|k| {
-                        let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * frac * k as f32 / steps as f32;
-                        icon_at + egui::vec2(a.cos(), a.sin()) * r
-                    })
-                    .collect();
-                painter.add(egui::Shape::line(pts, egui::Stroke::new(1.8f32, fade(pal.accent, ring_vis * alpha))));
+        // The views and queues that are about state wear the same marks as the trail; the
+        // Downloading ring fills with the running downloads' overall progress.
+        let state = match item.icon {
+            // Accent only while something is downloading.
+            Icon::NavDown if !item.live => Some(Stop::Idle),
+            Icon::NavDown => {
+                let frac = anim::smooth_live(&ctx, id.with("ring_p"), item.ring.unwrap_or(0.0), 3.0).clamp(0.0, 1.0);
+                Some(Stop::Running(frac))
             }
-        }
+            Icon::NavDone => Some(Stop::Done),
+            // Unfinished also holds failed and not-started downloads, so it isn't the pause
+            // mark: amber means paused and nothing else.
+            Icon::NavWaiting => Some(Stop::Waiting),
+            Icon::NavQueue if item.live => Some(Stop::Running(0.0)),
+            Icon::NavQueue => Some(Stop::Waiting),
+            _ => None,
+        };
         if drop_t > 0.01 {
             painter.rect_filled(rect.shrink(1.0), 8.0, fade(pal.accent_soft, drop_t));
             painter.rect_stroke(rect.shrink(1.0), 8.0, egui::Stroke::new(1.5f32, fade(pal.accent, drop_t)), egui::StrokeKind::Inside);
         }
         // Monochrome: quiet grey, a little brighter on hover, the accent on the selected item.
-        // The shapes tell the items apart; colour is kept for state (the progress ring, the
-        // live dot).
+        // The shapes tell the items apart; colour is kept for state (the marks).
         let idle = lerp_color(pal.text_dim, pal.text, hover * 0.6);
         let icon_col = lerp_color(idle, pal.accent, s);
-        widgets::paint_icon_anim(&painter, icon_at, 15.0 * widgets::press_pop(&ctx, &resp), item.icon, fade(icon_col, alpha), hover, 0.0);
+        let pop = widgets::press_pop(&ctx, &resp);
+        match state {
+            Some(stop) => trail::mark(&painter, pal, icon_at, 8.0 * pop, stop, if selected { pal.accent_soft } else { pal.sidebar }, alpha),
+            None => widgets::paint_icon_anim(&painter, icon_at, 15.0 * pop, item.icon, fade(icon_col, alpha), hover, 0.0),
+        }
         // The count rolls smoothly towards its new value.
         let count = anim::smooth(&ctx, id.with("cnt"), item.count as f32, 9.0).round() as i64;
         let galley = painter.layout_no_wrap(count.to_string(), FontId::proportional(11.0), pal.text_faint);
@@ -386,9 +415,9 @@ impl App {
         let toggle_a = anim::bool_anim(&ctx, id.with("qbtn"), item.queue_toggle.is_some() && (resp.hovered() || ctx.rect_contains_pointer(ui.layer_id(), rect)) && wide > 0.5, 16.0);
         // Where the right-hand things start: the count pill, or the button while it shows.
         let right_edge = pill.left().min(egui::lerp(pill.left()..=rect.right() - 34.0, toggle_a));
-        // The label gets all the room up to the count pill (and the live dot, if shown).
+        // The label gets all the room up to the count pill.
         let label_x = rect.left() + 38.0 + nudge;
-        let label_end = right_edge - if item.live { 20.0 } else { 8.0 };
+        let label_end = right_edge - 8.0;
         let label_col = fade(lerp_color(pal.text_dim, pal.text, s.max(hover)), alpha * wide);
         // A zero count says nothing; it fades away (kept on the selected item).
         let pill_a = anim::bool_anim(&ctx, id.with("pill"), item.count > 0 || selected, 10.0) * (1.0 - toggle_a);
@@ -426,17 +455,6 @@ impl App {
             }
         }
 
-        if item.live {
-            let d = pos2(right_edge - 10.0, rect.center().y).lerp(pos2(rect.center().x + 10.0, rect.top() + 8.0), n);
-            if anim::enabled() {
-                // No repaint request here: the app already redraws every frame while downloading,
-                // and an idle app should not spin just to animate a dot.
-                let p = ((now * 0.9) % 1.0) as f32;
-                widgets::dot(&painter, d, 3.0 + 5.0 * p, fade(pal.success, 0.45 * (1.0 - p)));
-            }
-            widgets::dot(&painter, d, 3.0, pal.success);
-        }
-
         // Keyboard: the arrow keys move the focus along the sidebar (egui does that for focused
         // widgets); Enter or Space opens the focused item.
         let open = resp.clicked() || (resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space)));
@@ -469,26 +487,46 @@ impl App {
 /// Section heading. With `action_tip` it gets a gear button, with `add_tip` a "+" beside it;
 /// returns whether each was clicked. In a narrow window (`narrow` 1) the heading becomes a
 /// short divider and the buttons hide.
-fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, add_tip: Option<&str>, narrow: f32) -> (bool, bool) {
+fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, add_tip: Option<&str>, narrow: f32, open: Option<bool>) -> (bool, bool, bool) {
     ui.add_space(6.0);
     let (r, head) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
     head.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title));
     let wide = 1.0 - narrow;
+    // A heading that folds its section: the whole title side is the button.
+    let mut toggled = false;
+    let mut lit = 0.0;
+    let mut hit = r;
+    if let Some(open) = open.filter(|_| narrow <= 0.5) {
+        hit.max.x -= if action_tip.is_some() { 50.0 } else { 0.0 };
+        let id = Id::new(("section_fold", title));
+        let resp = ui.interact(hit, id, Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, title));
+        lit = anim::bool_anim(ui.ctx(), id.with("h"), resp.hovered(), 16.0);
+        if resp.has_focus() {
+            super::widgets::focus_ring(ui.painter(), hit, 6.0, pal);
+        }
+        toggled = resp.clicked();
+    }
     if wide > 0.01 {
-        ui.painter().text(
-            pos2(r.left() + 8.0, r.center().y),
-            Align2::LEFT_CENTER,
-            title.to_uppercase(),
-            FontId::proportional(11.0),
-            fade(pal.text_faint, wide),
-        );
+        let col = fade(lerp_color(pal.text_faint, pal.text_dim, lit), wide);
+        let text = ui.painter().text(pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER, title, FontId::proportional(12.0), col);
+        if let Some(open) = open {
+            // A chevron: down when open, turning to point right when folded.
+            let t = anim::bool_anim(ui.ctx(), Id::new(("section_chev", title)), open, 16.0);
+            let (s, c) = ((1.0 - t) * -std::f32::consts::FRAC_PI_2).sin_cos();
+            let at = pos2(text.right() + 10.0, r.center().y);
+            let rot = |x: f32, y: f32| at + vec2(x * c - y * s, x * s + y * c);
+            let st = egui::Stroke::new(1.4f32, col);
+            ui.painter().line_segment([rot(-3.5, -1.5), rot(0.0, 2.0)], st);
+            ui.painter().line_segment([rot(0.0, 2.0), rot(3.5, -1.5)], st);
+        }
     }
     if narrow > 0.01 {
         let half = 10.0;
         ui.painter().hline((r.center().x - half)..=(r.center().x + half), r.center().y, egui::Stroke::new(1.0f32, fade(pal.border, narrow)));
     }
     if narrow > 0.5 {
-        return (false, false);
+        return (false, false, false);
     }
     let button = |x: f32, tip: &str, key: &str, draw: &dyn Fn(&egui::Painter, egui::Pos2, f32, Color32)| -> bool {
         let br = Rect::from_center_size(pos2(x, r.center().y), vec2(22.0, 22.0));
@@ -518,5 +556,5 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
             p.line_segment([rot(0.0, -5.0), rot(0.0, 5.0)], st);
         })
     });
-    (gear, plus)
+    (gear, plus, toggled)
 }

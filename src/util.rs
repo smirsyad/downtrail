@@ -566,3 +566,19 @@ mod pattern_tests {
         assert_eq!(apply_name_template("{site}/{name}", "photo.jpg", 1, 1, u), sanitize_filename("example.com/photo.jpg"));
     }
 }
+
+/// The file's SHA-256 as hex.
+pub fn file_sha256(path: &std::path::Path) -> std::io::Result<String> {
+    use sha2::Digest;
+    let mut hash = sha2::Sha256::new();
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        match file.read(&mut buf)? {
+            0 => break,
+            n => hash.update(&buf[..n]),
+        }
+    }
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}

@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+## 0.4.1 (2026-12-23)
+
+A new main window, "the trail", plus picking files out of a .zip before downloading it, finishing by a time, a download button on web video players, and a download engine that holds up better.
+
+- New main window: one line runs from Add down the list to the speed. Each download has a mark on it that says its state by shape and colour; with the list sorted by date added, "Up next" and "Now" come before the dates. Running downloads are the strongest thing there, in the accent colour, and finished ones are quieter.
+- The list shows "Added" beside the line and no Status column; only what the mark can't say (waiting, paused, a failure) is written under the name. Right-click the header to turn the column back on. One button appears on hover (pause, resume, open or locate); the rest is in the right-click menu and the details panel.
+- The details panel is in three columns: the name and buttons, what the row doesn't show (link, folder, connections, resume, finish time, checksum, signature), and the speed graph.
+- The speed graph shows the current speed and the span it covers, marks your speed limit with a dashed line and reads off any point you point at. A finished download with no curve left shows its average speed and time.
+- The sidebar runs the full height, its sections fold, and its headings are in sentence case. The counts left the status bar, which now shows the speed, limit and time left.
+- Choose files inside a remote .zip: when the server can send parts of a file, New download lists what is in the archive and downloads only the files you tick, each checked against the archive's CRC-32 and marked as from the internet.
+- Finish by a time: give a download (right-click) or a queue a time to be done by. It holds the speed to just enough, lifts the hold if it falls behind, and says when the time can't be kept.
+- Settings → Network: "Slow down while other apps use the network" (off by default).
+- The details panel says who signed a finished program or installer, or that it is unsigned or was changed after signing.
+- Right-click → Find duplicates and leftovers: same files twice, installers already run and archives already unpacked. Nothing is deleted without your tick and confirmation.
+- Video thumbnails in New download, also for playlist rows (Settings → Video, on by default). With the video pack on, streams are saved as .mp4 instead of .ts.
+- Search in Settings (Ctrl+F) finds a setting on any tab and shows it.
+- A damaged download list is no longer read as empty and written over: it is kept aside, the backup copy is loaded, and Downtrail says so.
+- A connection that stalls or falls far behind the others is restarted, and after a server refuses extra connections they are tried again later.
+- Streams keep fetching while one piece is slow, a paused one no longer fetches its sound again, and downloading them no longer rewrites the whole history every two seconds.
+- Animations that move things take a fixed time, so a row gliding a long way no longer jumps at the end.
+- Browser extension 0.1.11: a "Download video" button beside video players, in the page's colours and never over the video (it can be turned off in the extension's settings). The popup shows the extension's version, and the popup and settings match the app.
+- Fixed: speed limits under a few hundred KB/s were not held. Starting a download uses one connection fewer, and finishing one no longer risks a short freeze of the window.
+- Fixed: at the smallest window size, the right-click menu, the queue dialog and the search box no longer run past the edge or over other buttons.
+
 ## 0.4.0 (2026-12-20)
 
 Download video: streams from any page, and YouTube and other video sites through an optional video pack. Also a tidier New download dialog, sizes and a filter in the link list, .rar archives unpacked, and the browser extension in seven languages.

@@ -775,13 +775,15 @@ async fn fetch_piece(
                 let next = tokio::select! { c = stream.next() => c, _ = token.cancelled() => bail!("cancelled") };
                 let Some(chunk) = next else { break };
                 let chunk = chunk.context("connection lost")?;
-                item.limiter.acquire(chunk.len()).await;
-                if let Some(q) = &queue_limit {
-                    q.acquire(chunk.len()).await;
+                for part in chunk.chunks(SLICE) {
+                    item.limiter.acquire(part.len(), token).await;
+                    if let Some(q) = &queue_limit {
+                        q.acquire(part.len(), token).await;
+                    }
+                    inner.global.acquire(part.len(), token).await;
+                    item.counter.fetch_add(part.len() as u64, Relaxed);
+                    data.extend_from_slice(part);
                 }
-                inner.global.acquire(chunk.len()).await;
-                item.counter.fetch_add(chunk.len() as u64, Relaxed);
-                data.extend_from_slice(&chunk);
             }
             if let Some(k) = &piece.key {
                 let key = keys.get(&k.url).ok_or_else(|| anyhow!("the stream's key is missing"))?;
@@ -859,9 +861,15 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
         (job.pieces_done > 0 && job.pieces_total as usize == media.pieces.len() && std::fs::metadata(at).map(|m| m.len() >= job.out_len).unwrap_or(false))
             .then_some((job.pieces_done as usize, job.out_len))
     };
-    let (Some(audio), Some(ffmpeg)) = (companion, ffmpeg) else {
+    let (Some(audio), Some(ffmpeg)) = (companion, ffmpeg.as_ref()) else {
         let resume = resume_for(&media, &path);
-        return fetch_track(inner, item, token, &headers, conns, max_retries, Track { media: &media, path: &path, resume, main: true, base: 0, stage: "video" }).await;
+        fetch_track(inner, item, token, &headers, conns, max_retries, Track { media: &media, path: &path, resume, main: true, base: 0, stage: "video" }).await?;
+        // `ffmpeg` is only there for a video, with the video pack on.
+        let ts = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ts"));
+        if let Some(ffmpeg) = ffmpeg.filter(|_| ts && inner.settings.read().streams_mp4) {
+            save_as_mp4(inner, item, &ffmpeg.path, &path, token).await?;
+        }
+        return Ok(());
     };
 
     // Two tracks: each goes to a part file beside the final one, and ffmpeg joins them.
@@ -870,13 +878,17 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
     let have_both = job.stage == "joining" && video_part.is_file() && audio_part.is_file();
     if !have_both {
         // Video done and waiting for its sound: don't fetch it again.
+        // (Also what says the sound's counters belong to this video file.)
         let video_done = job.stage == "audio" && job.pieces_total as usize == media.pieces.len() && job.pieces_done == job.pieces_total && video_part.is_file();
         if !video_done {
             let resume = resume_for(&media, &video_part);
             fetch_track(inner, item, token, &headers, conns, max_retries, Track { media: &media, path: &video_part, resume, main: true, base: 0, stage: "video" }).await?;
         }
         let video_len = std::fs::metadata(&video_part).map(|m| m.len()).unwrap_or(0);
-        fetch_track(inner, item, token, &headers, conns, max_retries, Track { media: &audio, path: &audio_part, resume: None, main: false, base: video_len, stage: "audio" }).await?;
+        // The sound continues where it stopped too.
+        let resume = (video_done && job.audio_done > 0 && job.audio_total as usize == audio.pieces.len() && std::fs::metadata(&audio_part).is_ok_and(|m| m.len() >= job.audio_len))
+            .then_some((job.audio_done as usize, job.audio_len));
+        fetch_track(inner, item, token, &headers, conns, max_retries, Track { media: &audio, path: &audio_part, resume, main: false, base: video_len, stage: "audio" }).await?;
     }
     if let Some(s) = item.rec.lock().stream.as_mut() {
         s.stage = "joining".into();
@@ -952,10 +964,61 @@ async fn load_companion_audio(inner: &Inner, source: &str, choice: StreamChoice,
     }
 }
 
+/// Turns a finished `.ts` into an `.mp4` beside it, without re-encoding. The `.ts` goes only once
+/// the `.mp4` is whole; when ffmpeg can't do it, the `.ts` stays and the log says why.
+async fn save_as_mp4(inner: &Inner, item: &Item, ffmpeg: &std::path::Path, ts: &std::path::Path, token: &CancellationToken) -> Result<()> {
+    if let Some(s) = item.rec.lock().stream.as_mut() {
+        s.stage = "remuxing".into();
+    }
+    item.touch();
+    inner.mark_dirty();
+    inner.repaint();
+    let part = sibling(ts, "mp4.part");
+    let mut cmd = std::process::Command::new(ffmpeg);
+    cmd.args(["-y", "-nostdin", "-loglevel", "error", "-i"]).arg(ts).args(["-c", "copy", "-movflags", "+faststart", "-f", "mp4"]).arg(&part);
+    let mut failed = run_ffmpeg(cmd, token).await.err().map(|e| e.to_string());
+    if token.is_cancelled() {
+        let _ = std::fs::remove_file(&part);
+        bail!("cancelled");
+    }
+    if failed.is_none() {
+        let dir = ts.parent().unwrap_or_else(|| std::path::Path::new("."));
+        let stem = ts.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "stream".into());
+        let name = util::unique_name(dir, &format!("{stem}.mp4"), |_| false);
+        match util::move_no_replace(&part, &dir.join(&name)) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(ts);
+                let len = std::fs::metadata(dir.join(&name)).map(|m| m.len()).unwrap_or(0);
+                let mut r = item.rec.lock();
+                r.file_name = name;
+                r.segments = vec![Segment { start: 0, end: len, downloaded: len }];
+                r.total_size = Some(len);
+            }
+            Err(e) => failed = Some(e.to_string()),
+        }
+    }
+    match failed {
+        None => item.log(LogEntry::Mp4Saved),
+        Some(why) => {
+            let _ = std::fs::remove_file(&part);
+            item.log(LogEntry::Mp4Kept(why));
+        }
+    }
+    if let Some(s) = item.rec.lock().stream.as_mut() {
+        s.stage.clear();
+    }
+    Ok(())
+}
+
 /// Joins a video file and a sound file into one, without re-encoding.
 async fn join_tracks(ffmpeg: &std::path::Path, video: &std::path::Path, audio: &std::path::Path, out: &std::path::Path, token: &CancellationToken) -> Result<()> {
     let mut cmd = std::process::Command::new(ffmpeg);
     cmd.args(["-y", "-nostdin", "-loglevel", "error", "-i"]).arg(video).arg("-i").arg(audio).args(["-c", "copy"]).arg(out);
+    run_ffmpeg(cmd, token).await.map_err(|e| anyhow::anyhow!("joining the video and sound failed: {e}"))
+}
+
+/// Runs ffmpeg to its end (or stops it with the download); the error is its last line.
+async fn run_ffmpeg(mut cmd: std::process::Command, token: &CancellationToken) -> Result<()> {
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
     tools::no_window(&mut cmd);
     let mut child = cmd.spawn().context("cannot start ffmpeg")?;
@@ -986,7 +1049,7 @@ async fn join_tracks(ffmpeg: &std::path::Path, video: &std::path::Path, audio: &
     let text = reader.join().unwrap_or_default();
     if !status.success() {
         let why = text.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("ffmpeg failed");
-        bail!("joining the video and sound failed: {why}");
+        bail!("{why}");
     }
     Ok(())
 }
@@ -1032,6 +1095,9 @@ async fn fetch_track(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationT
             s.pieces_total = total_pieces as u32;
             s.pieces_done = done as u32;
             s.out_len = out_len;
+            (s.audio_done, s.audio_len, s.audio_total) = (0, 0, 0);
+        } else {
+            (s.audio_done, s.audio_len, s.audio_total) = (done as u32, out_len, total_pieces as u32);
         }
         s.stage = stage.into();
         r.segments = vec![Segment { start: 0, end: (base + out_len).max(1), downloaded: base + out_len }];
@@ -1087,39 +1153,46 @@ async fn fetch_track(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationT
             out_len = data.len() as u64;
         }
     }
-    let mut last_save = Instant::now();
     let pieces: Arc<Vec<Piece>> = Arc::new(media.pieces.clone());
     let window = conns.clamp(1, 16);
-    let mut stream = futures_util::stream::iter(done..total_pieces)
-        .map(|i| {
-            let (inner, item, token, keys, headers, pieces) = (inner.clone(), item.clone(), token.clone(), keys.clone(), headers.clone(), pieces.clone());
-            async move { (i, fetch_piece(&inner, &item, &token, &pieces[i], &keys, &headers, max_retries).await) }
-        })
-        .buffered(window);
-    loop {
-        let next = tokio::select! { n = stream.next() => n, _ = token.cancelled() => bail!("cancelled") };
+    // Pieces are written in order, but a slow one doesn't stop the others: finished pieces
+    // wait in memory, up to a window's worth beyond the ones still coming.
+    let fetch = |i: usize| {
+        let (inner, item, token, keys, headers, pieces) = (inner.clone(), item.clone(), token.clone(), keys.clone(), headers.clone(), pieces.clone());
+        async move { (i, fetch_piece(&inner, &item, &token, &pieces[i], &keys, &headers, max_retries).await) }
+    };
+    let mut coming = futures_util::stream::FuturesUnordered::new();
+    let mut waiting: std::collections::BTreeMap<usize, Result<Vec<u8>>> = std::collections::BTreeMap::new();
+    let mut ask = done;
+    while done < total_pieces {
+        while coming.len() < window && ask < total_pieces && ask < done + window * 2 {
+            coming.push(fetch(ask));
+            ask += 1;
+        }
+        let next = tokio::select! { n = coming.next() => n, _ = token.cancelled() => bail!("cancelled") };
         let Some((i, res)) = next else { break };
-        let data = res?;
-        write(&data, out_len)?;
-        out_len += data.len() as u64;
-        done = i + 1;
-        let est = if done > 0 { (out_len as f64 * total_pieces as f64 / done as f64) as u64 } else { out_len };
-        {
+        waiting.insert(i, res);
+        // A failed piece counts when its turn comes, so everything before it is kept.
+        while let Some(res) = waiting.remove(&done) {
+            let data = res?;
+            write(&data, out_len)?;
+            out_len += data.len() as u64;
+            done += 1;
+            let est = (out_len as f64 * total_pieces as f64 / done as f64) as u64;
             let mut r = item.rec.lock();
-            if let (true, Some(s)) = (main, r.stream.as_mut()) {
-                s.pieces_done = done as u32;
-                s.out_len = out_len;
+            if let Some(s) = r.stream.as_mut() {
+                if main {
+                    (s.pieces_done, s.out_len) = (done as u32, out_len);
+                } else {
+                    (s.audio_done, s.audio_len) = (done as u32, out_len);
+                }
             }
             let end = if done == total_pieces { out_len } else { est.max(out_len + 1) };
             r.segments = vec![Segment { start: 0, end: base + end, downloaded: base + out_len }];
             r.total_size = Some(base + end);
         }
-        if last_save.elapsed() >= Duration::from_secs(2) {
-            inner.mark_dirty();
-            last_save = Instant::now();
-        }
     }
-    drop(stream);
+    drop(coming);
     file.set_len(out_len).context("cannot finish the file")?;
     let mut r = item.rec.lock();
     r.segments = vec![Segment { start: 0, end: base + out_len, downloaded: base + out_len }];
@@ -1158,13 +1231,15 @@ async fn direct(inner: &Inner, item: &Item, token: &CancellationToken, piece: &P
         let next = tokio::select! { c = stream.next() => c, _ = token.cancelled() => { flush(&mut buf, &mut pos)?; bail!("cancelled") } };
         let Some(chunk) = next else { break };
         let chunk = chunk.context("connection lost")?;
-        item.limiter.acquire(chunk.len()).await;
-        if let Some(q) = &queue_limit {
-            q.acquire(chunk.len()).await;
+        for part in chunk.chunks(SLICE) {
+            item.limiter.acquire(part.len(), token).await;
+            if let Some(q) = &queue_limit {
+                q.acquire(part.len(), token).await;
+            }
+            inner.global.acquire(part.len(), token).await;
+            item.counter.fetch_add(part.len() as u64, Relaxed);
+            buf.extend_from_slice(part);
         }
-        inner.global.acquire(chunk.len()).await;
-        item.counter.fetch_add(chunk.len() as u64, Relaxed);
-        buf.extend_from_slice(&chunk);
         if buf.len() >= WRITE_BUF || last.elapsed() >= FLUSH_EVERY {
             flush(&mut buf, &mut pos)?;
             last = Instant::now();

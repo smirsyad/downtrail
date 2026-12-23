@@ -434,7 +434,49 @@ async function selectionLinks(tabId) {
   return { urls, unchecked, more: all.length - urls.length };
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+// The button beside a page's video players (videobutton.js)
+
+/**
+ * Sends what a player plays: its file if it has one, else the page (the app's video pack lists
+ * the qualities), else the stream playlist the page loaded. `message`: why it didn't go.
+ */
+async function sendVideo(msg, tab) {
+  const pageUrl = msg.pageUrl;
+  const tabId = tab && tab.id;
+  let urls = [];
+  let name;
+  if (msg.src) {
+    urls = [msg.src];
+    name = BR.videoName(msg.src, msg.title);
+  } else {
+    const s = await BR.settings();
+    let info = await BR.ping(s.port);
+    if (!info && s.openApp && (await BR.openApp(s.port))) info = await BR.ping(s.port);
+    if (!info) return { ok: false, message: BR.t("errNotRunning") };
+    if (info.video && BR.pageVideoOk(pageUrl)) urls = [pageUrl];
+    else if (msg.streams && msg.streams.length) urls = [msg.streams[0]];
+    else return { ok: false, message: BR.t("vidNeedPack") };
+  }
+  const res = await handoff(urls, { name, referrer: pageUrl, tabId, clicked: true });
+  return res.ok ? res : { ok: false, message: BR.errorText(res.error) };
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg && msg.type === "videoCan") {
+    BR.settings()
+      .then((s) => BR.ping(s.port))
+      .then((info) => reply({ video: !!(info && info.video) }));
+    return true;
+  }
+  if (msg && msg.type === "videoFrame") {
+    // A frame that is all player: the page around it has room for the button.
+    if (sender.tab) chrome.tabs.sendMessage(sender.tab.id, { type: "videoFrame", frameUrl: sender.url, info: msg.info }, { frameId: 0 }).catch(() => {});
+    return false;
+  }
+  if (msg && msg.type === "videoSend") {
+    sendVideo(msg, sender.tab).then(reply);
+    return true;
+  }
   if (msg && msg.type === "grab") {
     grabLinks(msg.tabId).then(reply);
     return true; // async reply

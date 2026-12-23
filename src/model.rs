@@ -221,6 +221,20 @@ pub struct DownloadRecord {
     /// Result of that check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksum_ok: Option<bool>,
+    /// Filled in for finished programs and installers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<Signature>,
+    /// The folder this archive was unpacked into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unpacked_to: Option<String>,
+    /// Set when this is one file out of a .zip at `url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zip: Option<ZipJob>,
+    /// Be done by this time (Unix seconds): the speed is held to just enough for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_by: Option<i64>,
+    #[serde(skip)]
+    pub pace: PaceState,
     /// Where `checksum` was found (None: typed in by the user).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksum_source: Option<ChecksumSource>,
@@ -240,6 +254,21 @@ pub struct DownloadRecord {
     /// A video from a site (YouTube and others), fetched by yt-dlp from the video pack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<VideoJob>,
+}
+
+/// One file inside an archive on a server: where its bytes are and what they should add up to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ZipJob {
+    /// Its path inside the archive, made safe (forward slashes).
+    pub name: String,
+    /// Where its local header starts.
+    pub offset: u64,
+    /// Bytes in the archive, and unpacked.
+    pub comp: u64,
+    pub size: u64,
+    pub crc: u32,
+    /// 0 stored, 8 deflated.
+    pub method: u16,
 }
 
 /// A video-site download: the page, what was chosen, and what it is doing now.
@@ -285,12 +314,42 @@ pub struct StreamJob {
     pub out_len: u64,
     #[serde(default)]
     pub pieces_total: u32,
+    /// The same three for a separate sound track.
+    #[serde(default)]
+    pub audio_done: u32,
+    #[serde(default)]
+    pub audio_len: u64,
+    #[serde(default)]
+    pub audio_total: u32,
     /// The part being fetched now ("video", "audio", "joining"), for the details panel.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub stage: String,
     /// The quality in words ("1080p"), once known.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub quality: String,
+}
+
+/// Whether a "Finish by" time can be kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaceState {
+    #[default]
+    Ok,
+    /// Not at the speed the line manages.
+    Late,
+    /// The server didn't say how big it is, so there is nothing to work out.
+    SizeUnknown,
+}
+
+/// What Windows says about the signature inside a program or installer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Signature {
+    /// Signed, and Windows trusts the certificate. The signer's name.
+    Signed(String),
+    /// Signed, but the certificate isn't one Windows trusts (or has run out unstamped).
+    Untrusted(String),
+    Unsigned,
+    /// The file changed after it was signed.
+    Broken,
 }
 
 /// Where a download's expected checksum came from when Downtrail found it by itself.
@@ -466,6 +525,9 @@ pub struct Queue {
     /// Shared by all of this queue's running downloads (KB/s, 0 = none).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub speed_limit_kbps: u64,
+    /// Be done by this time of day (minutes past midnight) once started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_at: Option<u16>,
     /// When it finishes: 0 nothing, 1 sleep, 2 shut down (after a 30-second countdown that can
     /// be cancelled, and once no other download is running).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -490,6 +552,7 @@ impl Queue {
             max_concurrent: 2,
             schedule: Schedule::default(),
             speed_limit_kbps: 0,
+            finish_at: None,
             when_done: 0,
             active: false,
             ran: false,
@@ -571,12 +634,20 @@ impl ThemeId {
     }
 }
 
+/// The sidebar sections that fold, as bits of `Settings::nav_closed`.
+pub const NAV_CATEGORIES: u8 = 1;
+pub const NAV_TAGS: u8 = 2;
+pub const NAV_VIEWS: u8 = 4;
+pub const NAV_QUEUES: u8 = 8;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub download_dir: PathBuf,
     pub connections: u8,
     pub speed_limit_enabled: bool,
+    /// Slow down while other apps use the network.
+    pub polite: bool,
     pub speed_limit_kbps: u64,
     pub max_retries: u32,
     pub theme: ThemeId,
@@ -622,6 +693,8 @@ pub struct Settings {
     pub ui_zoom: f32,
     /// Height of the details panel (drag its top edge).
     pub details_h: f32,
+    /// Sidebar sections folded shut (`NAV_*` bits).
+    pub nav_closed: u8,
     /// The details panel's last tab (Info, Connections, Log).
     pub details_tab: usize,
     /// The fastest total speed seen (bytes/s), for the "New best" moment.
@@ -687,6 +760,10 @@ pub struct Settings {
     pub js_path: String,
     /// Videos become MP4 where the streams allow it (else the original file type).
     pub prefer_mp4: bool,
+    /// A finished HLS `.ts` is converted to `.mp4`, when the video pack's ffmpeg is there.
+    pub streams_mp4: bool,
+    /// New download shows a video's picture (one request to the site's image server).
+    pub video_thumbs: bool,
     /// While paused for a metered connection or battery: only downloads of at least this many MB
     /// wait; smaller ones go on (0: every download waits).
     pub policy_min_mb: u32,
@@ -765,6 +842,7 @@ impl Default for Settings {
             download_dir,
             connections: 8,
             speed_limit_enabled: false,
+            polite: false,
             speed_limit_kbps: 2048,
             max_retries: 5,
             theme: ThemeId::Graphite,
@@ -790,7 +868,8 @@ impl Default for Settings {
             sort_by_type: false,
             check_updates: true,
             ui_zoom: 1.0,
-            details_h: 246.0,
+            details_h: 200.0,
+            nav_closed: 0,
             details_tab: 0,
             collapsed_groups: 0,
             best_speed: 0.0,
@@ -822,6 +901,8 @@ impl Default for Settings {
             ffmpeg_path: String::new(),
             js_path: String::new(),
             prefer_mp4: true,
+            streams_mp4: true,
+            video_thumbs: true,
             policy_min_mb: 0,
             ytdlp_checked: 0,
         }

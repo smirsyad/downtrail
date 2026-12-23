@@ -21,7 +21,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 
 # Files shipped in the package; anything else in the folder is left out.
 $files = @(
-  "background.js", "shared.js", "popup.html", "popup.js", "options.html", "options.js", "style.css",
+  "background.js", "videobutton.js", "shared.js", "popup.html", "popup.js", "options.html", "options.js", "style.css",
   "icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-128.png"
 )
 # Translations: one messages.json per language (manifest default_locale is en).

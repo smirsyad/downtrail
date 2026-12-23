@@ -3,6 +3,7 @@
 use super::anim::{self, fade, lerp_color, mix};
 use super::app::{Action, App, Filter, RowCache, RowData};
 use super::theme::Palette;
+use super::trail;
 use super::widgets::{self, icon_button, paint_icon, Icon};
 use crate::engine::IntegrationState;
 use crate::i18n::{tr, trf};
@@ -135,7 +136,12 @@ impl App {
         let toolbar = Rect::from_min_max(pos2(brand.right() + 1.0, bar.top()), bar.max);
         ui.scope_builder(egui::UiBuilder::new().max_rect(toolbar).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.add_space(12.0);
+            // Centred on the line that starts under it.
+            ui.add_space(trail::X - 16.0 - 1.0);
+            let x = brand.right() + trail::X;
+            if cache.has_trail() {
+                trail::line(ui.painter(), pal, x, bar.center().y + 16.0, bar.bottom(), false);
+            }
             self.actions_left(ui, pal, cache);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -146,6 +152,9 @@ impl App {
                 } else {
                     ui.add_space(8.0);
                 }
+                // Little room left (the smallest window with long labels): the two dialogs that
+                // have other ways in (F1, Ctrl+Q and the sidebar) give theirs to the search.
+                let tight = ui.available_width() < 300.0;
                 // Dialogs at the far end; the panel toggle, which changes the layout, beside
                 // the search box with a small gap between the two kinds.
                 if icon_button(ui, pal, Id::new("tb_settings"), Icon::Gear, tr("tb.settings_tip"), true, false).clicked() {
@@ -153,10 +162,10 @@ impl App {
                 }
                 // Keyboard shortcuts (also F1).
                 let keys_tip = format!("{} (F1)", tr("keys.title"));
-                if icon_button(ui, pal, Id::new("tb_keys"), Icon::Keyboard, &keys_tip, true, false).clicked() {
+                if !tight && icon_button(ui, pal, Id::new("tb_keys"), Icon::Keyboard, &keys_tip, true, false).clicked() {
                     self.actions.push(Action::ShowShortcuts);
                 }
-                if icon_button(ui, pal, Id::new("tb_queues"), Icon::Calendar, tr("tb.queues_tip"), true, false).clicked() {
+                if !tight && icon_button(ui, pal, Id::new("tb_queues"), Icon::Calendar, tr("tb.queues_tip"), true, false).clicked() {
                     self.actions.push(Action::OpenQueues);
                 }
                 ui.add_space(8.0);
@@ -192,9 +201,6 @@ impl App {
         }
         ui.add_space(8.0);
 
-        // Selection actions share one subtle pill.
-        let slot = ui.painter().add(egui::Shape::Noop);
-        let start = ui.cursor().left();
         if icon_button(ui, pal, Id::new("tb_resume"), Icon::Play, resume_tip, can_resume, false).clicked() {
             if none {
                 self.engine.resume_all();
@@ -223,9 +229,6 @@ impl App {
         if del.clicked() {
             self.actions.push(Action::Remove(ids.clone()));
         }
-        let end = ui.cursor().left() - 4.0;
-        let group = Rect::from_min_max(pos2(start - 3.0, ui.max_rect().center().y - 17.0), pos2(end + 3.0, ui.max_rect().center().y + 17.0));
-        ui.painter().set(slot, egui::Shape::rect_filled(group, 12.0, pal.surface2));
 
         // Start (or stop) the queue in view: shown only while that does something, i.e. the
         // queue runs or has downloads waiting to start. It says what it does and how many.
@@ -278,18 +281,15 @@ impl App {
         let id = Id::new("search_box");
         let focused = ctx.memory(|m| m.has_focus(id));
         let wide = focused || !self.search.is_empty();
-        let room = (ui.available_width() - 20.0).max(120.0);
+        let room = (ui.available_width() - 12.0).max(60.0);
         let w = anim::smooth(&ctx, id.with("w"), if wide { 300.0f32.min(room) } else { 250.0f32.min(room) }, 14.0);
         let f = anim::bool_anim(&ctx, id.with("f"), focused, 14.0);
         let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
         let painter = ui.painter();
-        painter.rect_filled(rect, 9.0, pal.input);
-        painter.rect_stroke(
-            rect,
-            9.0,
-            Stroke::new(1.0 + f * 0.5, lerp_color(pal.border, pal.accent, f)),
-            StrokeKind::Inside,
-        );
+        painter.rect_filled(rect, 9.0, lerp_color(pal.row_hover, pal.input, f));
+        if f > 0.01 {
+            painter.rect_stroke(rect, 9.0, Stroke::new(1.5f32, fade(pal.accent, f)), StrokeKind::Inside);
+        }
         widgets::paint_icon_anim(painter, pos2(rect.left() + 18.0, rect.center().y), 13.0, Icon::Search, lerp_color(pal.text_faint, pal.accent, f), f, 0.0);
         // A field exactly one text row tall, centred on the icon's line, so the text and
         // placeholder share the icon's centre in every language and font.
@@ -597,8 +597,9 @@ impl App {
 
     pub(crate) fn status_bar(&mut self, ui: &mut Ui, pal: &Palette, cache: &RowCache, now: f64) {
         let ctx = ui.ctx().clone();
-        let rect = ui.max_rect();
-        ui.allocate_rect(rect, Sense::hover());
+        let full = ui.max_rect();
+        ui.allocate_rect(full, Sense::hover());
+        let rect = full.with_max_x(full.right() - 14.0);
         let painter = ui.painter().clone();
         let font = FontId::proportional(12.0);
         let text_h = ctx.fonts(|f| f.row_height(&font));
@@ -608,9 +609,10 @@ impl App {
         let mid = top + text_h * 0.55;
         let narrow = self.nav_narrow > 0.5;
         let c = &cache.counts;
-        let (active, waiting, done) = (c.active, c.waiting, c.done);
+        let active = c.active;
         let lit = anim::bool_anim(&ctx, Id::new("sb_lit"), active > 0, 8.0);
 
+        painter.hline(full.x_range(), full.top() + 0.5, Stroke::new(1.0f32, pal.border));
         // Overall progress of the running downloads (with known sizes) and what's left in total.
         let (mut got, mut size, mut remaining) = (0u64, 0u64, 0u64);
         for r in &cache.rows {
@@ -625,12 +627,13 @@ impl App {
                 }
             }
         }
-        // A thin line along the top edge: all running downloads together, in the brand gradient.
+        // A thin line along the top edge: all running downloads together. On a track the whole
+        // way across, so that a first percent reads as progress and not as a stray mark.
         if size > 0 && lit > 0.01 {
             let f = anim::smooth_live(&ctx, Id::new("sb_progress"), got as f32 / size as f32, 4.0);
-            let full = ctx.screen_rect().x_range();
-            let line = Rect::from_min_max(pos2(full.min, rect.top() - 0.5), pos2(full.min + (full.max - full.min) * f, rect.top() + 1.5));
-            widgets::paint_brand_gradient(&painter, line, lit);
+            let track = Rect::from_min_max(full.left_top(), pos2(full.right(), full.top() + 2.0));
+            painter.rect_filled(track, 0.0, fade(pal.track, lit));
+            painter.rect_filled(track.with_max_x(full.left() + full.width() * f), 0.0, fade(pal.accent, lit));
         }
 
         // A clickable piece of the bar: highlight on hover (painted under its text), pointer,
@@ -713,35 +716,6 @@ impl App {
             rx = r.left() - 18.0;
             right_start = r.left();
         }
-        // Next scheduled queue start.
-        let next_text = match (next_queue_start(&self.queues), narrow) {
-            (Some((name, when)), false) => {
-                let today = chrono::Local::now().date_naive();
-                let time = when.format("%H:%M").to_string();
-                let when_text = if when.date() == today {
-                    time
-                } else if when.date() == today.succ_opt().unwrap_or(today) {
-                    trf("sb.tomorrow", &[("time", &time)])
-                } else {
-                    when.format("%a %H:%M").to_string()
-                };
-                Some(trf("sb.next", &[("name", &name), ("when", &when_text)]))
-            }
-            _ => None,
-        };
-        if let Some((text, a)) = self.sb_fade(&ctx, "next", next_text) {
-            let g = galley(text, fade(pal.text_faint, a));
-            let x0 = anim::smooth(&ctx, Id::new("sb_x_next"), rx - g.size().x, 14.0);
-            let r = Rect::from_min_size(pos2(x0, top), g.size());
-            if r.left() > rect.left() + 360.0 {
-                if hit(ui, "next", r, tr("sb.next_tip")).clicked() {
-                    self.actions.push(Action::OpenQueues);
-                }
-                painter.galley(r.min, g, pal.text_faint);
-                rx = r.left() - 18.0;
-                right_start = r.left();
-            }
-        }
         // Failed downloads waiting for their automatic retry (click: the unfinished ones).
         let retry_text = (cache.counts.retrying > 0).then(|| trf("sb.retrying", &[("n", &cache.counts.retrying)]));
         if let Some((text, a)) = self.sb_fade(&ctx, "retry", retry_text) {
@@ -800,6 +774,21 @@ impl App {
             rx = r.left() - 18.0;
             right_start = r.left();
         }
+        // Holding back because something else is using the network (click: the switch).
+        let polite_text = self.engine.slowed_for_others().then(|| tr("sb.polite").to_string());
+        if let Some((text, a)) = self.sb_fade(&ctx, "polite", polite_text) {
+            let g = galley(text, fade(pal.warning, a));
+            let x0 = anim::smooth(&ctx, Id::new("sb_x_polite"), rx - g.size().x, 14.0);
+            let r = Rect::from_min_size(pos2(x0, top), g.size());
+            if r.left() > rect.left() + 360.0 {
+                if hit(ui, "polite", r, tr("sb.polite_tip")).clicked() {
+                    self.actions.push(Action::OpenSettingsTab(1));
+                }
+                painter.galley(r.min, g, pal.warning);
+                rx = r.left() - 18.0;
+                right_start = r.left();
+            }
+        }
         // "Then: shut down" while that's armed in the tray menu; click to cancel.
         let after = super::tray::after_done();
         let after_text = (after != 0).then(|| format!("{}  ✕", if after == 2 { tr("sb.after_shutdown") } else { tr("sb.after_sleep") }));
@@ -815,15 +804,23 @@ impl App {
             right_start = r.left();
         }
 
-        // ---- Left side.
-        let mut x = rect.left();
+        // ---- Left side. It begins on the trail: the line ends at the speed arrow.
+        let trail_x = full.left() + trail::X;
+        if self.details_shown > 0.0 {
+            // Faint, as it is across the details panel above.
+            painter.vline(trail_x, full.top()..=mid - 9.0, Stroke::new(2.0f32, trail::faint_color(pal)));
+        } else if cache.has_trail() {
+            trail::line(&painter, pal, trail_x, full.top(), mid - 9.0, false);
+        }
+        painter.circle_filled(pos2(trail_x, mid), 9.0, pal.accent_soft);
+        let mut x = trail_x - 4.5;
         // Speed (click: speed limit menu).
         let shown = anim::smooth_live(&ctx, Id::new("total_speed"), cache.total_speed as f32, 4.0);
         let speed = galley(util::format_speed(shown as f64), pal.text);
         // Live pacing: the width changes with the digits for as long as downloads run, and a
         // transition-paced animation here kept the whole window at the display's refresh rate.
         let speed_w = anim::smooth_live(&ctx, Id::new("sb_speed_w"), speed.size().x, 12.0);
-        let speed_r = Rect::from_min_size(pos2(x, top), vec2(15.0 + speed_w, text_h));
+        let speed_r = Rect::from_min_size(pos2(x, top), vec2(18.0 + speed_w, text_h));
         let popup_id = Id::new("sb_limit_popup");
         let speed_resp = hit(ui, "speed", speed_r, tr("sb.speed_tip"));
         if speed_resp.clicked() {
@@ -834,8 +831,8 @@ impl App {
         let ax = x + 4.5;
         painter.line_segment([pos2(ax, mid - 5.0), pos2(ax, mid + 3.5)], stroke);
         painter.add(egui::Shape::line(vec![pos2(ax - 3.5, mid), pos2(ax, mid + 3.8), pos2(ax + 3.5, mid)], stroke));
-        painter.galley(pos2(x + 15.0, top), speed, pal.text);
-        x += 15.0 + speed_w;
+        painter.galley(pos2(x + 18.0, top), speed, pal.text);
+        x += 18.0 + speed_w;
         // A new best total speed (held for 2 s, above 1 MB/s): "New best" glints by the speed.
         let total = cache.total_speed;
         if total > self.best_speed.max(1024.0 * 1024.0) {
@@ -962,40 +959,15 @@ impl App {
             }
         });
 
-        // Counts: each opens its view; numbers roll when they change. Narrow: icons only.
-        let sep = |x: f32| {
-            painter.galley(pos2(x, top), galley("·".into(), pal.text_faint), pal.text_faint);
-            x + 14.0
-        };
-        x = sep(x + 8.0);
-        let counts = [
-            ("active", active, "sb.active", "↓", "sb.show_active", Filter::Active),
-            ("queued", waiting, "sb.queued", "⏸", "sb.show_queued", Filter::Unfinished),
-            ("done", done, "sb.done", "✓", "sb.show_done", Filter::Completed),
-        ];
-        for (i, (key, n, label, icon, tip, filter)) in counts.into_iter().enumerate() {
-            let text = if narrow { format!("{icon}{n}") } else { trf(label, &[("n", &n)]) };
-            let w = painter.layout_no_wrap(text.clone(), font.clone(), pal.text_dim).size().x;
-            let r = Rect::from_min_size(pos2(x, top), vec2(w, text_h));
-            if hit(ui, key, r, tr(tip)).clicked() {
-                self.filter = filter;
-                self.search.clear();
-            }
-            let w = widgets::rolling_text(&painter, &ctx, Id::new(("sb_count", key)), pos2(x, top), &text, font.clone(), pal.text_dim);
-            x += w;
-            if i < 2 {
-                x = if narrow { x + 12.0 } else { sep(x + 6.0) };
-            }
-        }
         // Time left for everything running, at the current speed (if there's room).
         let eta_text = (!narrow && active > 0 && size > got && cache.total_speed > 1.0).then(|| {
             let secs = (size - got) as f64 / cache.total_speed;
-            format!("·  {}", trf("sb.left", &[("time", &util::format_eta(secs))]))
+            trf("sb.left", &[("time", &util::format_eta(secs))])
         });
         if let Some((text, a)) = self.sb_fade(&ctx, "eta", eta_text) {
             let g = galley(text, fade(pal.text_faint, a));
-            if x + 10.0 + g.size().x < right_start - 16.0 {
-                painter.galley(pos2(x + 10.0, top), g, pal.text_faint);
+            if x + 16.0 + g.size().x < right_start - 16.0 {
+                painter.galley(pos2(x + 16.0, top), g, pal.text_faint);
             }
         }
     }
@@ -1033,55 +1005,33 @@ fn queue_chip(ui: &mut Ui, pal: &Palette, id: Id, icon: Icon, label: Option<&str
     resp.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// A round button on the trail with its name beside it; both are one control.
 fn add_button(ui: &mut Ui, pal: &Palette) -> egui::Response {
     let label = tr("tb.add");
     let font = FontId::proportional(14.0);
-    let text_w = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), pal.on_accent).size().x;
-    let (_, rect) = ui.allocate_space(vec2(text_w + 46.0, 34.0));
+    let text_w = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), pal.text).size().x;
+    let (_, rect) = ui.allocate_space(vec2(32.0 + 8.0 + text_w + 4.0, 34.0));
     let id = Id::new("tb_add");
     let resp = ui.interact(rect, id, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let ctx = ui.ctx();
     let hover = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
     let press = anim::bool_anim(ctx, id.with("p"), resp.is_pointer_button_down_on(), 30.0);
-    let r = rect.shrink(press * 1.5);
     let painter = ui.painter();
-    painter.rect_filled(r, 10.0, lerp_color(pal.accent_fill, pal.accent_fill_hover(), hover));
+    let c = pos2(rect.left() + 16.0, rect.center().y);
+    painter.circle_filled(c, 16.0 - press * 1.5, lerp_color(pal.accent_fill, pal.accent_fill_hover(), hover));
     if resp.has_focus() {
-        widgets::focus_ring(painter, r, 10.0, pal);
+        widgets::focus_ring(painter, rect, 10.0, pal);
     }
     // The plus turns a quarter on hover.
-    let c = pos2(r.left() + 17.0, r.center().y);
     let angle = hover * std::f32::consts::FRAC_PI_2;
     let (s, co) = angle.sin_cos();
     let rot = |x: f32, y: f32| c + vec2(x * co - y * s, x * s + y * co);
     let st = Stroke::new(2.0f32, pal.on_accent);
     painter.line_segment([rot(-5.5, 0.0), rot(5.5, 0.0)], st);
     painter.line_segment([rot(0.0, -5.5), rot(0.0, 5.5)], st);
-    painter.text(pos2(r.left() + 31.0, r.center().y), Align2::LEFT_CENTER, label, font, pal.on_accent);
+    painter.text(pos2(rect.left() + 40.0, rect.center().y), Align2::LEFT_CENTER, label, font, pal.text);
     resp.on_hover_text(tr("tb.add_tip")).on_hover_cursor(CursorIcon::PointingHand)
-}
-
-/// The next scheduled queue start in the coming week: (queue name, when).
-fn next_queue_start(queues: &[crate::model::Queue]) -> Option<(String, chrono::NaiveDateTime)> {
-    use chrono::Datelike;
-    let now = chrono::Local::now().naive_local();
-    queues
-        .iter()
-        .filter(|q| q.schedule.enabled && !q.active && q.schedule.days.iter().any(|d| *d))
-        .filter_map(|q| {
-            (0..8)
-                .find_map(|d| {
-                    let day = now.date() + chrono::Duration::days(d);
-                    if !q.schedule.days[day.weekday().num_days_from_monday() as usize] {
-                        return None;
-                    }
-                    let t = day.and_hms_opt(q.schedule.start_h as u32, q.schedule.start_m as u32, 0)?;
-                    (t > now).then_some(t)
-                })
-                .map(|t| (q.display_name().to_string(), t))
-        })
-        .min_by_key(|(_, t)| *t)
 }
 
 impl App {

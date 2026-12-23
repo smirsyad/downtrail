@@ -1728,3 +1728,262 @@ mod imp {
 }
 
 pub use imp::*;
+
+/// File types whose own signature Windows can check.
+pub fn can_be_signed(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["exe", "msi", "msix", "appx", "dll"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// The signature inside `path` (WinVerifyTrust). Revocation is checked from what Windows has
+/// cached only, so nothing goes online. None when Windows couldn't read the file.
+/// Catalog signatures (Windows' own files) aren't looked up: downloads carry their own.
+#[cfg(windows)]
+pub fn file_signature(path: &std::path::Path) -> Option<crate::model::Signature> {
+    use crate::model::Signature;
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    #[repr(C)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+    #[repr(C)]
+    struct FileInfo {
+        size: u32,
+        path: *const u16,
+        file: isize,
+        known_subject: *const Guid,
+    }
+    #[repr(C)]
+    struct TrustData {
+        size: u32,
+        policy: *mut c_void,
+        sip: *mut c_void,
+        ui: u32,
+        revocation: u32,
+        union_choice: u32,
+        file: *const FileInfo,
+        state_action: u32,
+        state: isize,
+        url: *const u16,
+        flags: u32,
+        context: u32,
+        settings: *mut c_void,
+    }
+    #[repr(C)]
+    struct ProvCert {
+        size: u32,
+        cert: *const c_void,
+    }
+    #[repr(C)]
+    struct ProvSigner {
+        size: u32,
+        verify_as_of: [u32; 2],
+        certs: u32,
+        chain: *const ProvCert,
+    }
+    #[link(name = "wintrust")]
+    extern "system" {
+        fn WinVerifyTrust(hwnd: isize, action: *const Guid, data: *mut TrustData) -> i32;
+        fn WTHelperProvDataFromStateData(state: isize) -> *mut c_void;
+        fn WTHelperGetProvSignerFromChain(data: *mut c_void, signer: u32, counter: i32, counter_index: u32) -> *const ProvSigner;
+    }
+    #[link(name = "crypt32")]
+    extern "system" {
+        fn CertGetNameStringW(cert: *const c_void, kind: u32, flags: u32, para: *const c_void, out: *mut u16, len: u32) -> u32;
+    }
+    const NO_SIGNATURE: i32 = 0x800B0100u32 as i32;
+    const BAD_DIGEST: i32 = 0x80096010u32 as i32;
+    const SUBJECT_UNKNOWN: i32 = 0x800B0003u32 as i32;
+    const PROVIDER_UNKNOWN: i32 = 0x800B0001u32 as i32;
+    // WINTRUST_ACTION_GENERIC_VERIFY_V2
+    let action = Guid(0x00AAC56B, 0xCD44, 0x11D0, [0x8C, 0xC2, 0x00, 0xC0, 0x4F, 0xC2, 0x95, 0xEE]);
+    if !path.is_file() {
+        return None;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let info = FileInfo { size: std::mem::size_of::<FileInfo>() as u32, path: wide.as_ptr(), file: 0, known_subject: std::ptr::null() };
+    let mut data = TrustData {
+        size: std::mem::size_of::<TrustData>() as u32,
+        policy: std::ptr::null_mut(),
+        sip: std::ptr::null_mut(),
+        ui: 2,         // no windows
+        revocation: 0, // none beyond the flags
+        union_choice: 1, // a file
+        file: &info,
+        state_action: 1, // verify, and keep the state to read the signer
+        state: 0,
+        url: std::ptr::null(),
+        flags: 0x1000 | 0x10, // cached URLs only, no revocation download
+        context: 0,
+        settings: std::ptr::null_mut(),
+    };
+    // SAFETY: the structs match wintrust.h and outlive the calls; the state is closed below.
+    unsafe {
+        let result = WinVerifyTrust(-1, &action, &mut data);
+        let mut name = None;
+        if data.state != 0 {
+            let prov = WTHelperProvDataFromStateData(data.state);
+            if !prov.is_null() {
+                let signer = WTHelperGetProvSignerFromChain(prov, 0, 0, 0);
+                if !signer.is_null() && (*signer).certs > 0 && !(*signer).chain.is_null() {
+                    let cert = (*(*signer).chain).cert;
+                    let mut buf = [0u16; 256];
+                    let n = CertGetNameStringW(cert, 4, 0, std::ptr::null(), buf.as_mut_ptr(), buf.len() as u32);
+                    if n > 1 {
+                        name = Some(String::from_utf16_lossy(&buf[..n as usize - 1]));
+                    }
+                }
+            }
+        }
+        data.state_action = 2; // close
+        WinVerifyTrust(-1, &action, &mut data);
+        match result {
+            0 => Some(Signature::Signed(name.unwrap_or_default())),
+            BAD_DIGEST => Some(Signature::Broken),
+            NO_SIGNATURE | SUBJECT_UNKNOWN | PROVIDER_UNKNOWN => Some(Signature::Unsigned),
+            _ => name.map(Signature::Untrusted),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn file_signature(_path: &std::path::Path) -> Option<crate::model::Signature> {
+    None
+}
+
+/// The product a program or Windows Installer package says it installs.
+#[cfg(windows)]
+pub fn product_name(path: &std::path::Path) -> Option<String> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "version")]
+    extern "system" {
+        fn GetFileVersionInfoSizeW(path: *const u16, handle: *mut u32) -> u32;
+        fn GetFileVersionInfoW(path: *const u16, handle: u32, len: u32, data: *mut c_void) -> i32;
+        fn VerQueryValueW(block: *const c_void, sub: *const u16, value: *mut *const c_void, len: *mut u32) -> i32;
+    }
+    #[link(name = "msi")]
+    extern "system" {
+        fn MsiOpenPackageExW(path: *const u16, options: u32, handle: *mut u32) -> u32;
+        fn MsiGetProductPropertyW(product: u32, property: *const u16, value: *mut u16, len: *mut u32) -> u32;
+        fn MsiCloseHandle(handle: u32) -> u32;
+    }
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() };
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let text = |units: &[u16]| {
+        let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+        Some(String::from_utf16_lossy(&units[..end]).trim().to_string()).filter(|s| !s.is_empty())
+    };
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi")) {
+        let mut handle = 0u32;
+        // SAFETY: the strings are NUL-terminated; the handle is closed. Option 1 reads the
+        // package alone, without touching what is installed.
+        unsafe {
+            if MsiOpenPackageExW(file.as_ptr(), 1, &mut handle) != 0 {
+                return None;
+            }
+            let mut buf = [0u16; 256];
+            let mut len = buf.len() as u32;
+            let ok = MsiGetProductPropertyW(handle, wide("ProductName").as_ptr(), buf.as_mut_ptr(), &mut len) == 0;
+            MsiCloseHandle(handle);
+            return ok.then(|| text(&buf)).flatten();
+        }
+    }
+    // SAFETY: the block is as long as Windows asked for; the values point into it.
+    unsafe {
+        let mut ignored = 0u32;
+        let size = GetFileVersionInfoSizeW(file.as_ptr(), &mut ignored);
+        if size == 0 {
+            return None;
+        }
+        let mut block = vec![0u8; size as usize];
+        if GetFileVersionInfoW(file.as_ptr(), 0, size, block.as_mut_ptr().cast()) == 0 {
+            return None;
+        }
+        let query = |sub: &str| {
+            let mut value = std::ptr::null();
+            let mut len = 0u32;
+            (VerQueryValueW(block.as_ptr().cast(), wide(sub).as_ptr(), &mut value, &mut len) != 0 && len > 0).then_some((value, len))
+        };
+        // The strings are kept per language and code page: use the first the file lists.
+        let (lang, len) = query("\\VarFileInfo\\Translation")?;
+        if len < 4 {
+            return None;
+        }
+        let lang = std::slice::from_raw_parts(lang.cast::<u16>(), 2);
+        let (name, len) = query(&format!("\\StringFileInfo\\{:04x}{:04x}\\ProductName", lang[0], lang[1]))?;
+        text(std::slice::from_raw_parts(name.cast::<u16>(), len as usize))
+    }
+}
+
+/// The installed programs as (name, version), from the uninstall registry keys.
+#[cfg(windows)]
+pub fn installed_programs() -> Vec<(String, String)> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+    let mut out = Vec::new();
+    for (root, path) in [
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+    ] {
+        let Ok(key) = RegKey::predef(root).open_subkey(path) else { continue };
+        for sub in key.enum_keys().flatten() {
+            let Ok(app) = key.open_subkey(sub) else { continue };
+            let Ok(name) = app.get_value::<String, _>("DisplayName") else { continue };
+            out.push((name, app.get_value::<String, _>("DisplayVersion").unwrap_or_default()));
+        }
+    }
+    out
+}
+
+#[cfg(not(windows))]
+pub fn product_name(_path: &std::path::Path) -> Option<String> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn installed_programs() -> Vec<(String, String)> {
+    Vec::new()
+}
+
+/// Bytes received by the network adapters that are real hardware and up, since Windows started.
+#[cfg(windows)]
+pub fn net_received() -> Option<u64> {
+    // MIB_IF_TABLE2: a count, then rows of MIB_IF_ROW2, read here at the offsets of the
+    // fields needed (the row is 1352 bytes on every architecture).
+    const ROW: usize = 1352;
+    const FLAGS: usize = 1152;
+    const OPER_STATUS: usize = 1156;
+    const IN_OCTETS: usize = 1208;
+    #[link(name = "iphlpapi")]
+    extern "system" {
+        fn GetIfTable2(table: *mut *mut u8) -> u32;
+        fn FreeMibTable(table: *mut u8);
+    }
+    let mut table = std::ptr::null_mut();
+    // SAFETY: on success the call hands back a table that is freed below; reads stay within
+    // its `count` rows.
+    unsafe {
+        if GetIfTable2(&mut table) != 0 || table.is_null() {
+            return None;
+        }
+        let count = table.cast::<u32>().read() as usize;
+        let mut sum = 0u64;
+        for i in 0..count {
+            let row = table.add(8 + i * ROW);
+            let flags = row.add(FLAGS).read();
+            // Hardware interfaces only: filter layers and virtual adapters would count the
+            // same bytes again.
+            let hardware = flags & 1 != 0 && flags & 2 == 0;
+            if hardware && row.add(OPER_STATUS).cast::<u32>().read_unaligned() == 1 {
+                sum = sum.wrapping_add(row.add(IN_OCTETS).cast::<u64>().read_unaligned());
+            }
+        }
+        FreeMibTable(table);
+        Some(sum)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn net_received() -> Option<u64> {
+    None
+}

@@ -8,8 +8,12 @@ mod rows;
 mod sidebar;
 pub mod theme;
 mod toasts;
+mod settings_find;
+mod thumbs;
+mod tidy;
 mod tray;
 mod topbar;
+mod trail;
 pub mod widgets;
 
 pub use app::App;

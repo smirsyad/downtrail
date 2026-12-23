@@ -9,14 +9,13 @@
   --dim: #989eae;
   --faint: #888e9f;
   --accent: #6270ff;
+  /* The accent behind white text (primary button, switch): deep enough for 4.5:1, as in the app. */
+  --accent-fill: #5663e8;
   /* Text in the accent colour (links, "trail"): lighter on dark, darker on light, 4.5:1 or more. */
   --accent-text: #8c96ff;
   /* Status text on its tinted pill. */
   --success-text: #22c55e;
   --danger-text: #f87171;
-  --brand-a: #8b5cff;
-  --brand-mid: #5b7cff;
-  --brand-b: #17c3f2;
   --success: #22c55e;
   --danger: #ef4444;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
@@ -89,39 +88,12 @@ textarea {
   border-radius: 24%;
   overflow: hidden;
   box-shadow: 0 6px 18px rgba(91, 124, 255, 0.35);
-  animation: float 3.2s ease-in-out infinite;
 }
 
 .logo-wrap img {
   display: block;
   width: 100%;
   height: 100%;
-}
-
-/* A glint sweeps across the logo now and then. */
-.logo-wrap::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.45) 50%, transparent 65%);
-  transform: translateX(-120%);
-  animation: glint 4.5s var(--ease) 0.6s infinite;
-}
-
-@keyframes float {
-  50% {
-    transform: translateY(-2px);
-  }
-}
-
-@keyframes glint {
-  0% {
-    transform: translateX(-120%);
-  }
-  30%,
-  100% {
-    transform: translateX(120%);
-  }
 }
 
 .wordmark {
@@ -215,7 +187,7 @@ textarea {
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 14px;
 }
 
@@ -269,7 +241,7 @@ textarea {
 }
 
 .switch[aria-checked="true"] {
-  background: linear-gradient(90deg, var(--brand-mid), var(--brand-b));
+  background: var(--accent-fill);
 }
 
 .switch[aria-checked="true"] .knob {
@@ -332,9 +304,7 @@ textarea.field {
 }
 
 .btn:hover:not(:disabled) {
-  transform: translateY(-1px);
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
 }
 
 .btn:active:not(:disabled) {
@@ -349,16 +319,11 @@ textarea.field {
 .btn.primary {
   border: 0;
   color: #fff;
-  background: linear-gradient(100deg, var(--brand-a), var(--brand-mid) 55%, var(--brand-b));
-  background-size: 160% 100%;
-  background-position: 0% 0;
-  transition: transform 0.18s var(--ease), box-shadow 0.25s var(--ease), background-position 0.5s var(--ease),
-    opacity 0.25s var(--ease);
+  background: var(--accent-fill);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background-position: 100% 0;
-  box-shadow: 0 8px 20px rgba(91, 124, 255, 0.4);
+  background: color-mix(in srgb, var(--accent-fill) 88%, #000);
 }
 
 .btn svg {
@@ -385,7 +350,7 @@ textarea.field {
   transform: scale(0.3) rotate(-30deg);
 }
 
-.icon-btn.done {
+.btn.icon-btn.done {
   background: var(--success);
   animation: pop 0.45s var(--spring);
 }
@@ -480,8 +445,5 @@ code {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-  .logo-wrap::after {
-    display: none;
   }
 }

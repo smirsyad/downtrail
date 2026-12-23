@@ -1,6 +1,6 @@
 # Downtrail privacy policy
 
-**Effective date:** 20 December 2026
+**Effective date:** 23 December 2026
 
 This policy covers the Downtrail browser extension and the Downtrail desktop app.
 
@@ -17,7 +17,7 @@ When you send a link to Downtrail (by clicking a captured download, using the ri
 - your browser’s user agent;
 - the cookies of the site the link belongs to, only for a single link, and only when “Share the site’s cookies with Downtrail” is on (it can be turned off in the extension’s options).
 
-When you choose “Download all links on this page…”, the extension reads the link addresses on that page and sends the ones matching your file types. When it sends links from a page (a captured download, “Download link with Downtrail” or “Download all links on this page…”), it also looks on that page for the checksum shown next to each link or on a line naming its file, and sends only those checksums, so the app can check the finished files. It does not send anything else from the page. When you open the extension's popup on a web page, it looks at the addresses of the video files and streams (HLS and DASH playlists) that page plays, to list them in the popup; they stay there unless you click Download, which sends that one address to the app. “Send this page’s video” sends the address of the page you are on. It appears only when the app reports that the video pack is on.
+When you choose “Download all links on this page…”, the extension reads the link addresses on that page and sends the ones matching your file types. When it sends links from a page (a captured download, “Download link with Downtrail” or “Download all links on this page…”), it also looks on that page for the checksum shown next to each link or on a line naming its file, and sends only those checksums, so the app can check the finished files. It does not send anything else from the page. When you open the extension's popup on a web page, it looks at the addresses of the video files and streams (HLS and DASH playlists) that page plays, to list them in the popup; they stay there unless you click Download, which sends that one address to the app. “Send this page’s video” sends the address of the page you are on. It appears only when the app reports that the video pack is on. To place its “Download video” button, the extension also looks for video players on the web pages you visit and reads the page’s background and text colours; nothing leaves the browser unless you click the button, which sends that video’s address or the page’s address to the app. You can turn the button off in the extension’s settings.
 
 The extension stores its settings in your browser’s local storage: the app port, whether capture is on, file types, the size threshold, excluded sites and the cookie-sharing choice.
 
@@ -65,7 +65,7 @@ These requests carry only the app’s name and version (for example `Downtrail/0
 
 Each file is checked against the SHA-256 checksum its release publishes, and one that doesn’t match is deleted. They are saved in `%LOCALAPPDATA%\Downtrail\tools`. If the programs are already on your computer you can use those instead, and then nothing is downloaded for them. The app never updates them by itself: it asks GitHub for a newer yt-dlp only when you click **Check for update** or **Update now** in Settings → Video. These requests carry only the app’s name and version, like the update checks above.
 
-When you add a link from a video site with the pack on, the app runs yt-dlp on your computer. yt-dlp contacts the video site, and the servers the site uses for the video, the way a browser would: they see your IP address and the page you asked for, and their own privacy policies apply. Nothing is sent to the authors of yt-dlp, ffmpeg or Deno. If the extension sent the site’s cookies with the link, the app writes them to a temporary file for that one download and deletes it when the download ends; any left after a crash are deleted the next time the app starts, once they are a day old.
+When you add a link from a video site with the pack on, the app runs yt-dlp on your computer. yt-dlp contacts the video site, and the servers the site uses for the video, the way a browser would: they see your IP address and the page you asked for, and their own privacy policies apply. Nothing is sent to the authors of yt-dlp, ffmpeg or Deno. If the extension sent the site’s cookies with the link, the app writes them to a temporary file for that one download and deletes it when the download ends; any left after a crash are deleted the next time the app starts, once they are a day old. New download also shows the video’s thumbnail: the app fetches that picture from the site’s image server, sending only its address. Turn off **Show video thumbnails** in Settings → Video to stop this.
 
 You can turn the pack off at any time, and remove the programs it downloaded in the same place. Copies of the programs that were already on your computer are never touched.
 

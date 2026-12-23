@@ -239,16 +239,120 @@ pub fn progress(now: f64, start: f64, duration: f32) -> f32 {
     (((now - start) as f32) * speed() / duration).clamp(0.0, 1.0)
 }
 
-/// Like `smooth`, but jumps straight to `target` when the stored value is more than
-/// `max_jump` away. Lets long lists animate only nearby rows: a row that was far off-screen
-/// appears in place instead of flying in from its old position.
-#[track_caller]
-pub fn smooth_near(ctx: &Context, id: Id, target: f32, rate: f32, max_jump: f32) -> f32 {
-    let far = ctx.data(|d| d.get_temp::<f32>(id)).is_some_and(|v| (v - target).abs() > max_jump);
-    if far {
-        ctx.data_mut(|d| d.insert_temp(id, target));
-        return target;
+/// The motion scale: one duration per kind of change, so like things move alike.
+/// Anything that moves layout uses `glide` or `timed_toggle` with `MOVE`.
+pub const MOVE: f32 = 0.22;
+
+/// A target that shifts by no more than this in one frame is being tracked (a row following
+/// another that is shrinking), not sent somewhere new.
+const TRACK_PX: f32 = 12.0;
+
+#[derive(Clone, Copy)]
+struct Glide {
+    from: f32,
+    to: f32,
+    /// 0..1 through the move.
+    p: f32,
+}
+
+impl Glide {
+    /// Advances by `step` (a fraction of the duration) towards `target`; returns the position.
+    /// It takes a fixed time and lands exactly, unlike `smooth`, whose last step grows with
+    /// the size of the target and shows as a snap.
+    fn advance(&mut self, target: f32, step: f32, max_jump: f32) -> f32 {
+        let delta = target - self.to;
+        if delta != 0.0 {
+            if delta.abs() <= TRACK_PX {
+                self.from += delta;
+                self.to = target;
+            } else {
+                // A new destination: set off from where it is now.
+                self.from = self.value();
+                self.to = target;
+                self.p = 0.0;
+            }
+        }
+        if (self.value() - target).abs() > max_jump {
+            self.p = 1.0;
+        }
+        self.p = (self.p + step).min(1.0);
+        self.value()
     }
-    smooth(ctx, id, target, rate)
+
+    fn value(&self) -> f32 {
+        if self.p >= 1.0 {
+            self.to
+        } else {
+            mix(self.from, self.to, ease_out_cubic(self.p))
+        }
+    }
+}
+
+/// Moves a position to `target` over `secs`. A position more than `max_jump` away is taken
+/// at once: a row that was far off-screen appears in place instead of flying in.
+#[track_caller]
+pub fn glide(ctx: &Context, id: Id, target: f32, secs: f32, max_jump: f32) -> f32 {
+    let sp = speed();
+    let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 1.0 / 20.0);
+    let (value, moving) = ctx.data_mut(|d| {
+        let g: &mut Glide = d.get_temp_mut_or_insert_with(id, || Glide { from: target, to: target, p: 1.0 });
+        if sp <= 0.01 || !g.to.is_finite() {
+            *g = Glide { from: target, to: target, p: 1.0 };
+            return (target, false);
+        }
+        let v = g.advance(target, dt * sp / secs.max(0.001), max_jump);
+        (v, g.p < 1.0)
+    });
+    if moving {
+        request_frame(ctx);
+    }
+    value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(start: f32, target: f32, hz: f32) -> Vec<f32> {
+        let mut g = Glide { from: start, to: start, p: 1.0 };
+        let step = 1.0 / hz / MOVE;
+        (0..(MOVE * hz).ceil() as usize + 1).map(|_| g.advance(target, step, f32::INFINITY)).collect()
+    }
+
+    /// One way only, lands exactly, and never ends on a step bigger than the one before it,
+    /// however far the target is.
+    #[test]
+    fn a_glide_arrives_without_a_snap() {
+        for hz in [60.0, 144.0] {
+            for target in [52.0, 1_000.0, 10_000.0, 500_000.0] {
+                let path = run(0.0, target, hz);
+                assert_eq!(*path.last().unwrap(), target);
+                let steps: Vec<f32> = std::iter::once(path[0]).chain(path.windows(2).map(|w| w[1] - w[0])).filter(|s| *s != 0.0).collect();
+                assert!(steps.iter().all(|s| *s > 0.0), "{target} at {hz}: reversed");
+                for w in steps.windows(2) {
+                    assert!(w[1] <= w[0] + 0.5, "{target} at {hz}: a step of {} after {}", w[1], w[0]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_retarget_starts_from_where_it_is() {
+        let mut g = Glide { from: 0.0, to: 0.0, p: 1.0 };
+        let a = g.advance(520.0, 0.3, f32::INFINITY);
+        let b = g.advance(0.0, 0.0, f32::INFINITY);
+        assert_eq!(a, b);
+    }
+
+    /// Rows under one that is being removed stay with it instead of trailing behind.
+    #[test]
+    fn a_slowly_moving_target_is_followed_exactly() {
+        let mut g = Glide { from: 520.0, to: 520.0, p: 1.0 };
+        let mut y = 520.0;
+        for _ in 0..13 {
+            y -= 4.0;
+            assert_eq!(g.advance(y, 0.07, f32::INFINITY), y);
+        }
+    }
 }
 

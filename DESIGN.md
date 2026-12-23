@@ -19,12 +19,13 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
 
 ## Identity
 
-- **Motif:** the trail. Warp streaks behind the logo while something downloads; more parts,
-  more streaks; faster speed, longer streaks. It's the one place the app is decorative, and
+- **Motif:** the trail. Warp streaks fly out of the logo while something downloads, across
+  the whole logo area and behind the name; more parts, more streaks; faster speed, longer
+  streaks. It's the one place the app is decorative, and
   it shows state (activity and speed) rather than filling space.
 - **Brand gradient** (violet #8B5CFF, blue #5B7CFF, cyan #17C3F2): the logo's own colours.
-  Used only for the logo, the wordmark's "trail", the running progress bar and the streaks.
-  It's never a background or a button.
+  Used only for the logo, the wordmark's "trail" and the streaks. It's never a background, a
+  button or a progress bar: everything that is downloading wears the accent.
 - **Name and voice:** plain words, sentence case, no hype. Errors say what happened and what
   to do ("The file isn't on the server any more (404)", then "Refresh link…").
 
@@ -75,6 +76,21 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
   sparkles, stars, lightning or robots. Every icon names a real thing (folder, link, queue).
 - Icon-only buttons always have a name (hover text and the screen reader label).
 
+## The trail
+
+One line runs from the Add button down the list to the speed in the status bar. It is what the
+app looks like. It crosses the details panel faintly: the panel has no rows or states to tie
+together, so there the line only leads on to the speed.
+
+- Each download has a mark on the line. A state differs in shape as well as colour (ring, arrow,
+  bars, check, cross), and pointing at the mark or a screen reader gives the word.
+- With the list sorted by date added, "Up next" (dashed line) and "Now" come before the dates.
+- Running is the strongest mark (a solid accent disc). Done is a tinted disc with no full bar
+  or "100%" beside it: the past shouldn't outshout the present.
+- The row says the numbers. The details panel adds only what the row doesn't, on a neutral
+  card: no repeat of the row's mark, time or icon.
+- The marks in the sidebar are the same ones.
+
 ## Motion and its purpose
 
 Each of these has a reason. Anything new needs one too, and stops when Reduce motion is on.
@@ -110,7 +126,8 @@ Not used: bounce or overshoot on things that just appear, motion stacked for its
 ## Words
 
 - No em dashes. In prose use a comma, colon, period or parentheses; for "no value" use a faint
-  en dash (`util::NO_VALUE`) or a word ("No limit").
+  en dash (`util::NO_VALUE`) or a word ("No limit"). In the list, a cell that only counts while
+  a download runs (speed, time left) stays blank.
 - No buzzwords (seamless, powerful, next-generation, revolutionary, effortless) and no generic
   buttons ("Get started", "Learn more"). Buttons say what they do.
 - Numbers in the README are measured, and say how. If it wasn't measured, it isn't claimed.

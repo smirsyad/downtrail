@@ -85,5 +85,12 @@
   "optConnectedVersion": { "message": "Verbunden · v$1" },
   "optAppNotRunning": { "message": "App läuft nicht" },
   "optReachable": { "message": "Downtrail v$1 ist erreichbar" },
-  "optNoAnswer": { "message": "Keine Antwort. Läuft die App mit aktivierter Integration?" }
+  "optNoAnswer": { "message": "Keine Antwort. Läuft die App mit aktivierter Integration?" },
+  "popExtVersion": { "message": "Erweiterung $1" },
+  "vidDownload": { "message": "Video herunterladen" },
+  "vidHide": { "message": "Diese Schaltfläche ausblenden" },
+  "vidNeedPack": { "message": "Aktiviere Video in den Einstellungen von Downtrail" },
+  "optVideoHeading": { "message": "Video" },
+  "optVideoButton": { "message": "Download-Schaltfläche bei Videoplayern anzeigen" },
+  "optVideoButtonSub": { "message": "Sie steht neben dem Player, nie darüber, in den Farben der Seite." }
 }

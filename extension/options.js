@@ -63,10 +63,12 @@ async function init() {
   $("capture").setAttribute("aria-checked", String(s.capture));
   $("sendCookies").setAttribute("aria-checked", String(s.sendCookies));
   $("openApp").setAttribute("aria-checked", String(s.openApp));
+  $("videoButton").setAttribute("aria-checked", String(s.videoButton));
 
   bindSwitch("capture");
   bindSwitch("sendCookies");
   bindSwitch("openApp");
+  bindSwitch("videoButton");
   bindText("extensions");
   bindText("excludedHosts");
   bindText("largerThanMB", (v) => Math.max(0, Number(v) || 0));

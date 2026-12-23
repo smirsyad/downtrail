@@ -21,10 +21,20 @@ use tokio::runtime::Handle;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod pace;
+mod polite;
+mod remote_zip;
+pub use remote_zip::ZipListing;
+mod stall;
+mod state_file;
+pub use state_file::StateTrouble;
 mod streams;
+mod tidy;
 mod video;
+pub(crate) use pace::next_time_of_day;
+pub use tidy::{TidyFile, TidyReport, TidySlot};
 pub use streams::Quality;
-pub use video::{is_video_site, MediaState, PLAYLIST_STEP};
+pub use video::{Picture, is_video_site, MediaState, PLAYLIST_STEP};
 
 pub const HISTORY_LEN: usize = 90;
 /// A running segment is only split if at least this much remains.
@@ -78,6 +88,8 @@ pub enum Event {
     NetworkResumed { names: Vec<String> },
     /// Metered connection / battery: downloads slowed down, paused, or back to normal.
     Restriction(Restriction),
+    /// The download list couldn't be read at startup.
+    StateTrouble(StateTrouble),
 }
 
 /// What a metered connection, battery power or a full-screen program currently does to
@@ -159,6 +171,8 @@ pub enum LogEntry {
     Retry { part: usize, error: String },
     /// The server refused extra connections; this many carry on.
     Throttled { conns: usize },
+    /// A connection stalled or crawled far behind the others: its part got a fresh one.
+    SlowRestart { part: usize },
     Paused,
     Finished,
     Failed(String),
@@ -180,6 +194,10 @@ pub enum LogEntry {
     ArchiveDeleted,
     /// On resuming, the server had a different file under the link: started over.
     ServerFileChanged,
+    /// A finished `.ts` stream was converted to `.mp4`.
+    Mp4Saved,
+    /// The conversion failed, so the `.ts` was kept (ffmpeg's last line).
+    Mp4Kept(String),
 }
 
 /// Log lines kept per download.
@@ -334,6 +352,9 @@ fn with_headers(mut req: reqwest::RequestBuilder, headers: &Headers, url: &str) 
     req
 }
 
+/// The most one wait on a limiter is for.
+const SLICE: usize = 16 * 1024;
+
 // Speed limiter (token bucket that allows short debt)
 
 pub struct Limiter {
@@ -353,12 +374,18 @@ impl Limiter {
         self.rate.store(rate, Relaxed);
     }
 
-    pub async fn acquire(&self, n: usize) {
+    /// Bytes per second (0: no limit).
+    pub fn rate(&self) -> u64 {
+        self.rate.load(Relaxed)
+    }
+
+    /// Waits until `n` more bytes fit under the rate, or until `token` is cancelled.
+    pub async fn acquire(&self, n: usize, token: &CancellationToken) {
         let rate = self.rate.load(Relaxed);
         if rate == 0 {
             return;
         }
-        let wait = {
+        let mut owed = {
             let mut st = self.state.lock();
             let now = Instant::now();
             let elapsed = now.duration_since(st.1).as_secs_f64();
@@ -366,14 +393,20 @@ impl Limiter {
             let burst = (rate as f64 * 0.2).max(32.0 * 1024.0);
             st.0 = (st.0 + elapsed * rate as f64).min(burst);
             st.0 -= n as f64;
-            if st.0 < 0.0 {
-                -st.0 / rate as f64
-            } else {
-                0.0
-            }
+            (-st.0).max(0.0)
         };
-        if wait > 0.0 {
-            tokio::time::sleep(Duration::from_secs_f64(wait.min(5.0))).await;
+        // Sleep the whole debt off, a second at a time, so a changed limit takes hold.
+        while owed > 0.0 {
+            let rate = self.rate.load(Relaxed) as f64;
+            if rate == 0.0 {
+                break;
+            }
+            let step = (owed / rate).min(1.0);
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs_f64(step)) => {}
+                _ = token.cancelled() => break,
+            }
+            owed -= step * rate;
         }
     }
 }
@@ -404,6 +437,8 @@ pub struct Item {
     pub stats: Mutex<Stats>,
     counter: AtomicU64,
     limiter: Limiter,
+    /// The "Finish by" hold, bytes/s (0: none).
+    pace: AtomicU64,
     task: Mutex<Option<CancellationToken>>,
     user_paused: AtomicBool,
     /// Failed because the network went away: resumes once it's back (if enabled).
@@ -432,6 +467,7 @@ impl Item {
         Arc::new(Self {
             id: rec.id,
             limiter: Limiter::new(rec.speed_limit_kbps.saturating_mul(1024)),
+            pace: AtomicU64::new(0),
             rec: Mutex::new(rec),
             stats: Mutex::new(Stats::default()),
             counter: AtomicU64::new(0),
@@ -529,6 +565,7 @@ pub struct Inner {
     global: Limiter,
     /// One per queue, shared by its running downloads (rate 0 = no limit).
     queue_limits: RwLock<std::collections::HashMap<u64, Arc<Limiter>>>,
+    queue_paces: Mutex<std::collections::HashMap<u64, pace::QueuePace>>,
     events: Mutex<Vec<Event>>,
     next_id: AtomicU64,
     dirty: AtomicBool,
@@ -556,9 +593,18 @@ pub struct Inner {
     net_probe: AtomicBool,
     /// The timed speed limit (Settings → Network) applies right now.
     timed_on: AtomicBool,
+    polite: Mutex<polite::Polite>,
+    /// The hold while others use the network, bytes/s (0: none).
+    polite_cap: AtomicU64,
+    /// Bytes downloaded since start.
+    received_total: AtomicU64,
     /// A check for moved or deleted files is under way.
     checking_files: AtomicBool,
     data_file: PathBuf,
+    /// One save at a time.
+    saving: Mutex<()>,
+    /// The state file is there but couldn't be read: leave it alone.
+    keep_state_file: bool,
     integration: Mutex<IntegrationState>,
     integration_token: Mutex<Option<CancellationToken>>,
     /// The video pack's programs: what is being fetched, and what is installed.
@@ -687,31 +733,21 @@ impl Engine {
 
     pub fn with_data_file(rt: Handle, data_file: PathBuf) -> Self {
         let t0 = Instant::now();
-        let bytes = std::fs::read(&data_file).ok();
-        let size = bytes.as_ref().map_or(0, |b| b.len());
-        let persist: Persist = bytes
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let state_file::Loaded { mut persist, trouble } = state_file::load(&data_file);
         crate::perf::note(&format!(
             "load: {} records, {:.2} MB state file, {:.1} ms",
             persist.downloads.len(),
-            size as f64 / 1_048_576.0,
+            std::fs::metadata(&data_file).map_or(0, |m| m.len()) as f64 / 1_048_576.0,
             t0.elapsed().as_secs_f64() * 1000.0
         ));
+        let keep_state_file = trouble == Some(StateTrouble::Unreadable);
 
-        let mut persist = persist;
-        // Progress saved after the last full save (see `save_progress`) is newer.
-        let progress_file = data_file.with_file_name(PROGRESS_FILE);
-        if let Some(parts) = std::fs::read(&progress_file)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<std::collections::HashMap<u64, Vec<Segment>>>(&b).ok())
-        {
-            for r in persist.downloads.iter_mut().filter(|r| r.status != Status::Completed) {
-                if let Some(segs) = parts.get(&r.id) {
-                    r.segments = segs.clone();
-                }
-            }
+        // 246 was the default height until 0.4.1; a panel still at it gets the new, shorter one.
+        if persist.settings.details_h == 246.0 {
+            persist.settings.details_h = 200.0;
         }
+        // Progress saved after the last full save (see `save_progress`) is newer.
+        state_file::apply_progress(&data_file.with_file_name(PROGRESS_FILE), &mut persist.downloads);
 
         let usage = persist.usage;
         let mut logs = persist.logs;
@@ -789,13 +825,17 @@ impl Engine {
             settings: RwLock::new(settings),
             global,
             queue_limits: RwLock::new(queue_limits),
-            events: Mutex::new(Vec::new()),
+            queue_paces: Mutex::default(),
+            events: Mutex::new(trouble.map(Event::StateTrouble).into_iter().collect()),
             next_id: AtomicU64::new(next_id),
             dirty: AtomicBool::new(false),
             progress_dirty: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             index: Mutex::new((u64::MAX, std::collections::HashMap::new())),
             timed_on: AtomicBool::new(false),
+            polite: Mutex::default(),
+            polite_cap: AtomicU64::new(0),
+            received_total: AtomicU64::new(0),
             checking_files: AtomicBool::new(false),
             ctx: OnceLock::new(),
             attention: OnceLock::new(),
@@ -804,6 +844,8 @@ impl Engine {
             extension_seen: AtomicBool::new(false),
             extensions: Mutex::new(std::collections::BTreeMap::new()),
             data_file,
+            saving: Mutex::new(()),
+            keep_state_file,
             integration: Mutex::new(IntegrationState::Disabled),
             integration_token: Mutex::new(None),
             tools: Mutex::new(video::ToolsState::default()),
@@ -1094,6 +1136,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Looks up the signature of a finished program or installer that has none on record (the
+    /// details panel asks, for downloads from before this was checked).
+    pub fn check_signature(&self, id: u64) {
+        if let Some(item) = self.0.find(id) {
+            read_signature(&self.0, &item);
+        }
+    }
+
     /// Hashes a finished download again and compares it with its expected checksum (for example
     /// after the file was copied or moved back). False if there's nothing to check against.
     pub fn verify_again(&self, id: u64) -> bool {
@@ -1114,7 +1164,7 @@ impl Engine {
         for id in ids {
             if let Some(item) = self.0.find(*id) {
                 item.rec.lock().speed_limit_kbps = kbps;
-                item.limiter.set_rate(kbps.saturating_mul(1024));
+                self.0.apply_item_rate(&item, item.pace.load(Relaxed));
                 item.touch();
             }
         }
@@ -1415,20 +1465,25 @@ impl Engine {
     }
 
     pub fn add(&self, o: AddOptions) -> u64 {
-        self.add_with(o, None, None)
+        self.add_with(o, None, None, None)
     }
 
     /// Adds a stream (HLS or DASH): `o.url` is its playlist link, `job` what to take from it.
     pub fn add_stream(&self, o: AddOptions, job: StreamJob) -> u64 {
-        self.add_with(o, Some(job), None)
+        self.add_with(o, Some(job), None, None)
     }
 
     /// Adds a video-site download: `o.url` is the page link, `job` what to take from it.
     pub fn add_video(&self, o: AddOptions, job: VideoJob) -> u64 {
-        self.add_with(o, None, Some(job))
+        self.add_with(o, None, Some(job), None)
     }
 
-    fn add_with(&self, o: AddOptions, stream: Option<StreamJob>, video: Option<VideoJob>) -> u64 {
+    /// Adds one file out of a .zip on a server.
+    pub fn add_zip(&self, o: AddOptions, job: ZipJob) -> u64 {
+        self.add_with(o, None, None, Some(job))
+    }
+
+    fn add_with(&self, o: AddOptions, stream: Option<StreamJob>, video: Option<VideoJob>, zip: Option<ZipJob>) -> u64 {
         let inner = &self.0;
         let base = o
             .file_name
@@ -1478,6 +1533,11 @@ impl Engine {
             checksum_lookup: o.checksum.is_none() && o.find_checksum && inner.settings.read().find_checksums && web,
             checksum: o.checksum,
             checksum_ok: None,
+            signature: None,
+            unpacked_to: None,
+            zip,
+            finish_by: None,
+            pace: PaceState::Ok,
             checksum_source: o.checksum_source,
             checksum_checking: false,
             start_at: None,
@@ -1578,6 +1638,8 @@ impl Engine {
             r.status = Status::Stopped;
             r.completed_at = None;
             r.checksum_ok = None;
+            r.signature = None;
+            r.unpacked_to = None;
         }
         item.missing.store(false, Relaxed);
         item.touch();
@@ -1720,6 +1782,7 @@ impl Engine {
             e.schedule = q.schedule.clone();
             e.speed_limit_kbps = q.speed_limit_kbps;
             e.when_done = q.when_done.min(2);
+            e.finish_at = q.finish_at;
         }
         self.0.sync_queue_limits();
         self.0.mark_dirty();
@@ -1891,11 +1954,12 @@ impl Inner {
             }
         };
         let slow = self.restriction.lock().action == PowerAction::SlowDown;
-        self.global.set_rate(match (slow, user) {
+        let rate = match (slow, user) {
             (false, r) => r,
             (true, 0) => SLOW_RATE,
             (true, r) => r.min(SLOW_RATE),
-        });
+        };
+        self.global.set_rate(pace::tighter(rate, self.polite_cap.load(Relaxed)));
     }
 
     /// Metered connection / battery / full screen: works out what applies now and acts on a
@@ -2053,8 +2117,9 @@ impl Inner {
         let queues = self.queues.read();
         let mut limits = self.queue_limits.write();
         limits.retain(|id, _| queues.iter().any(|q| q.id == *id));
+        let paces = self.queue_paces.lock();
         for q in queues.iter() {
-            let rate = q.speed_limit_kbps.saturating_mul(1024);
+            let rate = pace::tighter(q.speed_limit_kbps.saturating_mul(1024), paces.get(&q.id).map_or(0, |p| p.rate));
             limits.entry(q.id).or_insert_with(|| Arc::new(Limiter::new(rate))).set_rate(rate);
         }
     }
@@ -2394,6 +2459,13 @@ impl Inner {
         CHANGES.fetch_add(1, Relaxed);
         item.log(LogEntry::Started);
         drop(task);
+        // The last run's speed says nothing about this one, and a "Finish by" hold has to be
+        // there before the first byte.
+        {
+            let mut st = item.stats.lock();
+            (st.speed, st.samples) = (0.0, 0);
+        }
+        self.tick_pace();
         self.rt.spawn(run_download(self.clone(), item, token));
         self.mark_dirty();
         self.repaint();
@@ -2543,6 +2615,7 @@ impl Inner {
             sum.speed += st.speed;
         }
         self.add_usage(received);
+        self.received_total.fetch_add(received, Relaxed);
         if let Some(f) = self.status.get() {
             let was_active = self.status_active.swap(sum.active > 0, Relaxed);
             if sum.active > 0 || was_active {
@@ -2607,6 +2680,10 @@ impl Inner {
     }
 
     fn save(&self) {
+        if self.keep_state_file {
+            return;
+        }
+        let _one_at_a_time = self.saving.lock();
         let persist = Persist {
             next_id: self.next_id.load(Relaxed),
             downloads: self.items.read().iter().map(|i| i.rec.lock().clone()).collect(),
@@ -2629,34 +2706,33 @@ impl Inner {
         }
         if let Ok(bytes) = serde_json::to_vec(&persist) {
             crate::perf::note(&format!("save: {:.2} MB", bytes.len() as f64 / 1_048_576.0));
-            let tmp = self.data_file.with_extension("json.tmp");
-            if std::fs::write(&tmp, &bytes).is_ok() && std::fs::rename(&tmp, &self.data_file).is_ok() {
+            if state_file::write(&self.data_file, &bytes, true).is_ok() {
                 // The full state now holds everything the progress file had.
                 let _ = std::fs::remove_file(self.data_file.with_file_name(PROGRESS_FILE));
             }
         }
     }
 
-    /// Saves just the running downloads' parts (`PROGRESS_FILE`), so a crash loses little
+    /// Saves just how far the running downloads got (`PROGRESS_FILE`), so a crash loses little
     /// without rewriting the whole history every 15 s. Loading applies it over the state.
     fn save_progress(&self) {
-        let parts: std::collections::HashMap<u64, Vec<Segment>> = self
+        if self.keep_state_file {
+            return;
+        }
+        let _one_at_a_time = self.saving.lock();
+        let parts: std::collections::HashMap<u64, state_file::Progress> = self
             .items
             .read()
             .iter()
             .filter(|i| i.is_running())
             .filter_map(|i| {
                 let r = i.rec.lock();
-                (!r.segments.is_empty()).then(|| (r.id, r.segments.clone()))
+                (!r.segments.is_empty()).then(|| (r.id, state_file::Progress::of(&r)))
             })
             .collect();
         if let Ok(bytes) = serde_json::to_vec(&parts) {
             crate::perf::note(&format!("save progress: {} downloads, {:.1} KB", parts.len(), bytes.len() as f64 / 1024.0));
-            let path = self.data_file.with_file_name(PROGRESS_FILE);
-            let tmp = path.with_extension("json.tmp");
-            if std::fs::write(&tmp, &bytes).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
-            }
+            let _ = state_file::write(&self.data_file.with_file_name(PROGRESS_FILE), &bytes, false);
         }
     }
 }
@@ -2690,6 +2766,12 @@ async fn tick_loop(inner: Arc<Inner>) {
         // Automatic cleanup of old finished downloads: shortly after start, then every minute.
         if n % 120 == 6 {
             inner.tick_cleanup();
+        }
+        if n % 20 == 1 {
+            inner.tick_pace();
+        }
+        if n % 2 == 0 {
+            inner.tick_polite();
         }
         if n % 4 == 0 {
             inner.tick_disk();
@@ -2792,7 +2874,7 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
     // Weak ETags (W/"…") only promise "equivalent", not the same bytes, so they don't count.
     let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).filter(|e| !e.starts_with("W/")).map(|e| format!("etag {e}"));
     let modified = headers.get(LAST_MODIFIED).and_then(|v| v.to_str().ok()).map(|d| format!("date {d}"));
-    Ok(ProbeInfo {
+    let info = ProbeInfo {
         size,
         resumable,
         file_name: cd_name.or(url_name).map(|n| util::sanitize_filename(&n)),
@@ -2800,7 +2882,12 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
         validator: etag.or(modified),
         page: crate::share_links::is_web_page(headers),
         playlist: is_playlist_type(headers) || streams::looks_like_stream(resp.url().as_str()),
-    })
+    };
+    // Read the one byte asked for, which leaves the connection free for the next request.
+    if status == StatusCode::PARTIAL_CONTENT && resp.content_length() == Some(1) {
+        let _ = resp.bytes().await;
+    }
+    Ok(info)
 }
 
 /// Whether the server's file changed since these parts were fetched. Without a matching tag
@@ -2878,6 +2965,25 @@ fn set_found_checksum(inner: &Arc<Inner>, item: &Arc<Item>, hash: String, source
     verify_checksum(inner, item);
 }
 
+/// Asks Windows about a finished program's signature, off the async threads.
+fn read_signature(inner: &Arc<Inner>, item: &Arc<Item>) {
+    let path = {
+        let r = item.rec.lock();
+        if r.status != Status::Completed || r.signature.is_some() || !crate::win32::can_be_signed(&r.path()) {
+            return;
+        }
+        r.path()
+    };
+    let (inner, item) = (inner.clone(), item.clone());
+    std::thread::spawn(move || {
+        let Some(found) = crate::win32::file_signature(&path) else { return };
+        item.rec.lock().signature = Some(found);
+        item.touch();
+        inner.mark_dirty();
+        inner.repaint();
+    });
+}
+
 /// Hashes a finished download that has an expected checksum (off the async threads) and
 /// reports the result. Does nothing if it isn't finished, has no checksum, or was checked.
 fn verify_checksum(inner: &Arc<Inner>, item: &Arc<Item>) {
@@ -2921,6 +3027,8 @@ fn extract_after_check(inner: &Arc<Inner>, item: &Arc<Item>, name: String, path:
     match extract_archive(path) {
         Ok((folder, files)) => {
             item.log(LogEntry::Extracted { files, folder: folder.display().to_string() });
+            item.rec.lock().unpacked_to = Some(folder.display().to_string());
+            inner.mark_dirty();
             if inner.settings.read().delete_after_extract && util::delete_file(path, inner.settings.read().delete_permanently).is_ok() {
                 item.log(LogEntry::ArchiveDeleted);
             }
@@ -3253,10 +3361,22 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
     let started = Instant::now();
     let result = download(&inner, &item, &token).await;
     item.rec.lock().active_secs += started.elapsed().as_secs();
-    let (name, path) = {
+    let (name, path, url, referrer) = {
         let rec = item.rec.lock();
-        (rec.file_name.clone(), rec.path())
+        let referrer = rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.clone());
+        (rec.file_name.clone(), rec.path(), rec.url.clone(), referrer)
     };
+    // The finished file's own changes, before the record is locked: the window reads the
+    // record, and a slow disk or a virus scanner can hold up opening a file.
+    if result.is_ok() {
+        tokio::task::block_in_place(|| {
+            // Fully written now: back to an ordinary file.
+            if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&path) {
+                util::set_sparse(&f, false);
+            }
+            util::write_mark(&path, &util::web_mark(&url, referrer.as_deref()));
+        });
+    }
     let event = {
         let mut rec = item.rec.lock();
         match result {
@@ -3267,12 +3387,6 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
                 rec.headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie"));
                 // The part map only matters for resuming; finished downloads keep just their size.
                 rec.segments.clear();
-                // Fully written now: back to an ordinary file.
-                if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&path) {
-                    util::set_sparse(&f, false);
-                }
-                let referrer = rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str());
-                util::write_mark(&path, &util::web_mark(&rec.url, referrer));
                 Some(Event::Completed { id: item.id, name, path })
             }
             Err(_) if token.is_cancelled() => {
@@ -3353,6 +3467,7 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
     // An expected checksum: hash the file off the async threads and report the result.
     if matches!(&event, Some(Event::Completed { .. })) {
         verify_checksum(&inner, &item);
+        read_signature(&inner, &item);
     }
     // Unpack a finished archive (optional), once its checksum (if any) has been checked.
     if let Some(Event::Completed { name, path, .. }) = &event {
@@ -3381,6 +3496,12 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         )
     };
 
+    // A file out of a .zip on a server: only its own bytes, unpacked as they come.
+    let zip = item.rec.lock().zip.clone();
+    if let Some(job) = zip {
+        return remote_zip::run(inner, item, job, token).await;
+    }
+
     // A video from a site: yt-dlp from the video pack does the fetching.
     if item.rec.lock().video.is_some() {
         return video::run(inner, item, token).await;
@@ -3408,15 +3529,16 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
     let mut has_segments = has_segments;
     // Resuming: the server must still have the same file, or the parts would mix two versions.
     if has_segments && resumable && path.exists() && !crate::ftp::is_ftp(&url) {
+        // Asked over the parts' own client, so that the first part can use the same connection.
         let probed = tokio::select! {
-            r = probe(&inner.client, &url, &headers) => r,
+            r = probe(&inner.parts, &url, &headers) => r,
             _ = token.cancelled() => bail!("cancelled"),
         };
         if let Ok(info) = probed {
             let mut rec = item.rec.lock().clone();
             rec.url = url.clone();
             let changed = tokio::select! {
-                c = server_file_changed(&inner.client, &rec, &info) => c,
+                c = server_file_changed(&inner.parts, &rec, &info) => c,
                 _ = token.cancelled() => bail!("cancelled"),
             };
             if changed {
@@ -3434,7 +3556,7 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         let mut attempt = 0u32;
         let (info, working_headers) = loop {
             let res = tokio::select! {
-                r = probe_adaptive(&inner.client, &url, &headers) => r,
+                r = probe_adaptive(&inner.parts, &url, &headers) => r,
                 _ = token.cancelled() => bail!("cancelled"),
             };
             match res {
@@ -3495,14 +3617,31 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         job: job.clone(),
         max_retries,
         set: JoinSet::new(),
-        active: std::collections::HashSet::new(),
+        active: std::collections::HashMap::new(),
         limit: conns,
+        wanted: conns,
+        throttled_at: Instant::now(),
+        try_more_after: MORE_AFTER,
+        watch: stall::Watch::default(),
     };
     sched.refill(Duration::ZERO);
 
     let mut first_error = None;
     let mut throttle_streak = 0u32;
-    while let Some(joined) = sched.set.join_next().await {
+    let mut tick = tokio::time::interval(stall::TICK);
+    loop {
+        let joined = tokio::select! {
+            joined = sched.set.join_next() => match joined {
+                Some(joined) => joined,
+                None => break,
+            },
+            _ = tick.tick() => {
+                if first_error.is_none() && !job.is_cancelled() {
+                    sched.look();
+                }
+                continue;
+            }
+        };
         let (idx, res) = match joined {
             Ok(v) => v,
             Err(e) => {
@@ -3512,9 +3651,14 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
             }
         };
         sched.active.remove(&idx);
+        let downloaded = item.rec.lock().segments.get(idx).map_or(0, |s| s.downloaded);
+        sched.watch.end(idx, downloaded, Instant::now());
         match res {
             Ok(Exit::Done) => throttle_streak = 0,
+            // Its part is picked up again below.
+            Ok(Exit::Slow) => {}
             Ok(Exit::Throttled) => {
+                sched.throttled_at = Instant::now();
                 if sched.active.is_empty() {
                     // Even a single connection is refused: back off, and eventually give up.
                     throttle_streak += 1;
@@ -3582,7 +3726,13 @@ enum Exit {
     Done,
     /// The server refused this connection; the part is left for another one.
     Throttled,
+    /// Stopped for being far behind the others; the part is left for a fresh connection.
+    Slow,
 }
+
+/// How long after being refused a connection one more is tried. Doubles at each try.
+const MORE_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
+const MORE_AFTER_AT_MOST: Duration = Duration::from_secs(600);
 
 /// Hands unfinished parts to connections, up to `limit` at a time.
 struct Scheduler {
@@ -3591,15 +3741,67 @@ struct Scheduler {
     job: CancellationToken,
     max_retries: u32,
     set: JoinSet<(usize, Result<Exit>)>,
-    active: std::collections::HashSet<usize>,
+    /// The parts being fetched, each with the switch that stops just its connection.
+    active: std::collections::HashMap<usize, CancellationToken>,
     limit: usize,
+    /// The connections the download is set to use; `limit` is lower after being refused.
+    wanted: usize,
+    throttled_at: Instant,
+    try_more_after: Duration,
+    watch: stall::Watch,
 }
 
 impl Scheduler {
     fn launch(&mut self, idx: usize, delay: Duration) {
-        self.active.insert(idx);
+        let own = self.job.child_token();
+        self.active.insert(idx, own.clone());
+        let downloaded = self.item.rec.lock().segments[idx].downloaded;
+        self.watch.start(idx, downloaded, Instant::now() + delay);
         let (inner, item, job, retries) = (self.inner.clone(), self.item.clone(), self.job.clone(), self.max_retries);
-        self.set.spawn(async move { (idx, worker(inner, item, idx, job, retries, delay).await) });
+        self.set.spawn(async move {
+            let res = match worker(inner, item, idx, own.clone(), retries, delay).await {
+                Err(_) if own.is_cancelled() && !job.is_cancelled() => Ok(Exit::Slow),
+                res => res,
+            };
+            (idx, res)
+        });
+    }
+
+    /// The once-a-second look: try one more connection some time after being refused, and
+    /// restart one that has fallen far behind while others have nothing to do.
+    fn look(&mut self) {
+        let now = Instant::now();
+        if self.limit < self.wanted && now.duration_since(self.throttled_at) >= self.try_more_after {
+            self.limit += 1;
+            self.throttled_at = now;
+            self.try_more_after = (self.try_more_after * 2).min(MORE_AFTER_AT_MOST);
+            self.refill(Duration::ZERO);
+        }
+
+        // Under a speed limit every connection is meant to be slow.
+        let limited = self.item.limiter.rate() > 0
+            || self.inner.global.rate() > 0
+            || self.inner.queue_limiter(&self.item).is_some_and(|q| q.rate() > 0);
+        if limited {
+            return;
+        }
+        let running: Vec<(usize, u64, u64)> = {
+            let r = self.item.rec.lock();
+            if !r.resumable {
+                return;
+            }
+            self.active
+                .iter()
+                .filter(|(_, own)| !own.is_cancelled())
+                .filter_map(|(&i, _)| r.segments.get(i).map(|s| (i, s.downloaded, s.remaining())))
+                .collect()
+        };
+        if let Some(idx) = self.watch.look(&running, self.active.len() < self.limit, now) {
+            if let Some(own) = self.active.get(&idx) {
+                own.cancel();
+                self.item.log(LogEntry::SlowRestart { part: idx + 1 });
+            }
+        }
     }
 
     /// Starts connections until the limit is reached: first for parts nobody is working on,
@@ -3613,7 +3815,7 @@ impl Scheduler {
                 .segments
                 .iter()
                 .enumerate()
-                .find(|(i, s)| !s.is_done() && !self.active.contains(i))
+                .find(|(i, s)| !s.is_done() && !self.active.contains_key(i))
                 .map(|(i, _)| i);
             let split = || split_largest(&self.item, MIN_SPLIT).or_else(|| split_largest(&self.item, ENDGAME_SPLIT));
             match orphan.or_else(split) {
@@ -3753,18 +3955,21 @@ async fn fetch_segment(
         if chunk.is_empty() {
             continue;
         }
-        item.limiter.acquire(chunk.len()).await;
-        if let Some(q) = &queue_limit {
-            q.acquire(chunk.len()).await;
-        }
-        inner.global.acquire(chunk.len()).await;
-        buf.extend_from_slice(&chunk);
-        if (buf.len() >= WRITE_BUF || last_flush.elapsed() >= FLUSH_EVERY) && flush_part(item, idx, &file, &mut buf)? {
-            // This part is complete (or another connection took over the rest of it).
-            return Ok(());
-        }
-        if buf.is_empty() {
-            last_flush = Instant::now();
+        // In slices, so that a low limit still moves steadily and the speed reads true.
+        for piece in chunk.chunks(SLICE) {
+            item.limiter.acquire(piece.len(), token).await;
+            if let Some(q) = &queue_limit {
+                q.acquire(piece.len(), token).await;
+            }
+            inner.global.acquire(piece.len(), token).await;
+            buf.extend_from_slice(piece);
+            if (buf.len() >= WRITE_BUF || last_flush.elapsed() >= FLUSH_EVERY) && flush_part(item, idx, &file, &mut buf)? {
+                // This part is complete (or another connection took over the rest of it).
+                return Ok(());
+            }
+            if buf.is_empty() {
+                last_flush = Instant::now();
+            }
         }
     }
 
@@ -3827,17 +4032,20 @@ async fn fetch_segment_ftp(inner: &Inner, item: &Item, idx: usize, token: &Cance
             }
             Ok(Ok(n)) => n,
         };
-        item.limiter.acquire(n).await;
-        if let Some(q) = &queue_limit {
-            q.acquire(n).await;
-        }
-        inner.global.acquire(n).await;
-        buf.extend_from_slice(&chunk[..n]);
-        if (buf.len() >= WRITE_BUF || last_flush.elapsed() >= FLUSH_EVERY) && flush_part(item, idx, &file, &mut buf)? {
-            return Ok(());
-        }
-        if buf.is_empty() {
-            last_flush = Instant::now();
+        // In slices, so that a low limit still moves steadily and the speed reads true.
+        for piece in chunk[..n].chunks(SLICE) {
+            item.limiter.acquire(piece.len(), token).await;
+            if let Some(q) = &queue_limit {
+                q.acquire(piece.len(), token).await;
+            }
+            inner.global.acquire(piece.len(), token).await;
+            buf.extend_from_slice(piece);
+            if (buf.len() >= WRITE_BUF || last_flush.elapsed() >= FLUSH_EVERY) && flush_part(item, idx, &file, &mut buf)? {
+                return Ok(());
+            }
+            if buf.is_empty() {
+                last_flush = Instant::now();
+            }
         }
     }
     let mut r = item.rec.lock();

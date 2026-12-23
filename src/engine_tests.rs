@@ -2451,3 +2451,258 @@ fn a_stream_with_its_sound_apart_is_joined_by_ffmpeg() {
     assert!(std::fs::read_dir(&e.dir).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().ends_with(".part")));
     assert_eq!(rec.stream.as_ref().map(|s| s.stage.as_str()), Some(""));
 }
+
+#[test]
+fn a_ts_stream_is_saved_as_mp4_or_kept_when_ffmpeg_cannot() {
+    for works in [true, false] {
+        let e = env(if works { "remux" } else { "remux-fail" });
+        let fake = e.dir.join("fake-ffmpeg.cmd");
+        // The stand-in copies its input (the 6th argument) to its last one, or fails.
+        let script = if works {
+            "@echo off\r\nfor %%x in (%*) do set OUT=%%~x\r\ncopy /b \"%~6\" \"%OUT%\" >nul\r\n"
+        } else {
+            "@echo off\r\necho codec not supported 1>&2\r\nexit /b 1\r\n"
+        };
+        std::fs::write(&fake, script).unwrap();
+        let mut routes = Routes::new();
+        let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n#EXT-X-ENDLIST\n";
+        route(&mut routes, "/t/s.m3u8", "application/vnd.apple.mpegurl", playlist.as_bytes().to_vec());
+        let mut want = piece_bytes(1, 3_000);
+        route(&mut routes, "/t/a.ts", "video/mp2t", want.clone());
+        let b = piece_bytes(2, 2_000);
+        route(&mut routes, "/t/b.ts", "video/mp2t", b.clone());
+        want.extend(b);
+        let port = serve_routes(&e, routes);
+        let url = format!("http://127.0.0.1:{port}/t/s.m3u8");
+        let mut s = e.engine.settings();
+        s.video_pack = true;
+        s.ffmpeg_path = fake.display().to_string();
+        e.engine.update_settings(s);
+        let job = StreamJob { source: url.clone(), choice: StreamChoice::Best, ..Default::default() };
+        let id = e.engine.add_stream(stream_opts(&e, url, "clip.m3u8", 2), job);
+        let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+        assert_eq!(rec.file_name, if works { "clip.mp4" } else { "clip.ts" });
+        assert_eq!(std::fs::read(rec.path()).unwrap(), want);
+        assert_eq!(rec.total_size, Some(want.len() as u64));
+        assert_eq!(e.dir.join("clip.ts").exists(), !works);
+        assert!(std::fs::read_dir(&e.dir).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().ends_with(".part")));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_signature_is_read_and_a_changed_byte_breaks_it() {
+    use crate::model::Signature;
+    // A program with its own (not catalog) signature that this PC is likely to have.
+    let pf = std::env::var("ProgramFiles").unwrap_or_default();
+    let Some(signed) = [r"nodejs\node.exe", r"Git\cmd\git.exe", r"Microsoft VS Code\Code.exe"].iter().map(|p| std::path::Path::new(&pf).join(p)).find(|p| p.is_file()) else {
+        return;
+    };
+    assert!(matches!(crate::win32::file_signature(&signed), Some(Signature::Signed(n)) if !n.is_empty()), "{signed:?}");
+    let dir = std::env::temp_dir().join(format!("downtrail-sig-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let changed = dir.join("changed.exe");
+    let mut bytes = std::fs::read(&signed).unwrap();
+    bytes[0x2000] ^= 0xFF;
+    std::fs::write(&changed, &bytes).unwrap();
+    assert_eq!(crate::win32::file_signature(&changed), Some(Signature::Broken));
+    let plain = dir.join("plain.exe");
+    std::fs::write(&plain, b"MZ not really a program").unwrap();
+    assert!(matches!(crate::win32::file_signature(&plain), Some(Signature::Unsigned) | None));
+    let _ = std::fs::remove_file(&changed);
+    let _ = std::fs::remove_file(&plain);
+    let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn an_installed_program_is_matched_by_its_whole_name() {
+    let programs = [("GitHub Desktop".to_string(), "3".to_string()), ("Git".to_string(), "2.4".to_string()), ("7-Zip 24.08 (x64)".to_string(), "24.08".to_string())];
+    let find = |p| crate::engine::tidy::installed_version(p, &programs);
+    assert_eq!(find("Git").as_deref(), Some("2.4"));
+    assert_eq!(find("7-Zip").as_deref(), Some("24.08"));
+    assert_eq!(find("GitHub Desktop Setup").as_deref(), Some("3"));
+    assert_eq!(find("Hub"), None);
+    assert_eq!(find("Gi"), None);
+}
+
+#[test]
+fn a_program_is_not_taken_for_its_installer() {
+    let dir = std::env::temp_dir().join(format!("downtrail-setup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cases = [("tool.exe", &b"MZ plain program"[..], false), ("tool-setup.exe", b"MZ", true), ("tool-1.2.exe", b"MZ...Nullsoft.NSIS.exehead", true)];
+    for (name, body, want) in cases {
+        let path = dir.join(name);
+        std::fs::write(&path, body).unwrap();
+        assert_eq!(crate::engine::tidy::looks_like_setup(&path), want, "{name}");
+        let _ = std::fs::remove_file(path);
+    }
+    let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn files_chosen_from_a_zip_on_a_server_come_out_byte_exact() {
+    use crate::engine::ZipListing;
+    use std::io::Write;
+    let e = env("zippick");
+    // A stored and a deflated file, the second with Zip64 sizes, and one that climbs out.
+    let plain = pattern(300_000);
+    let text = b"downtrail ".repeat(40_000);
+    let mut w = ::zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = ::zip::write::SimpleFileOptions::default().compression_method(::zip::CompressionMethod::Stored);
+    let packed = ::zip::write::SimpleFileOptions::default().compression_method(::zip::CompressionMethod::Deflated).large_file(true);
+    w.start_file("data.bin", stored).unwrap();
+    w.write_all(&plain).unwrap();
+    w.start_file("docs/notes.txt", packed).unwrap();
+    w.write_all(&text).unwrap();
+    w.start_file("../out.txt", stored).unwrap();
+    w.write_all(b"no").unwrap();
+    let archive = Arc::new(w.finish().unwrap().into_inner());
+    let port = e.rt.block_on(serve(archive.clone(), true, 0));
+    let url = format!("http://127.0.0.1:{port}/files/pack.zip");
+    let listed = |url: String| {
+        let slot = Arc::new(parking_lot::Mutex::new(ZipListing::Idle));
+        e.engine.list_zip(url, Vec::new(), slot.clone());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let state = slot.lock().clone();
+            if !matches!(state, ZipListing::Looking(_) | ZipListing::Idle) {
+                return state;
+            }
+            assert!(Instant::now() < deadline, "no listing");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let ZipListing::Ready(_, files, skipped) = listed(url.clone()) else { panic!("not listed") };
+    assert_eq!((files.len(), skipped), (2, 1));
+    let add_one = |job: crate::model::ZipJob, name: &str| {
+        e.engine.add_zip(
+            AddOptions {
+                after: 0,
+                checksum: None,
+                checksum_source: None,
+                find_checksum: false,
+                overwrite: false,
+                url: url.clone(),
+                file_name: Some(name.to_string()),
+                save_dir: e.dir.clone(),
+                connections: 1,
+                queue_id: None,
+                start: true,
+                size_hint: Some(job.size),
+                resumable_hint: false,
+                headers: Vec::new(),
+            },
+            job,
+        )
+    };
+    for (job, name, want) in [(files[0].clone(), "data.bin", &plain), (files[1].clone(), "notes.txt", &text)] {
+        let id = add_one(job, name);
+        let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+        assert_eq!(rec.total_size, Some(want.len() as u64));
+        assert_eq!(std::fs::read(rec.path()).unwrap(), *want);
+    }
+    // A file that doesn't match its checksum is not kept.
+    let mut wrong = files[0].clone();
+    wrong.crc ^= 1;
+    let id = add_one(wrong, "bad.bin");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let item = e.engine.items().into_iter().find(|i| i.id == id).unwrap();
+        let rec = item.rec.lock().clone();
+        if let Status::Failed(why) = &rec.status {
+            assert!(why.contains("CRC"), "{why}");
+            assert!(!rec.path().exists());
+            break;
+        }
+        assert!(Instant::now() < deadline, "no failure");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // A server that can't send parts, and a file that isn't a zip.
+    let whole = e.rt.block_on(serve(archive, false, 0));
+    assert!(matches!(listed(format!("http://127.0.0.1:{whole}/a.zip")), ZipListing::Failed(_, "zip.no_range")));
+    let junk = e.rt.block_on(serve(Arc::new(pattern(100_000)), true, 0));
+    assert!(matches!(listed(format!("http://127.0.0.1:{junk}/a.zip")), ZipListing::Failed(_, "zip.not_zip")));
+}
+
+#[test]
+#[ignore = "takes about two minutes: a queue's Finish by, live"]
+fn a_queue_with_a_finish_by_time_is_held_lifted_and_called_late() {
+    use chrono::Timelike;
+    let e = env("queuepace");
+    let data = Arc::new(pattern(60 * 1024 * 1024));
+    // About 340 KB/s when nothing holds it.
+    let port = e.rt.block_on(serve(data.clone(), true, 40));
+    // The app's clock, which a test engine doesn't start: speeds twice a second, pacing every 10 s.
+    let inner = e.engine.0.clone();
+    e.rt.spawn(async move {
+        let mut iv = tokio::time::interval(Duration::from_millis(500));
+        for n in 1u64.. {
+            iv.tick().await;
+            inner.tick_stats(0.5);
+            if n % 20 == 1 {
+                inner.tick_pace();
+            }
+        }
+    });
+    let qid = e.engine.add_queue("paced");
+    let set_in = |minutes: u32| {
+        // Early in a minute, so "n minutes from now" leaves nearly all of them.
+        while chrono::Local::now().second() > 20 {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let now = chrono::Local::now();
+        let mut q = e.engine.queues().into_iter().find(|q| q.id == qid).unwrap();
+        q.finish_at = Some(((now.hour() * 60 + now.minute() + minutes) % 1440) as u16);
+        e.engine.update_queue(&q);
+    };
+    set_in(10);
+    let id = e.engine.add(AddOptions {
+        after: 0,
+        checksum: None,
+        checksum_source: None,
+        find_checksum: false,
+        overwrite: false,
+        url: format!("http://127.0.0.1:{port}/files/data.bin"),
+        file_name: None,
+        save_dir: e.dir.clone(),
+        connections: 1,
+        queue_id: Some(qid),
+        start: false,
+        size_hint: None,
+        resumable_hint: false,
+        headers: Vec::new(),
+    });
+    e.engine.start_queue(qid);
+    let got = || e.engine.items().into_iter().find(|i| i.id == id).unwrap().rec.lock().downloaded();
+    let rate = |secs: u64| {
+        let a = got();
+        std::thread::sleep(Duration::from_secs(secs));
+        (got() - a) / secs / 1024
+    };
+    println!("first ten seconds: {} KB/s", rate(10));
+    std::thread::sleep(Duration::from_secs(6));
+    let held = rate(12);
+    println!("held: {held} KB/s, {:?}", e.engine.queue_pace(qid));
+    assert!(held < 180, "not held: {held}");
+    // Sooner, but still within what the line can do: must not be called late.
+    set_in(4);
+    let mut seen = Vec::new();
+    for _ in 0..22 {
+        std::thread::sleep(Duration::from_secs(1));
+        seen.push(e.engine.queue_pace(qid));
+    }
+    println!("after moving it sooner: {seen:?}");
+    assert!(!seen.contains(&Some(PaceState::Late)), "called late though the line can do it");
+    println!("now: {} KB/s", rate(5));
+    // Sooner than the line can manage.
+    set_in(1);
+    let deadline = Instant::now() + Duration::from_secs(32);
+    while e.engine.queue_pace(qid) != Some(PaceState::Late) {
+        assert!(Instant::now() < deadline, "never said it can't be kept");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    println!("impossible time: Late, {} KB/s", rate(5));
+}
+
+#[path = "engine_resilience_tests.rs"]
+mod resilience;

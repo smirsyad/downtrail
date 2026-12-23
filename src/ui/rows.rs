@@ -187,6 +187,7 @@ pub(crate) fn status_bar_color(pal: &Palette, r: &RowData) -> Color32 {
         Status::Completed => pal.success_bar,
         Status::Failed(_) => pal.danger_bar,
         Status::Downloading | Status::Connecting => pal.accent,
+        Status::Stopped if r.running => pal.accent,
         Status::Stopped if r.downloaded > 0 && !r.waiting && !r.running => pal.warning_bar,
         Status::Stopped => pal.text_dim,
     }
@@ -235,7 +236,7 @@ pub(crate) struct RowCache {
     pub counts: Counts,
     pub total_speed: f64,
     pub any_running: bool,
-    view_key: Option<(u64, Filter, String, SortKey, bool, u8, i32, crate::model::SmartFilter)>,
+    view_key: Option<(u64, Filter, String, SortKey, bool, u8, i32, crate::model::SmartFilter, Vec<u64>)>,
     view_live_rev: u64,
     view_live_at: f64,
     pub visible: Vec<usize>,
@@ -251,8 +252,34 @@ pub(crate) struct Groups {
     pub counts: [usize; GROUP_COUNT],
 }
 
-pub(crate) const GROUP_COUNT: usize = 4;
-pub(crate) const GROUP_KEYS: [&str; GROUP_COUNT] = ["grp.today", "grp.yesterday", "grp.week", "grp.earlier"];
+pub(crate) const GROUP_COUNT: usize = 6;
+/// The first four are dates added; the last two sit at the head of the trail, ahead of them.
+pub(crate) const GROUP_KEYS: [&str; GROUP_COUNT] = ["grp.today", "grp.yesterday", "grp.week", "grp.earlier", "grp.next", "grp.now"];
+pub(crate) const GROUP_NEXT: u8 = 4;
+pub(crate) const GROUP_NOW: u8 = 5;
+
+/// Where a group comes, newest first: Up next, Now, then today back to earlier.
+pub(crate) fn group_place(grp: u8) -> u8 {
+    match grp {
+        GROUP_NEXT => 0,
+        GROUP_NOW => 1,
+        g => g + 2,
+    }
+}
+
+/// The group a download belongs to. `scheduled` are the queues that will start by schedule.
+fn group_of(r: &RowData, scheduled: &[u64], today: chrono::NaiveDate) -> u8 {
+    if r.is_active() {
+        return GROUP_NOW;
+    }
+    let held = r.rec.status == Status::Stopped
+        && (r.waiting || r.rec.start_at.is_some() || r.downloaded == 0 && r.rec.queue_id.is_some_and(|q| scheduled.contains(&q)));
+    if held {
+        GROUP_NEXT
+    } else {
+        date_group(r.rec.added_at, today)
+    }
+}
 
 /// Which date group a download added at `ts` falls in: 0 today, 1 yesterday, 2 the 5 days
 /// before, 3 earlier.
@@ -278,6 +305,11 @@ impl RowCache {
     /// Bumped whenever rows change structurally (status, membership, tags...).
     pub fn rev(&self) -> u64 {
         self.rev
+    }
+
+    /// Whether the list shows anything for the trail to run through.
+    pub fn has_trail(&self) -> bool {
+        !self.visible.is_empty() || self.groups.as_ref().is_some_and(|g| g.counts.iter().any(|c| *c > 0))
     }
 
     /// The rows of running downloads.
@@ -441,10 +473,12 @@ impl RowCache {
 
     /// Recomputes the filtered, sorted view only when its inputs changed. Live sort keys
     /// (progress, speed) re-sort at most four times a second so rows don't jitter.
-    pub fn update_view(&mut self, filter: Filter, search: &str, smart: &crate::model::SmartFilter, sort: (SortKey, bool), collapsed: u8, now: f64) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_view(&mut self, filter: Filter, search: &str, smart: &crate::model::SmartFilter, sort: (SortKey, bool), collapsed: u8, queues: &[Queue], now: f64) {
         use chrono::Datelike;
         let today = chrono::Local::now().date_naive();
-        let key = (self.rev, filter, search.trim().to_lowercase(), sort.0, sort.1, collapsed, today.num_days_from_ce(), smart.clone());
+        let scheduled: Vec<u64> = queues.iter().filter(|q| q.schedule.enabled && !q.active).map(|q| q.id).collect();
+        let key = (self.rev, filter, search.trim().to_lowercase(), sort.0, sort.1, collapsed, today.num_days_from_ce(), smart.clone(), scheduled.clone());
         let now_unix = crate::util::now_unix();
         let today_start = today.and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).single()).map_or(now_unix - 86_400, |d| d.timestamp());
         let live_sort = matches!(sort.0, SortKey::Progress | SortKey::Speed);
@@ -481,7 +515,9 @@ impl RowCache {
                 SortKey::Progress => a.progress().partial_cmp(&b.progress()).unwrap_or(Ordering::Equal),
                 SortKey::Speed => a.speed.partial_cmp(&b.speed).unwrap_or(Ordering::Equal),
                 SortKey::Status => a.status_rank().cmp(&b.status_rank()),
-                SortKey::Added => a.rec.added_at.cmp(&b.rec.added_at),
+                SortKey::Added => group_place(group_of(b, &scheduled, today))
+                    .cmp(&group_place(group_of(a, &scheduled, today)))
+                    .then(a.rec.added_at.cmp(&b.rec.added_at)),
             }
             .then(a.id.cmp(&b.id));
             if asc {
@@ -493,7 +529,7 @@ impl RowCache {
         // Sorted by date added: headers for Today, Yesterday… and folded groups left out.
         self.groups = (sort_key == SortKey::Added).then(|| {
             let mut g = Groups::default();
-            let of: Vec<u8> = visible.iter().map(|&i| date_group(rows[i].rec.added_at, today)).collect();
+            let of: Vec<u8> = visible.iter().map(|&i| group_of(&rows[i], &scheduled, today)).collect();
             for &x in &of {
                 g.counts[x as usize] += 1;
             }

@@ -1,6 +1,6 @@
 <p align="center"><b>English</b> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
-<p align="center"><img src="assets/icon-256.png" width="112" alt="Downtrail logo"></p>
+<p align="center"><img src="assets/readme/logo.svg" width="112" alt="Downtrail logo"></p>
 
 <h1 align="center">Downtrail</h1>
 <p align="center">A fast multi-connection download manager for the desktop, with an animated interface and a companion browser extension.</p>
@@ -11,24 +11,24 @@ Downtrail was called **ByteRush** until version 0.3.0; updating keeps your downl
 
 ## Download
 
-Downtrail 0.4.0 for Windows 10 and 11 (x64).
+Downtrail 0.4.1 for Windows 10 and 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe">Installer</a></b><br>
-      <sub>7.8 MB. Adds Downtrail to the Start menu and Send to. Updates itself from Settings → About.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-setup-x64.exe">Installer</a></b><br>
+      <sub>8.1 MB. Adds Downtrail to the Start menu and Send to. Updates itself from Settings → About.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip">Portable zip</a></b><br>
-      <sub>8.2 MB. No setup: unzip and run Downtrail.exe. For a USB stick, add an empty file named <code>portable</code> next to it.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-windows-x64.zip">Portable zip</a></b><br>
+      <sub>8.7 MB. No setup: unzip and run Downtrail.exe. For a USB stick, add an empty file named <code>portable</code> next to it.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox add-on</a></b><br>
-      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
+      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/downtrail-extension-chrome-0.1.11.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
     </td>
   </tr>
 </table>
@@ -55,27 +55,27 @@ Every feature is listed in [Features](docs/features.md).
 
 ## Screenshots
 
-<p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail main window in the dark Graphite theme: three downloads running at about 7.8 MB/s each under a 23.4 MB/s limit, with warp streaks behind the logo and the line under it naming the download that finishes next. The list shows a failed download in plain words (the file isn't on the server any more), a paused one, one waiting for the Night downloads queue (Starts 02:00) and finished ones. The sidebar has the library, categories, tags (personal, work), a saved view (Big files), and the usage card at the bottom (today's amount and the week's bars); the top bar has a button for the keyboard shortcuts; the details panel shows the selected video's live speed graph with its peak and its 8 connections." width="100%"></p>
+<p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail main window in the dark Graphite theme. Downloads sit on a timeline grouped into Up next, Now and Today: one waiting for the Night downloads queue, three running at about 7.7 MB/s each under a 23.4 MB/s limit, one failed with its reason in plain words (the file isn't on the server any more), one paused and finished ones. The sidebar has the library, categories, tags, a saved view, the two queues and the usage card. The details panel shows the selected video's link, folder, connections, live speed graph with its peak and limit, and a bar of its parts." width="100%"></p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/new-download.png" alt="New download dialog: Downtrail checked the link (3.19 GB, resumable, multi-connection), with a When it finishes choice, the file name, an optional checksum, the folder, the number of connections and a queue for Add to queue."></td>
-    <td width="50%"><img src="docs/screenshots/context-menu.png" alt="Right-click menu on a finished download, each item with a drawn icon: open file, show in folder, show log, download again, move to queue, tags, speed limit, copy link, remove, delete with file in red, and keyboard shortcuts, with their keys. Items that can't apply to a finished file are left out."></td>
+    <td width="50%"><img src="docs/screenshots/new-download.png" alt="New download dialog: Downtrail checked the link (3.19 GB, resumable, multi-connection), with the file name, the folder and More options, which holds the number of connections, the start time and the queue."></td>
+    <td width="50%"><img src="docs/screenshots/context-menu.png" alt="Right-click menu on a finished download, each item with a drawn icon: open, open with, show in folder, rename or move, show log, download again, move to queue, tags, speed limit, copy link, file or path, remove, delete with file in red, find duplicates and leftovers, and keyboard shortcuts."></td>
   </tr>
   <tr>
     <td align="center">Links are checked before you start; choose what happens when it finishes</td>
     <td align="center">Right-click for every action, including tags and a speed limit per download</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 4.80 GB, this month 11.5 GB, a daily average and the 30-day total, a bar per day, and below it the top sites with their average speed, file types, and busiest hours (most between 20:00 and 21:00)."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with tabs for General, Network, Appearance, Integration, Rules and About, each with an icon. The General tab is grouped under headings: App, with the language, what closing the window does, and switches for starting with Windows and offering copied links, then Saving files; a round arrow at the bottom shows there's more below."></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 2.69 GB, this month 20.0 GB, a daily average and the 30-day total, a bar per day, and below it the top sites, file types and busiest hours (most between 15:00 and 16:00)."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with a search box and tabs for General, Network, Appearance, Integration, Rules, Video and About. The General tab is grouped under headings: App, with the language, what closing the window does, and switches for starting with Windows and offering copied links, then Saving files."></td>
   </tr>
   <tr>
     <td align="center">How much you downloaded, from where, of what, and when</td>
     <td align="center">Resumes after the network drops and retries failed downloads; site rules have their own tab</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: three downloads running at about 7.8 MB/s each; the details panel shows the selected ISO at 16% with its speed graph and connection map."></td>
+    <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: three downloads running on the timeline, and the details panel showing the selected video with its speed graph and parts bar."></td>
   </tr>
   <tr>
     <td colspan="2" align="center">8 themes, light and dark; here Daylight</td>
@@ -93,6 +93,7 @@ What it does:
 - **Opens the app.** Sending a link from the menu or the popup while Downtrail isn't running opens it first (the browser asks once), then hands the link over. Captured downloads never open it. Switchable in the options.
 - **Start without asking.** With Settings → Integration → "Start downloads from the browser without asking" on in the app, a single link from the extension starts right away, with Undo. Off by default.
 - **Popup.** Shows the connection status (with an Open Downtrail button when the app isn't running), a capture on/off switch, a button that lets just the next download stay in the browser, a box to send a link, and a button to send every downloadable link on the current page.
+- **Download video button.** A button beside each video player on a page, never over it, in the page's own colours; × hides it, and the options page turns it off. Chromium browsers leave it off YouTube.
 - **Videos and streams on this page.** The popup lists the video files the page plays (also inside embedded players) and the streams it loads in pieces (HLS and DASH), with a Download button each; Downtrail fetches streams itself. With the video pack on, **Send this page's video** sends the page's link for Downtrail to find the video. Chromium browsers hide that button on YouTube; Firefox shows it.
 - **Links in a selection.** Select text that contains links, right-click and choose *Download links in selection*.
 - **Checksums from the page.** When it sends a link, or all links on a page, it looks on that page for the checksum shown next to each link or on a line naming its file, and passes just those hashes along, so Downtrail can check the finished files. If it can't tell which hash belongs to a file (several next to it, or one shared by two links), that file gets none.
@@ -103,7 +104,7 @@ What it does:
 **Chrome / Edge / Brave**
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip) from the release first, or use the repository's `extension` folder.
+3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.1/downtrail-extension-chrome-0.1.11.zip) from the release first, or use the repository's `extension` folder.
 4. Pin the Downtrail icon to the toolbar.
 
 **Firefox**

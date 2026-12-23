@@ -6,7 +6,7 @@ use super::dialogs::{
 use super::tray::Tray;
 use super::theme::{self, Palette};
 use super::toasts::{ToastAction, ToastKind, Toasts};
-use crate::engine::{AddOptions, Engine, Event};
+use crate::engine::{AddOptions, Engine, Event, StateTrouble};
 use crate::i18n::{self, tr, trf, Language};
 use crate::model::*;
 use crate::util;
@@ -127,6 +127,7 @@ pub(crate) enum Action {
     OpenAdd,
     OpenSettings,
     OpenQueues,
+    OpenTidy,
     StartQueue(u64),
     StopQueue(u64),
     ToggleDetails,
@@ -272,6 +273,7 @@ pub struct App {
     /// The zoom last applied to egui (keyboard zoom changes it; Settings sets it).
     applied_zoom: f32,
     pub(crate) usage_dialog: Option<super::dialogs::UsageDialog>,
+    tidy_dialog: Option<super::tidy::TidyDialog>,
     pub(crate) shortcuts_dialog: Option<super::dialogs::ShortcutsDialog>,
     /// Ctrl+F: focus the search box on the next frame.
     pub(crate) focus_search: bool,
@@ -475,6 +477,7 @@ impl App {
             star_seed: 0x9E37_79B9_7F4A_7C15,
             applied_zoom: zoom,
             usage_dialog: None,
+            tidy_dialog: None,
             shortcuts_dialog: None,
             focus_search: false,
             nav_w: SIDEBAR_W,
@@ -845,6 +848,15 @@ impl App {
                     }
                     self.toasts.push(trf("toast.queue_finished", &[("name", &name)]), ToastKind::Info, now)
                 }
+                Event::StateTrouble(what) => {
+                    let file = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let msg = match &what {
+                        StateTrouble::Restored(kept) => trf("toast.state_restored", &[("file", &file(kept))]),
+                        StateTrouble::Lost(kept) => trf("toast.state_lost", &[("file", &file(kept))]),
+                        StateTrouble::Unreadable => tr("toast.state_locked").into(),
+                    };
+                    self.toasts.push(msg, ToastKind::Error, now)
+                }
                 Event::SchedulerStarted(name) => {
                     self.toasts.push(trf("toast.sched_started", &[("name", &name)]), ToastKind::Info, now)
                 }
@@ -929,6 +941,7 @@ impl App {
             || self.rename_dialog.as_ref().is_some_and(|d| d.open)
             || self.close_dialog.as_ref().is_some_and(|d| d.open)
             || self.usage_dialog.as_ref().is_some_and(|d| d.open)
+            || self.tidy_dialog.as_ref().is_some_and(|d| d.open)
             || self.shortcuts_dialog.as_ref().is_some_and(|d| d.open)
             || (self.palette.is_some() && self.palette_closing.is_none())
     }
@@ -1389,7 +1402,7 @@ impl App {
                         s.onboarding_done = true;
                         self.engine.update_settings(s);
                     }
-                    let single = req.urls.len() == 1;
+                    let single = req.urls.len() == 1 && req.zip.is_empty();
                     let count = req.urls.len();
                     let mut last_new = None;
                     for (i, url) in req.urls.into_iter().enumerate() {
@@ -1402,6 +1415,17 @@ impl App {
                             }
                             _ => req.dir.clone(),
                         };
+                        // A file out of an archive keeps its folders, under one named after it.
+                        let job = req.zip.get(i).cloned();
+                        let (file_name, save_dir) = match &job {
+                            Some(j) => {
+                                let (inside, name) = j.name.rsplit_once('/').unwrap_or(("", &j.name));
+                                let mut dir = req.dir.join(&req.zip_folder);
+                                dir.extend(inside.split('/').filter(|p| !p.is_empty()));
+                                (Some(name.to_string()), dir)
+                            }
+                            None => (file_name, save_dir),
+                        };
                         let link = url.clone();
                         let opts = AddOptions {
                             after: req.after,
@@ -1411,7 +1435,7 @@ impl App {
                             connections: req.connections,
                             queue_id: if req.start || req.start_at.is_some() { None } else { Some(req.queue) },
                             start: req.start,
-                            size_hint: if single { req.size } else { None },
+                            size_hint: job.as_ref().map(|j| j.size).or(if single { req.size } else { None }),
                             resumable_hint: single && req.resumable,
                             checksum: if single { req.checksum.clone() } else { page_ck.clone() },
                             checksum_source: if single {
@@ -1424,6 +1448,7 @@ impl App {
                             headers: req.headers.clone(),
                         };
                         let new_id = match &req.media {
+                            None if job.is_some() => self.engine.add_zip(opts, job.expect("checked")),
                             None => self.engine.add(opts),
                             Some(MediaPick::Stream { choice, quality }) => {
                                 self.engine.add_stream(opts, crate::model::StreamJob { source: link, choice: *choice, quality: quality.clone(), ..Default::default() })
@@ -1498,6 +1523,7 @@ impl App {
                     self.engine.fetch_releases(slot.clone());
                     self.settings_dialog = Some(SettingsDialog::new(self.settings.clone()).at_tab(6).with_changelog(slot));
                 }
+                Action::OpenTidy => self.tidy_dialog = Some(super::tidy::TidyDialog::new(&self.engine)),
                 Action::OpenQueues => {
                     let sel = match self.filter {
                         Filter::Queue(q) => q,
@@ -1591,6 +1617,14 @@ impl App {
             d.show(ctx, pal, &self.engine);
             if !d.open && !d.visible {
                 self.usage_dialog = None;
+            }
+        }
+        if let Some(d) = &mut self.tidy_dialog {
+            if let Some(ids) = d.show(ctx, pal) {
+                self.actions.push(Action::AskDelete(ids, true));
+            }
+            if !d.open && !d.visible {
+                self.tidy_dialog = None;
             }
         }
         if let Some(d) = &mut self.queue_dialog {
@@ -1767,7 +1801,7 @@ impl eframe::App for App {
         }
         {
             let narrow = ctx.screen_rect().width() < NARROW_WINDOW;
-            self.nav_narrow = anim::ease_in_out(anim::bool_anim(ctx, Id::new("nav_narrow"), narrow, 9.0));
+            self.nav_narrow = anim::ease_in_out(anim::timed_toggle(ctx, Id::new("nav_narrow"), narrow, anim::MOVE));
             self.nav_w = egui::lerp(SIDEBAR_W..=SIDEBAR_NARROW_W, self.nav_narrow);
         }
         // Zoom: Settings → Appearance sets it; Ctrl + / Ctrl - / Ctrl 0 (egui) change it and
@@ -1843,21 +1877,18 @@ impl eframe::App for App {
             crate::perf::time("ui.track_seen", || self.track_seen(&cache, now));
         }
         let base = self.base_filter();
-        crate::perf::time("ui.view", || cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), now));
+        crate::perf::time("ui.view", || cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), &self.queues, now));
         self.shortcuts(ctx, &cache);
         self.command_palette(ctx, &pal, &cache);
 
         egui::TopBottomPanel::top("topbar")
             .exact_height(if compact { 46.0 } else { 52.0 })
             .show_separator_line(false)
-            .frame(Frame::default().fill(pal.surface))
+            .frame(Frame::default().fill(pal.bg))
             .show(ctx, |ui| crate::perf::time("ui.top_bar", || self.top_bar(ui, &pal, &cache, compact)));
 
-        egui::TopBottomPanel::bottom("status")
-            .exact_height(30.0)
-            .frame(Frame::default().fill(pal.sidebar).inner_margin(Margin::symmetric(14, 0)))
-            .show(ctx, |ui| self.status_bar(ui, &pal, &cache, now));
-
+        // Before the status bar, so the sidebar runs to the bottom and the status bar begins at
+        // its edge, on the trail.
         egui::SidePanel::left("sidebar")
             .exact_width(self.nav_w)
             .resizable(false)
@@ -1865,10 +1896,16 @@ impl eframe::App for App {
             .frame(Frame::default().fill(pal.sidebar).inner_margin(Margin::symmetric(12, 0)))
             .show(ctx, |ui| crate::perf::time("ui.sidebar", || self.sidebar(ui, &pal, &cache)));
 
+        egui::TopBottomPanel::bottom("status")
+            .exact_height(30.0)
+            .show_separator_line(false)
+            .frame(Frame::default().fill(pal.bg))
+            .show(ctx, |ui| self.status_bar(ui, &pal, &cache, now));
+
         self.details(ctx, &pal, &cache);
 
         egui::CentralPanel::default()
-            .frame(Frame::default().fill(pal.bg).inner_margin(Margin { left: 8, right: 8, top: 8, bottom: 0 }))
+            .frame(Frame::default().fill(pal.bg))
             .show(ctx, |ui| crate::perf::time("ui.list", || self.list(ui, &pal, &cache)));
 
         self.dialogs(ctx, &pal, &cache);
@@ -2220,6 +2257,7 @@ impl App {
 #[derive(Clone)]
 enum PaletteCmd {
     New,
+    Tidy,
     RetryFailed,
     Settings,
     Queues,
@@ -2272,6 +2310,7 @@ impl App {
             (tr("pal.new").into(), "Ctrl+N", PaletteCmd::New),
             (tr("pal.settings").into(), "Ctrl+,", PaletteCmd::Settings),
             (tr("pal.queues").into(), "Ctrl+Q", PaletteCmd::Queues),
+            (tr("pal.tidy").into(), "", PaletteCmd::Tidy),
             (tr("pal.details").into(), "Ctrl+D", PaletteCmd::Details),
             (tr("pal.keys").into(), "F1", PaletteCmd::Keys),
             (tr("pal.usage").into(), "", PaletteCmd::Usage),
@@ -2284,7 +2323,7 @@ impl App {
             (trf("pal.go", &[("place", &tr("nav.unfinished"))]), "", PaletteCmd::Go(Filter::Unfinished)),
         ];
         if cache.counts.failed > 0 {
-            items.insert(9, (tr("pal.retry_failed").into(), "", PaletteCmd::RetryFailed));
+            items.insert(10, (tr("pal.retry_failed").into(), "", PaletteCmd::RetryFailed));
         }
         for c in Category::all() {
             items.push((trf("pal.go", &[("place", &c.label())]), "", PaletteCmd::Go(Filter::Category(c))));
@@ -2429,6 +2468,7 @@ impl App {
                 PaletteCmd::New => self.actions.push(Action::OpenAdd),
                 PaletteCmd::Settings => self.actions.push(Action::OpenSettings),
                 PaletteCmd::Queues => self.actions.push(Action::OpenQueues),
+                PaletteCmd::Tidy => self.actions.push(Action::OpenTidy),
                 PaletteCmd::Details => self.actions.push(Action::ToggleDetails),
                 PaletteCmd::Keys => self.actions.push(Action::ShowShortcuts),
                 PaletteCmd::Go(f) => {

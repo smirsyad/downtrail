@@ -1,6 +1,6 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <b>日本語</b></p>
 
-<p align="center"><img src="assets/icon-256.png" width="112" alt="Downtrail のロゴ"></p>
+<p align="center"><img src="assets/readme/logo.svg" width="112" alt="Downtrail のロゴ"></p>
 
 <h1 align="center">Downtrail</h1>
 <p align="center">アニメーションするインターフェースと連携ブラウザー拡張機能を備えた、高速なマルチ接続ダウンロードマネージャー（デスクトップ向け）。</p>
@@ -11,24 +11,24 @@ Downtrail は Rust で書かれています。機能は [AB Download Manager](ht
 
 ## ダウンロード
 
-Windows 10 / 11（x64）向け Downtrail 0.4.0。
+Windows 10 / 11（x64）向け Downtrail 0.4.1。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-setup-x64.exe">インストーラー</a></b><br>
-      <sub>7.8 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-setup-x64.exe">インストーラー</a></b><br>
+      <sub>8.1 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/Downtrail-0.4.0-windows-x64.zip">ポータブル zip</a></b><br>
-      <sub>8.2 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-windows-x64.zip">ポータブル zip</a></b><br>
+      <sub>8.7 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
-      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/downtrail-extension-chrome-0.1.11.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
     </td>
   </tr>
 </table>
@@ -55,11 +55,11 @@ Windows 10 / 11（x64）向け Downtrail 0.4.0。
 
 ## スクリーンショット
 
-<p align="center"><img src="docs/screenshots/main-dark.png" alt="ダークテーマ Graphite の Downtrail メイン画面：3 件のダウンロードがそれぞれ約 7.8 MB/s で進行中。一覧には失敗・一時停止・キュー待ち・完了のダウンロード、サイドバーにはライブラリ、カテゴリ、タグ、保存したビュー、使用量カード、詳細パネルには速度グラフと 8 本の接続が表示されている。" width="100%"></p>
+<p align="center"><img src="docs/screenshots/main-dark.png" alt="ダークテーマ Graphite の Downtrail メイン画面：3 件のダウンロードがそれぞれ約 8.1 MB/s で進行中。一覧には失敗・一時停止・キュー待ち・完了のダウンロード、サイドバーにはライブラリ、カテゴリ、タグ、保存したビュー、使用量カード、詳細パネルには速度グラフと 8 本の接続が表示されている。" width="100%"></p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/new-download.png" alt="「新しいダウンロード」ダイアログ：確認済みのリンク（3.19 GB、再開可能、マルチ接続）と、完了時の動作、ファイル名、任意のチェックサム、保存先、接続数、キューの選択。"></td>
+    <td width="50%"><img src="docs/screenshots/new-download.png" alt="「新しいダウンロード」ダイアログ：確認済みのリンク（3.19 GB、再開可能、マルチ接続）と、ファイル名、保存先、接続数・開始時刻・キューを選べる「その他のオプション」。"></td>
     <td width="50%"><img src="docs/screenshots/context-menu.png" alt="完了したダウンロードの右クリックメニュー。各項目にアイコンとショートカットキーが付いている。"></td>
   </tr>
   <tr>
@@ -67,8 +67,8 @@ Windows 10 / 11（x64）向け Downtrail 0.4.0。
     <td align="center">右クリックですべての操作。タグやダウンロードごとの速度制限も</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="過去 30 日間のダウンロード量：合計、1 日平均、日ごとの棒グラフ、平均速度付きのよく使うサイト、ファイルの種類、多い時間帯。"></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="全般、ネットワーク、外観、連携、ルール、バージョン情報のタブがある設定画面。全般タブは見出しで区切られている。アプリ（言語、ウィンドウを閉じたときの動作、Windows と同時に起動、コピーしたリンク）、続いてファイルの保存。"></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="過去 30 日間のダウンロード量：合計、1 日平均、日ごとの棒グラフ、よく使うサイト、ファイルの種類、多い時間帯。"></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="検索欄と、全般、ネットワーク、外観、連携、ルール、動画、バージョン情報のタブがある設定画面。全般タブは見出しで区切られている。アプリ（言語、ウィンドウを閉じたときの動作、Windows と同時に起動、コピーしたリンク）、続いてファイルの保存。"></td>
   </tr>
   <tr>
     <td align="center">どれだけ、どこから、何を、いつダウンロードしたか</td>
@@ -93,6 +93,7 @@ Windows 10 / 11（x64）向け Downtrail 0.4.0。
 - **右クリックメニュー。** *Downtrail でリンクをダウンロード*、*Downtrail でメディアをダウンロード*（画像、動画、音声）、*このページのすべてのリンクをダウンロード…*
 - **ポップアップ。** 接続状態、引き継ぎのオン / オフ、リンクを送る入力欄、現在のページのダウンロード可能なリンクをすべて送るボタンがあります。
 - **このページの動画とストリーム。** ページで再生されている動画ファイル（埋め込みプレーヤー内も含む）と、ページが分割して読み込むストリーム（HLS・DASH）を一覧にし、それぞれにダウンロードボタンを付けます。ストリームは Downtrail 自身が取得します。動画パックがオンのときは、**このページの動画を送る** でページのリンクを送り、Downtrail に動画を探させます。Chromium 系ブラウザーでは YouTube でこのボタンを隠し、Firefox では表示します。
+- **「動画をダウンロード」ボタン。** ページの各動画プレーヤーの横に、重ならないように、ページの色で表示します。× で隠せ、オプションでオフにできます。Chromium 系ブラウザーでは YouTube に表示しません。
 - **選択範囲のリンク。** リンクを含む文字列を選択して右クリックし、*選択範囲のリンクをダウンロード* を選びます。
 - **ページ上のチェックサム。** リンク 1 つ、またはページ上のすべてのリンクを送るとき、各リンクの横やファイル名を含む行に表示されたチェックサムをページから探し、そのハッシュだけを渡して、Downtrail が完了したファイルを検証できるようにします。どのハッシュがどのファイルのものか判断できない場合（横に複数ある、2 つのリンクで共有されているなど）、そのファイルにはチェックサムを付けません。
 - **オプションページ。** アプリのポート、ファイルの種類、サイズのしきい値、除外するサイト、Cookie の共有を設定できます。
@@ -103,7 +104,7 @@ Windows 10 / 11（x64）向け Downtrail 0.4.0。
 **Chrome / Edge / Brave**
 1. `chrome://extensions`（または `edge://extensions`）を開きます。
 2. **デベロッパーモード** をオンにします。
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.0/downtrail-extension-chrome-0.1.10.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
+3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.1/downtrail-extension-chrome-0.1.11.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
 4. Downtrail のアイコンをツールバーに固定します。
 
 **Firefox**

@@ -912,17 +912,7 @@ pub fn paint_progress(
             }
             let w = (rect.width() * f).max(rect.height());
             let fill = Rect::from_min_size(rect.min, vec2(w, rect.height()));
-            if active {
-                // Running: the brand gradient, laid over the whole bar and revealed as it fills,
-                // with the same rounded ends as a finished bar (a textured rounded rect, so
-                // egui anti-aliases the corners).
-                let u = (fill.width() / rect.width()).clamp(0.0, 1.0);
-                let shape = egui::epaint::RectShape::filled(fill, rad, fade(Color32::WHITE, alpha))
-                    .with_texture(brand_gradient_texture(ctx), Rect::from_min_max(pos2(0.0, 0.0), pos2(u, 1.0)));
-                painter.add(shape);
-            } else {
-                painter.rect_filled(fill, rad, fade(color, alpha));
-            }
+            painter.rect_filled(fill, rad, fade(color, alpha));
             if active && anim::enabled() {
                 let period = 1.8;
                 let phase = ((time % period) / period) as f32;
@@ -981,9 +971,8 @@ pub fn paint_segments(
         let len = s.end.saturating_sub(s.start).max(1);
         let target = (s.downloaded as f64 / len as f64).min(1.0) as f32;
         let f = anim::smooth_live(ctx, id.with(s.start), target, 6.0);
-        // Parts take the brand gradient by position; neighbours alternate a touch lighter.
-        let t = (((x0 + x1) * 0.5 - rect.left()) / rect.width()).clamp(0.0, 1.0);
-        let col = lerp_color(brand_palette(t), Color32::WHITE, if i % 2 == 0 { 0.0 } else { 0.14 });
+        // The accent, like everything that is downloading; neighbours alternate a touch lighter.
+        let col = lerp_color(pal.accent, Color32::WHITE, if i % 2 == 0 { 0.0 } else { 0.14 });
         let fill = Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + (x1 - x0) * f, rect.bottom()));
         clip.rect_filled(fill, 0.0, col);
         // A part that just finished flashes once.
@@ -1193,37 +1182,77 @@ pub fn elide_middle(painter: &Painter, text: &str, size: f32, max_w: f32) -> Str
     make(lo)
 }
 
-pub fn paint_graph(
-    painter: &Painter,
-    ctx: &Context,
-    id: Id,
-    rect: Rect,
-    history: &VecDeque<f32>,
-    since_sample: f32,
-    pal: &Palette,
-    active: bool,
-    time: f64,
-) {
-    painter.rect_filled(rect, 10.0, pal.surface2);
-    let plot = rect.shrink2(vec2(12.0, 14.0));
+/// What the speed graph shows. Speeds are in bytes per second.
+pub struct Graph<'a> {
+    pub history: &'a VecDeque<f32>,
+    pub since_sample: f32,
+    pub active: bool,
+    /// The tightest speed limit on this download, if any.
+    pub limit: Option<f32>,
+    /// A finished download's average speed and the seconds it took.
+    pub average: Option<(f64, u64)>,
+    pub finished: bool,
+    /// Where the pointer is, if it is over the graph.
+    pub hover: Option<Pos2>,
+}
+
+/// Seconds between two speed samples.
+const SAMPLE_SECS: f32 = 0.5;
+
+/// Draws the speed graph and returns what it says, for screen readers.
+pub fn paint_graph(painter: &Painter, ctx: &Context, id: Id, rect: Rect, g: Graph, pal: &Palette, time: f64) -> String {
+    let Graph { history, since_sample, active, limit, average, finished, hover } = g;
+    let small = FontId::proportional(11.0);
+    let speed = |v: f32| util::format_speed(v as f64);
+    let tr = crate::i18n::tr;
+    let trf = crate::i18n::trf;
+    // Barely a step off the panel's card, so the graph sits in it rather than on it.
+    painter.rect_filled(rect, 10.0, lerp_color(pal.surface, pal.surface2, 0.35));
+    // Nothing to plot yet: words only, with no grid running through them.
+    if history.len() < 2 {
+        let said = match average {
+            Some((avg, secs)) => trf("graph.average", &[("speed", &util::format_speed(avg)), ("time", &util::format_eta(secs as f64))]),
+            None if finished => tr("graph.none").to_string(),
+            None => tr("graph.empty").to_string(),
+        };
+        // Wraps in a narrow panel instead of running past the graph.
+        let color = if average.is_some() { pal.text_dim } else { pal.text_faint };
+        let mut job = egui::text::LayoutJob::simple(said.clone(), FontId::proportional(12.0), color, (rect.width() - 24.0).max(40.0));
+        job.halign = egui::Align::Center;
+        let text = painter.layout_job(job);
+        painter.galley(pos2(rect.center().x, rect.center().y - text.size().y / 2.0), text, color);
+        return said;
+    }
+
+    // Labels sit above and below the plot, so the curve never crosses one.
+    let plot = Rect::from_min_max(rect.min + vec2(12.0, 28.0), rect.max - vec2(12.0, 24.0));
     for k in 1..4 {
         let y = plot.top() + plot.height() * k as f32 / 4.0;
-        painter.hline(plot.x_range(), y, Stroke::new(1.0f32, fade(pal.border, 0.7)));
+        painter.hline(plot.x_range(), y, Stroke::new(1.0f32, fade(pal.border, 0.45)));
     }
-    let peak = history.iter().copied().fold(0.0f32, f32::max).max(16.0 * 1024.0);
-    let max = anim::smooth_live(ctx, id.with("max"), peak * 1.2, 4.0);
+    let real_peak = history.iter().copied().fold(0.0f32, f32::max);
+    let peak = real_peak.max(16.0 * 1024.0);
+    // The limit joins the scale while it is near the curve; far above, it would flatten it.
+    let limit_on_scale = limit.filter(|l| *l <= peak * 3.0);
+    let max = anim::smooth_live(ctx, id.with("max"), limit_on_scale.map_or(peak, |l| peak.max(l)) * 1.2, 4.0);
+    let y_of = |v: f32| plot.bottom() - (v / max).clamp(0.0, 1.0) * plot.height();
 
-    if history.len() >= 2 {
+    if let Some(l) = limit_on_scale {
+        let line = [pos2(plot.left(), y_of(l)), pos2(plot.right(), y_of(l))];
+        painter.extend(Shape::dashed_line(&line, Stroke::new(1.0f32, fade(pal.text_faint, 0.8)), 4.0, 4.0));
+    }
+
+    let mut reading = None;
+    {
         let dx = plot.width() / (HISTORY_LEN as f32 - 2.0);
-        let frac = if active { (since_sample / 0.5).clamp(0.0, 1.0) } else { 1.0 };
+        let frac = if active { (since_sample / SAMPLE_SECS).clamp(0.0, 1.0) } else { 1.0 };
         let len = history.len();
         let pts: Vec<Pos2> = history
             .iter()
             .enumerate()
             .map(|(i, v)| {
                 let x = plot.right() + dx - (len - 1 - i) as f32 * dx - frac * dx;
-                let y = plot.bottom() - (v / max).clamp(0.0, 1.0) * plot.height();
-                pos2(x, y)
+                pos2(x, y_of(*v))
             })
             .collect();
         let clip = painter.with_clip_rect(plot.expand2(vec2(0.0, 4.0)).intersect(painter.clip_rect()));
@@ -1241,13 +1270,8 @@ pub fn paint_graph(
             mesh.add_triangle(a + 1, a + 3, a + 2);
         }
         clip.add(Shape::mesh(mesh));
-        // The line in the brand gradient, older samples violet, the live end in the accent.
-        let width = pts.last().map_or(1.0, |l| l.x) - pts.first().map_or(0.0, |f| f.x);
-        let x0 = pts.first().map_or(0.0, |f| f.x);
         for w in pts.windows(2) {
-            let t = if width > 0.0 { ((w[0].x - x0) / width).clamp(0.0, 1.0) } else { 1.0 };
-            let col = lerp_color(brand_palette(0.1 + 0.6 * t), pal.accent, t * t);
-            clip.line_segment([w[0], w[1]], Stroke::new(2.0f32, col));
+            clip.line_segment([w[0], w[1]], Stroke::new(2.0f32, pal.accent));
         }
 
         if active {
@@ -1267,26 +1291,48 @@ pub fn paint_graph(
             dot(painter, head, 6.5, fade(pal.accent, 0.16));
             dot(painter, head, 3.5, pal.accent);
         }
-    } else {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            crate::i18n::tr("graph.empty"),
-            FontId::proportional(12.0),
-            pal.text_faint,
-        );
+
+        // Pointing at the curve reads off the nearest sample.
+        if let Some(p) = hover {
+            if let Some((i, at)) = pts.iter().enumerate().filter(|(_, at)| plot.x_range().contains(at.x)).min_by(|a, b| (a.1.x - p.x).abs().total_cmp(&(b.1.x - p.x).abs())) {
+                let ago = (len - 1 - i) as f32 * SAMPLE_SECS + if active { since_sample } else { 0.0 };
+                painter.vline(at.x, plot.y_range(), Stroke::new(1.0f32, fade(pal.text_faint, 0.6)));
+                dot(painter, *at, 3.5, pal.text);
+                reading = Some(trf("graph.ago", &[("speed", &speed(history[i])), ("n", &format!("{ago:.0}"))]));
+            }
+        }
     }
-    let real_peak = history.iter().copied().fold(0.0f32, f32::max);
-    if history.len() >= 2 && real_peak > 0.0 {
-        // Labelled as the peak, so it doesn't read as a second, different current speed.
-        painter.text(
-            rect.left_top() + vec2(12.0, 8.0),
-            Align2::LEFT_TOP,
-            crate::i18n::trf("graph.peak", &[("speed", &util::format_speed(real_peak as f64))]),
-            FontId::proportional(11.0),
-            pal.text_faint,
-        );
+
+    let (left_top, right_top) = (rect.left_top() + vec2(12.0, 8.0), rect.right_top() + vec2(-12.0, 8.0));
+    // Labelled, so the peak doesn't read as a second, different current speed.
+    let peak_text = trf("graph.peak", &[("speed", &speed(real_peak))]);
+    let latest = match average {
+        Some((avg, _)) => trf("graph.average_short", &[("speed", &util::format_speed(avg))]),
+        None if active => trf("graph.now", &[("speed", &speed(history.back().copied().unwrap_or(0.0)))]),
+        None => String::new(),
+    };
+    match reading {
+        Some(text) => {
+            painter.text(left_top, Align2::LEFT_TOP, text, small.clone(), pal.text);
+        }
+        None => {
+            let right = painter.text(right_top, Align2::RIGHT_TOP, &latest, small.clone(), pal.text);
+            let left = painter.layout_no_wrap(peak_text.clone(), small.clone(), pal.text_faint);
+            // In a narrow graph the two would collide: the current speed stays.
+            if latest.is_empty() || left_top.x + left.size().x + 8.0 <= right.left() {
+                painter.galley(left_top, left, pal.text_faint);
+            }
+        }
     }
+    let span = trf("graph.span", &[("n", &format!("{:.0}", HISTORY_LEN as f32 * SAMPLE_SECS))]);
+    painter.text(rect.left_bottom() + vec2(12.0, -7.0), Align2::LEFT_BOTTOM, span, small.clone(), pal.text_faint);
+    let limit_text = limit.map(|l| trf("graph.limit", &[("speed", &speed(l))]));
+    if let Some(text) = &limit_text {
+        painter.text(rect.right_bottom() + vec2(-12.0, -7.0), Align2::RIGHT_BOTTOM, text, small, pal.text_faint);
+    }
+    let mut said = vec![tr("graph.label").to_string(), latest, peak_text, limit_text.unwrap_or_default()];
+    said.retain(|s| !s.is_empty());
+    said.join(", ")
 }
 
 pub fn paint_spinner(painter: &Painter, center: Pos2, radius: f32, color: Color32, time: f64) {
@@ -1328,6 +1374,13 @@ pub fn paint_badge(
         color,
     );
     rect
+}
+
+/// The same tile with a picture on it (Windows' own icon), so both kinds of row look alike.
+pub fn icon_tile(painter: &Painter, center: Pos2, radius: f32, tex: egui::TextureId, color: Color32, alpha: f32) {
+    dot(painter, center, radius, fade(color, 0.17 * alpha));
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    painter.image(tex, Rect::from_center_size(center, egui::Vec2::splat(radius * 1.25)), uv, Color32::WHITE.gamma_multiply(alpha));
 }
 
 pub fn icon_disc(painter: &Painter, center: Pos2, radius: f32, icon: &str, color: Color32, alpha: f32) {
@@ -2015,46 +2068,6 @@ pub fn rolling_text(painter: &Painter, ctx: &Context, id: Id, pos: Pos2, text: &
     clip.galley(pos + vec2(0.0, h * (1.0 - e)), galley, fade(color, e));
     ctx.request_repaint();
     w
-}
-
-/// Fills `rect` with the logo's violet -> blue -> cyan gradient, left to right.
-/// The brand gradient (left to right, the same stops as [`paint_brand_gradient`]) as a small
-/// texture, made once. For gradient fills that need egui's rounded, anti-aliased shapes.
-fn brand_gradient_texture(ctx: &Context) -> egui::TextureId {
-    use super::theme::{BRAND_A, BRAND_B, BRAND_MID};
-    let key = Id::new("brand_gradient_tex");
-    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
-        return tex.id();
-    }
-    let w = 256usize;
-    let pixels = (0..w)
-        .map(|i| {
-            let t = i as f32 / (w - 1) as f32;
-            if t < 0.5 { lerp_color(BRAND_A, BRAND_MID, t * 2.0) } else { lerp_color(BRAND_MID, BRAND_B, (t - 0.5) * 2.0) }
-        })
-        .collect();
-    let tex = ctx.load_texture("brand_gradient", egui::ColorImage { size: [w, 1], pixels }, egui::TextureOptions::LINEAR);
-    let id = tex.id();
-    ctx.data_mut(|d| d.insert_temp(key, tex));
-    id
-}
-
-pub fn paint_brand_gradient(painter: &Painter, rect: Rect, alpha: f32) {
-    use super::theme::{BRAND_A, BRAND_B, BRAND_MID};
-    let mut mesh = egui::Mesh::default();
-    let stops = [(0.0, BRAND_A), (0.5, BRAND_MID), (1.0, BRAND_B)];
-    for (i, (t, c)) in stops.iter().enumerate() {
-        let x = rect.left() + rect.width() * t;
-        let c = fade(*c, alpha);
-        mesh.colored_vertex(pos2(x, rect.top()), c);
-        mesh.colored_vertex(pos2(x, rect.bottom()), c);
-        if i > 0 {
-            let k = (i * 2) as u32;
-            mesh.add_triangle(k - 2, k - 1, k);
-            mesh.add_triangle(k - 1, k + 1, k);
-        }
-    }
-    painter.add(Shape::mesh(mesh));
 }
 
 #[cfg(test)]

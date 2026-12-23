@@ -33,7 +33,8 @@ function setStatus(info, port) {
   el.querySelector(".label").textContent = BR.t(online ? "statusConnected" : "statusNotRunning");
   el.title = online ? BR.t("popStatusOnTitle", info.version || "", port) : BR.t("popStatusOffTitle", `127.0.0.1:${port}`);
   document.body.classList.toggle("is-offline", !online);
-  $("version").textContent = online && info.version ? `Downtrail v${info.version}` : "Downtrail";
+  const app = online && info.version ? `Downtrail v${info.version}` : "Downtrail";
+  $("version").textContent = `${app} · ${BR.t("popExtVersion", chrome.runtime.getManifest().version)}`;
   $("sendBtn").disabled = !usable();
   $("grab").disabled = !usable();
   for (const b of document.querySelectorAll("#videoList .btn")) b.disabled = !usable();
@@ -101,15 +102,6 @@ async function init() {
   if (activeTab && /^https?:/i.test(activeTab.url || "")) showVideos();
 }
 
-/** A file name for a video: the link's own if it has one, else the page title. */
-function videoName(url, title) {
-  const last = decodeURIComponent((url.split(/[?#]/)[0].split("/").pop() || "").trim());
-  if (/\.(mp4|m4v|webm|mov|mkv|ogv)$/i.test(last) && last.length > 4) return last;
-  const ext = (url.match(/\.(mp4|m4v|webm|mov|mkv|ogv)(?:[?#]|$)/i) || [, "mp4"])[1].toLowerCase();
-  const base = (title || "video").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "video";
-  return `${base}.${ext}`;
-}
-
 /** One row of the video list: a name and its Download button; `send` hands the link over. */
 function videoRow(name, title, send) {
   const row = document.createElement("div");
@@ -133,15 +125,9 @@ function videoRow(name, title, send) {
   return row;
 }
 
-/**
- * Whether "Send this page's video" is offered: the app has its video pack on, and the page
- * is http(s). Chromium stores don't allow downloading from YouTube, so the Chrome and Edge
- * builds leave this button off there (the link field still takes any link).
- */
+/** Whether "Send this page's video" is offered: the app has its video pack on, and the page may be sent. */
 function pageVideoAllowed() {
-  if (!videoReady || !activeTab || !/^https?:/i.test(activeTab.url || "")) return false;
-  const host = new URL(activeTab.url).hostname;
-  return BR.browserName() === "firefox" || !/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(host);
+  return videoReady && !!activeTab && BR.pageVideoOk(activeTab.url);
 }
 
 let videosShown = false;
@@ -152,7 +138,7 @@ async function showVideos() {
   const list = $("videoList");
   list.textContent = "";
   for (const v of found.videos) {
-    const name = videoName(v.url, v.title);
+    const name = BR.videoName(v.url, v.title);
     list.append(videoRow(name, v.url, () => chrome.runtime.sendMessage({ type: "send", urls: [v.url], name, referrer: activeTab.url, tabId: activeTab.id })));
   }
   // Stream playlists go to the app as they are; it downloads their pieces and puts them together.
