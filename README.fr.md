@@ -11,24 +11,24 @@ Jusqu'à la version 0.3.0, Downtrail s'appelait **ByteRush** ; la mise à jour c
 
 ## Téléchargement
 
-Downtrail 0.4.1 pour Windows 10 et 11 (x64).
+Downtrail 0.4.2 pour Windows 10 et 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-setup-x64.exe">Installateur</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe">Installateur</a></b><br>
       <sub>8,1 Mo. Ajoute Downtrail au menu Démarrer et à Envoyer vers. Se met à jour depuis Paramètres → À propos.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/Downtrail-0.4.1-windows-x64.zip">Zip portable</a></b><br>
-      <sub>8,7 Mo. Sans installation : décompressez et lancez Downtrail.exe. Pour une clé USB, ajoutez à côté un fichier vide nommé <code>portable</code>.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip">Zip portable</a></b><br>
+      <sub>8,8 Mo. Sans installation : décompressez et lancez Downtrail.exe. Pour une clé USB, ajoutez à côté un fichier vide nommé <code>portable</code>.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Module Firefox</a></b><br>
-      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.1/downtrail-extension-chrome-0.1.11.zip">zip de l'extension</a> (<a href="#install-unpacked">installation</a>).</sub>
+      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip">zip de l'extension</a> (<a href="#install-unpacked">installation</a>).</sub>
     </td>
   </tr>
 </table>
@@ -104,7 +104,7 @@ Ce qu'elle fait :
 **Chrome / Edge / Brave**
 1. Ouvrez `chrome://extensions` (ou `edge://extensions`).
 2. Activez le **Mode développeur**.
-3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.4.1/downtrail-extension-chrome-0.1.11.zip) de la version, ou prenez le dossier `extension` du dépôt.
+3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip) de la version, ou prenez le dossier `extension` du dépôt.
 4. Épinglez l'icône Downtrail dans la barre d'outils.
 
 **Firefox**
