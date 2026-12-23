@@ -50,7 +50,7 @@ Already installed? Settings → About → **Update now** installs the latest ver
 
 Every feature is listed in [Features](docs/features.md).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="A 60-second tour of Downtrail: several connections per file, one connection against eight, the connection details panel, starting a download now or at a set time, queues and the scheduler, switching themes, download usage, and CPU and memory use." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="A 60-second tour of Downtrail: one connection against eight, the list on its trail line, the details panel, choosing a video's quality, every file on a page, queues and the scheduler, download usage, and switching between dark and light." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Watch with sound (MP4, 60 s)</a></p>
 
 ## Screenshots

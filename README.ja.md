@@ -50,7 +50,7 @@ Windows 10 / 11（x64）向け Downtrail 0.4.2。
 
 すべての機能は[機能](docs/features.ja.md)にまとめています。
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60 秒の Downtrail 紹介：1 ファイルを複数接続で取得、1 接続と 8 接続の比較、接続の詳細パネル、今すぐまたは時刻指定での開始、キューとスケジューラー、テーマの切り替え、ダウンロード使用量、CPU とメモリの使用量。動画内の文字は英語です。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60 秒の Downtrail 紹介：1 接続と 8 接続の比較、トレイル線に沿った一覧、詳細パネル、動画の画質選択、ページ内の全ファイル、キューとスケジューラー、ダウンロード使用量、ダークとライトの切り替え。動画内の文字は英語です。" width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">音声付きで見る（MP4、60 秒）</a></p>
 
 ## スクリーンショット

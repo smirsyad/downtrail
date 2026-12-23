@@ -50,7 +50,7 @@ Downtrail 0.4.2 para Windows 10 y 11 (x64).
 
 Todas las funciones están en [Funciones](docs/features.es.md).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Recorrido de 60 segundos por Downtrail: varias conexiones por archivo, una conexión frente a ocho, el panel de detalles de las conexiones, iniciar una descarga ahora o a una hora fija, colas y programador, cambio de tema, consumo de descargas y uso de CPU y memoria. Los textos del vídeo están en inglés." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Recorrido de 60 segundos por Downtrail: una conexión frente a ocho, la lista sobre su estela, el panel de detalles, elegir la calidad de un vídeo, todos los archivos de una página, colas y programador, consumo de descargas y el cambio entre tema oscuro y claro. Los textos del vídeo están en inglés." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Ver con sonido (MP4, 60 s)</a></p>
 
 ## Capturas de pantalla

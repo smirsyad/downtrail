@@ -50,7 +50,7 @@ Déjà installé ? Paramètres → À propos → **Mettre à jour** installe la 
 
 Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.fr.md).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Visite de Downtrail en 60 secondes : plusieurs connexions par fichier, une connexion contre huit, le panneau de détails des connexions, le démarrage immédiat ou à une heure fixée, les files et le planificateur, le changement de thème, la consommation, et l'usage du processeur et de la mémoire. Les textes de la vidéo sont en anglais." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Visite de Downtrail en 60 secondes : une connexion contre huit, la liste le long de sa traînée, le panneau de détails, le choix de la qualité d'une vidéo, tous les fichiers d'une page, les files et le planificateur, la consommation et le passage du thème sombre au clair. Les textes de la vidéo sont en anglais." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Voir avec le son (MP4, 60 s)</a></p>
 
 ## Captures d'écran

@@ -50,7 +50,7 @@ Schon installiert? Einstellungen → Über → **Jetzt aktualisieren** installie
 
 Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60-sekündiger Rundgang durch Downtrail: mehrere Verbindungen pro Datei, eine Verbindung gegen acht, der Detailbereich der Verbindungen, einen Download sofort oder zu einer festen Zeit starten, Warteschlangen und Zeitplaner, Designwechsel, Datenverbrauch sowie CPU- und Speicherbedarf. Die Texte im Video sind auf Englisch." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60-sekündiger Rundgang durch Downtrail: eine Verbindung gegen acht, die Liste an ihrer Spur, der Detailbereich, die Wahl der Videoqualität, alle Dateien einer Seite, Warteschlangen und Zeitplaner, Datenverbrauch und der Wechsel zwischen dunkel und hell. Die Texte im Video sind auf Englisch." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Mit Ton ansehen (MP4, 60 s)</a></p>
 
 ## Screenshots

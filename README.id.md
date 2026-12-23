@@ -50,7 +50,7 @@ Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi
 
 Semua fitur tercantum di [Fitur](docs/features.id.md).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail selama 60 detik: beberapa koneksi per berkas, satu koneksi dibanding delapan, panel detail koneksi, memulai unduhan sekarang atau pada waktu tertentu, antrean dan penjadwal, mengganti tema, pemakaian unduhan, serta pemakaian CPU dan memori. Teks di video berbahasa Inggris." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail selama 60 detik: satu koneksi dibanding delapan, daftar pada garis jejaknya, panel detail, memilih kualitas video, semua berkas di satu halaman, antrean dan penjadwal, pemakaian unduhan, serta beralih antara tema gelap dan terang. Teks di video berbahasa Inggris." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 60 dtk)</a></p>
 
 ## Tangkapan layar
