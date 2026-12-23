@@ -747,8 +747,35 @@ fn format_for(choice: StreamChoice, can_join: bool) -> String {
     }
 }
 
+/// A speed limit changed under a running yt-dlp, which can only be told when it starts.
+#[derive(Debug)]
+struct LimitChanged;
+
+impl std::fmt::Display for LimitChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the speed limit changed")
+    }
+}
+
+impl std::error::Error for LimitChanged {}
+
+/// The limits set for this video: its own (KB/s) and the overall one (bytes a second).
+fn limits(inner: &Inner, item: &Item) -> (u64, u64) {
+    (item.rec.lock().speed_limit_kbps, global_rate(&inner.settings.read()))
+}
+
 /// Downloads the video of this record with yt-dlp (called by `download`).
 pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken) -> Result<()> {
+    loop {
+        match attempt(inner, item, token).await {
+            // Start yt-dlp again with the new limit; it carries on from its partial files.
+            Err(e) if e.is::<LimitChanged>() => continue,
+            result => return result,
+        }
+    }
+}
+
+async fn attempt(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken) -> Result<()> {
     let (job, headers, conns, limit_kbps, save_dir, file_name, queue_conns) = {
         let r = item.rec.lock();
         (r.video.clone().unwrap_or_default(), r.headers.clone(), r.connections.max(1), r.speed_limit_kbps, r.save_dir.clone(), r.file_name.clone(), 0u8)
@@ -886,9 +913,21 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
     // what the finished ones held is added back so the bar only moves forward.
     let mut progress = Progress::new(resumed);
     let mut produced: Option<PathBuf> = None;
+    let set_limits = limits(inner, item);
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
     let status = loop {
         let line = tokio::select! {
             l = rx.recv() => l,
+            _ = tick.tick() => {
+                if limits(inner, item) == set_limits {
+                    continue;
+                }
+                drop(tree);
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(c) = &cookies { let _ = std::fs::remove_file(c); }
+                return Err(anyhow::Error::new(LimitChanged));
+            }
             _ = token.cancelled() => {
                 drop(tree);
                 let _ = child.kill();

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A changed speed limit now applies to a video already downloading.
 - Fixed: pausing the only download left in a queue no longer announces the queue as finished, or runs its "when done" action.
 - Fixed: restarting a finished video downloads it again. It was reported as done without fetching anything, and a new video could pick up an older file of the same name.
 - Videos now download into a folder of their own (downtrail-video-…) in the save folder, and move out when finished. Deleting an unfinished video with its files removes that folder.
