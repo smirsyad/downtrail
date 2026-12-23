@@ -100,7 +100,9 @@ const BR = {
   /** Cookie header for `url` from the browser's cookie jar. */
   async cookieHeader(url) {
     try {
-      const cookies = await chrome.cookies.getAll({ url });
+      // A youtu.be link ends up on youtube.com, which is where the sign-in is.
+      const site = BR.hostOf(url) === "youtu.be" ? "https://www.youtube.com/" : url;
+      const cookies = await chrome.cookies.getAll({ url: site });
       return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
     } catch {
       return "";

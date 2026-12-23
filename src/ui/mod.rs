@@ -1,6 +1,7 @@
 pub mod anim;
 mod app;
 mod details;
+mod detent;
 mod dialogs;
 mod icons;
 mod list;

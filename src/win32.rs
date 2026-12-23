@@ -1508,9 +1508,53 @@ mod imp {
     /// Puts a program Downtrail started (yt-dlp) into a job that ends it, and everything it
     /// started in turn (ffmpeg, a JavaScript runtime), if Downtrail closes or crashes.
     pub fn end_with_us(child: &std::process::Child) {
-        use std::os::windows::io::AsRawHandle;
         use std::sync::atomic::{AtomicIsize, Ordering};
         static JOB: AtomicIsize = AtomicIsize::new(0);
+        let mut job = JOB.load(Ordering::Relaxed);
+        if job == 0 {
+            job = kill_on_close_job();
+            JOB.store(job, Ordering::Relaxed);
+        }
+        assign(job, child);
+    }
+
+    /// A program and everything it starts: all of it ends when this is dropped. Ending yt-dlp
+    /// alone would leave an ffmpeg it started running (pause, cancel, a lookup timing out).
+    pub struct Tree(isize);
+
+    impl Tree {
+        pub fn of(child: &std::process::Child) -> Self {
+            let job = kill_on_close_job();
+            assign(job, child);
+            Tree(job)
+        }
+    }
+
+    impl Drop for Tree {
+        fn drop(&mut self) {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CloseHandle(handle: isize) -> i32;
+            }
+            if self.0 != 0 {
+                unsafe { CloseHandle(self.0) };
+            }
+        }
+    }
+
+    fn assign(job: isize, child: &std::process::Child) {
+        use std::os::windows::io::AsRawHandle;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
+        }
+        if job != 0 {
+            unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as isize) };
+        }
+    }
+
+    /// A job object that ends its processes when its last handle closes; 0 if Windows won't.
+    fn kill_on_close_job() -> isize {
         #[repr(C)]
         #[derive(Default)]
         struct BasicLimits {
@@ -1538,23 +1582,17 @@ mod imp {
         extern "system" {
             fn CreateJobObjectW(attrs: *const core::ffi::c_void, name: *const u16) -> isize;
             fn SetInformationJobObject(job: isize, class: i32, info: *const core::ffi::c_void, len: u32) -> i32;
-            fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
         }
         const KILL_ON_JOB_CLOSE: u32 = 0x2000;
         const EXTENDED_LIMIT_INFORMATION: i32 = 9;
         unsafe {
-            let mut job = JOB.load(Ordering::Relaxed);
-            if job == 0 {
-                job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-                if job == 0 {
-                    return;
-                }
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job != 0 {
                 let mut info = ExtendedLimits::default();
                 info.basic.flags = KILL_ON_JOB_CLOSE;
                 SetInformationJobObject(job, EXTENDED_LIMIT_INFORMATION, &info as *const _ as *const core::ffi::c_void, std::mem::size_of::<ExtendedLimits>() as u32);
-                JOB.store(job, Ordering::Relaxed);
             }
-            AssignProcessToJobObject(job, child.as_raw_handle() as isize);
+            job
         }
     }
 
@@ -1725,6 +1763,12 @@ mod imp {
         true
     }
     pub fn end_with_us(_: &std::process::Child) {}
+    pub struct Tree;
+    impl Tree {
+        pub fn of(_: &std::process::Child) -> Self {
+            Tree
+        }
+    }
 }
 
 pub use imp::*;

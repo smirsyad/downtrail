@@ -15,6 +15,8 @@ const PANEL_H: f32 = 200.0;
 /// From this height the panel also has room for the connections map.
 const MAP_H: f32 = 246.0;
 const MIN_H: f32 = 200.0;
+/// The tallest it can be dragged; past MAP_H by enough for the connections map to breathe.
+const MAX_H: f32 = 280.0;
 /// Between the panel's three columns.
 const COL_GAP: f32 = 24.0;
 /// How long the panel takes to slide open or shut.
@@ -44,7 +46,8 @@ impl App {
         }
         let ease = anim::ease_in_out(t);
         // Drag the top edge to resize; the height is remembered (double-click: back to default).
-        let max_h = (ctx.screen_rect().height() * 0.55).max(MIN_H + 20.0);
+        // No taller than its contents can use, and on a short window no more than 55% of it.
+        let max_h = (ctx.screen_rect().height() * 0.55).clamp(MIN_H + 20.0, MAX_H);
         let panel_h = self.details_drag.unwrap_or(self.settings.details_h).clamp(MIN_H, max_h);
 
         // In whole pixels: on fractions, the rows above it round different ways each frame.
@@ -59,7 +62,6 @@ impl App {
             .show(ctx, |ui| {
                 let max = ui.max_rect();
                 ui.set_clip_rect(max.intersect(ui.clip_rect()));
-                ui.painter().hline(max.x_range(), max.top(), Stroke::new(1.0f32, pal.border));
                 let full = Rect::from_min_size(max.min, vec2(max.width(), panel_h));
                 // What the row doesn't say, on a neutral card. The row has the mark, the time
                 // and the numbers; they aren't repeated here. The trail crosses it faintly on its

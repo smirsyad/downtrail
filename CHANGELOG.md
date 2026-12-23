@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Fixed: pausing the only download left in a queue no longer announces the queue as finished, or runs its "when done" action.
+- Fixed: restarting a finished video downloads it again. It was reported as done without fetching anything, and a new video could pick up an older file of the same name.
+- Videos now download into a folder of their own (downtrail-video-…) in the save folder, and move out when finished. Deleting an unfinished video with its files removes that folder.
+- Fixed: resuming a video no longer counts the part already on disk as new traffic.
+- Fixed: yt-dlp is no longer replaced or removed while a video is using it, and a failed update leaves the old copy whole.
+- Fixed: pausing or cancelling a video also stops the programs yt-dlp started.
+- Live streams are turned away, rather than downloading until the broadcast ends.
+- Videos stopped by a busy server or a lost connection are now retried like other downloads.
+- Fixed: sign-in cookies follow a video between a site's addresses, including youtu.be links (the browser add-on needs updating for those).
+- The details panel can be dragged no taller than 280 px (it was more than half the window).
+- The details panel no longer draws a line along its top, and the status bar draws its dividing line only while the panel is shut.
+- The list scrolls in steps: one row or heading per wheel notch, gliding smoothly, and it comes to rest with a whole row at the top, or at the very end of the list, so no mark on the trail is cut in half.
+- Fixed: the card that flies from New download to the list now starts on the button and lands on the new row's icon, and the row no longer slides in a second time after it.
+
 ## 0.4.1 (2026-12-23)
 
 A new main window, "the trail", plus picking files out of a .zip before downloading it, finishing by a time, a download button on web video players, and a download engine that holds up better.

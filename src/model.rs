@@ -287,6 +287,9 @@ pub struct VideoJob {
     /// The quality in words ("1080p").
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub quality: String,
+    /// Restarted after finishing: the file of this name is its own, to be replaced.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_file: bool,
 }
 
 /// What to take from a stream's playlist.

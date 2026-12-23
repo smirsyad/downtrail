@@ -205,10 +205,15 @@ pub struct App {
     /// Removed rows flying to the bin: (from, category, start).
     pub(crate) ghosts: Vec<(egui::Rect, crate::model::Category, f64)>,
     /// New downloads flying from the dialog's button into their rows: (id, from, start,
-    /// category, name). The row slides in as its card lands.
+    /// category, name). The row appears in place as its card lands.
     pub(crate) launches: Vec<(u64, egui::Rect, f64, crate::model::Category, String)>,
-    /// Where a launching row will be drawn (its slot, while it waits for its card).
-    pub(crate) launch_targets: HashMap<u64, egui::Rect>,
+    /// Where a launching row's file icon will be drawn, while the row waits for its card.
+    pub(crate) launch_targets: HashMap<u64, egui::Pos2>,
+    /// Brings the list to rest on whole rows, and where its rows and headings start.
+    pub(crate) detent: super::detent::Detent,
+    pub(crate) list_edges: Vec<f32>,
+    /// Rows delivered by a card: they don't slide in as other new rows do.
+    pub(crate) flown: std::collections::HashSet<u64>,
     /// The add dialog's button, until the next Add action uses it.
     pending_launch: Option<egui::Rect>,
     /// A download just added, to scroll into view once it reaches the list (until the time).
@@ -440,6 +445,9 @@ impl App {
             ghosts: Vec::new(),
             launches: Vec::new(),
             launch_targets: HashMap::new(),
+            flown: Default::default(),
+            detent: Default::default(),
+            list_edges: Vec::new(),
             pending_launch: None,
             pending_reveal: None,
             new_tag: String::new(),
@@ -1475,6 +1483,9 @@ impl App {
                                 self.launches.push((new_id, from, start, cat, name));
                                 // Lands when the card does (the flight follows the animation speed).
                                 self.arrived.insert(new_id, start + (LAUNCH_FLIGHT / anim::speed().max(0.05)) as f64);
+                                // The card is the entrance: no second fade or slide on the row.
+                                self.flown.insert(new_id);
+                                self.seen.insert(new_id, 0.0);
                             }
                             _ => {
                                 self.arrived.insert(new_id, now);
@@ -1797,6 +1808,7 @@ impl eframe::App for App {
         {
             let t = ctx.input(|i| i.time);
             self.arrived.retain(|_, at| t - *at < 3.0);
+            self.flown.retain(|id| self.arrived.contains_key(id));
             self.finished_at.retain(|_, at| t - *at < 3.0);
         }
         {
@@ -2091,6 +2103,8 @@ impl App {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("launches")));
         let screen = ctx.screen_rect();
         let targets = &self.launch_targets;
+        // The row's own icon: its size, and the neutral colour the list draws it in.
+        let icon_r = if self.settings.compact_rows { 11.0 } else { 14.0 };
         self.launches.retain(|(id, from, start, cat, name)| {
             if now < *start {
                 return true;
@@ -2102,22 +2116,24 @@ impl App {
             let e = anim::ease_in_out(t);
             // Into the row's icon spot; if the row isn't on screen (another view), toward the
             // top of the list.
-            let b = targets
-                .get(id)
-                .map(|r| egui::pos2(r.left() + 42.0, r.center().y))
-                .unwrap_or(egui::pos2(screen.center().x, screen.top() + 140.0));
+            let b = targets.get(id).copied().unwrap_or(egui::pos2(screen.center().x, screen.top() + 140.0));
             let a = from.center();
             let c = egui::pos2(a.x + (b.x - a.x) * 0.35, a.y.min(b.y) - 70.0);
             let p = a.lerp(c, e).lerp(c.lerp(b, e), e);
             // From button-sized to the row icon's size; the name fades out on the way.
             let w = egui::lerp(from.width().max(140.0)..=30.0, e);
             let h = egui::lerp(from.height()..=30.0, e);
-            let card = egui::Rect::from_center_size(p + egui::vec2((w - 30.0) / 2.0 * (1.0 - e), 0.0), egui::vec2(w, h));
+            // Centred on the button at the start; the icon's end of the card follows the path,
+            // so it finishes exactly on the row's icon.
+            let card = egui::Rect::from_center_size(p + egui::vec2((w - 30.0) / 2.0 * e, 0.0), egui::vec2(w, h));
             let r = egui::lerp(10.0..=15.0, e);
-            painter.rect_filled(card.translate(egui::vec2(0.0, 4.0)), r, anim::fade(pal.shadow, 0.35 * (1.0 - e * 0.5)));
-            painter.rect_filled(card, r, anim::lerp_color(pal.accent_fill, pal.surface2, e));
+            // The card itself is gone by the landing, leaving only the icon the row takes over.
+            let solid = 1.0 - e * e * e;
+            painter.rect_filled(card.translate(egui::vec2(0.0, 4.0)), r, anim::fade(pal.shadow, 0.35 * solid));
+            painter.rect_filled(card, r, anim::fade(anim::lerp_color(pal.accent_fill, pal.surface2, e), solid));
             let icon_c = egui::pos2(card.left() + 15.0, card.center().y);
-            super::widgets::icon_disc(&painter, icon_c, egui::lerp(11.0..=14.0, e), cat.icon(), super::theme::category_color(*cat), 1.0);
+            let tint = anim::lerp_color(pal.on_accent, pal.text_dim, e);
+            super::widgets::icon_disc(&painter, icon_c, egui::lerp(11.0..=icon_r, e), cat.icon(), tint, 1.0);
             let name_a = (1.0 - e * 1.8).max(0.0);
             if name_a > 0.01 && card.width() > 60.0 {
                 let clip = painter.with_clip_rect(card.shrink(4.0));

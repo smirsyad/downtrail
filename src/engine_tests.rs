@@ -2142,6 +2142,26 @@ fn a_queue_that_ran_asks_for_its_finish_action_and_an_empty_one_does_not() {
 }
 
 #[test]
+fn a_queue_paused_by_hand_stops_without_saying_it_finished() {
+    let e = env("queuepause");
+    let qid = e.engine.add_queue("Night");
+    let mut q = e.engine.queues().into_iter().find(|q| q.id == qid).unwrap();
+    q.when_done = 2;
+    e.engine.update_queue(&q);
+    let id = add_to(&e, "http://127.0.0.1:9/never.bin".into(), Some(qid));
+    let _guard = e.rt.enter();
+    let item = e.engine.0.find(id).unwrap();
+    // As it is right after pausing: stopped by hand, the queue still active.
+    item.rec.lock().status = Status::Stopped;
+    item.user_paused.store(true, Relaxed);
+    e.engine.0.queues.write().iter_mut().find(|q| q.id == qid).unwrap().active = true;
+    e.engine.drain_events();
+    e.engine.0.tick_queues();
+    assert!(!e.engine.drain_events().iter().any(|ev| matches!(ev, Event::QueueFinished(..))));
+    assert!(!e.engine.queues().iter().find(|q| q.id == qid).unwrap().active);
+}
+
+#[test]
 fn a_download_set_for_a_time_waits_then_starts_and_failed_ones_can_be_retried_together() {
     let e = env("startat");
     let data = Arc::new(pattern(64 * 1024));
@@ -2271,20 +2291,30 @@ fn a_finished_file_can_be_renamed_moved_and_found_again() {
 // Video sites (yt-dlp from the video pack)
 
 /// A stand-in for yt-dlp: a batch file that prints progress lines, writes the file named in
-/// `DT_FAKE_OUT` and reports it (or fails with the text in `DT_FAKE_ERR`).
+/// `DT_FAKE_OUT` into its `-P home:` folder and reports it (or fails with the text in
+/// `DT_FAKE_ERR`).
 #[cfg(windows)]
 fn fake_ytdlp(e: &Env) -> PathBuf {
     let path = e.dir.join("fake-yt-dlp.cmd");
     let script = "@echo off\r\n\
         if defined DT_FAKE_ERR (\r\n  echo %DT_FAKE_ERR% 1>&2\r\n  exit /b 1\r\n)\r\n\
+        :next\r\n\
+        if \"%~1\"==\"\" goto made\r\n\
+        if \"%~1\"==\"-P\" set \"OUT=%~2\"\r\n\
+        shift\r\n\
+        goto next\r\n\
+        :made\r\n\
+        set \"OUT=%OUT:home:=%\\%DT_FAKE_OUT%\"\r\n\
         echo DT^|downloading^|1000^|4000^|NA^|500^|NA\r\n\
         echo DT^|downloading^|4000^|4000^|NA^|500^|NA\r\n\
+        echo DT^|finished^|4000^|4000^|NA^|500^|NA\r\n\
         echo DT^|downloading^|1000^|2000^|NA^|500^|NA\r\n\
         echo DT^|downloading^|2000^|2000^|NA^|500^|NA\r\n\
+        echo DT^|finished^|2000^|2000^|NA^|500^|NA\r\n\
         echo DTP^|Merger^|started\r\n\
-        echo some bytes> \"%DT_FAKE_OUT%\"\r\n\
+        echo some bytes> \"%OUT%\"\r\n\
         echo DTP^|MoveFiles^|started\r\n\
-        echo DTFILE^|%DT_FAKE_OUT%\r\n";
+        echo DTFILE^|%OUT%\r\n";
     std::fs::write(&path, script).unwrap();
     path
 }
@@ -2304,7 +2334,7 @@ fn a_video_row_follows_what_yt_dlp_reports_and_ends_with_its_file() {
     s.ytdlp_path = fake.display().to_string();
     e.engine.update_settings(s);
     let out = e.dir.join("Clip title.mp4");
-    std::env::set_var("DT_FAKE_OUT", &out);
+    std::env::set_var("DT_FAKE_OUT", "Clip title.mp4");
     std::env::remove_var("DT_FAKE_ERR");
     let job = VideoJob { choice: StreamChoice::Height(720), est_bytes: 9000, ..Default::default() };
     let id = e.engine.add_video(stream_opts(&e, "https://video.example/watch?v=abc".into(), "Clip title.mp4", 4), job);
@@ -2316,7 +2346,143 @@ fn a_video_row_follows_what_yt_dlp_reports_and_ends_with_its_file() {
     assert_eq!(rec.total_size, Some(std::fs::metadata(&out).unwrap().len()));
     let counted = e.engine.items().into_iter().find(|i| i.id == id).unwrap().counter.load(Relaxed);
     assert_eq!(counted, 4000 + 2000);
+    let work = super::video::work_dir(&rec);
+    assert!(!work.exists(), "the work folder stays behind");
+
+    // Restarting replaces its own file rather than taking it as already downloaded.
+    std::fs::write(&out, b"old").unwrap();
+    e.engine.restart(id);
+    let rec = wait(&e, id, 20, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "Clip title.mp4");
+    assert_ne!(std::fs::read(&out).unwrap(), b"old");
+
+    // Another download of the same name leaves that file alone.
+    std::fs::write(&out, b"mine").unwrap();
+    let other = e.engine.add_video(stream_opts(&e, "https://video.example/watch?v=def".into(), "Clip title.mp4", 4), VideoJob::default());
+    let rec = wait(&e, other, 20, |i| i.rec.lock().status == Status::Completed);
+    assert_ne!(rec.file_name, "Clip title.mp4");
+    assert_eq!(std::fs::read(&out).unwrap(), b"mine");
+
+    // Deleting an unfinished one takes its work folder, not a file that shares its name.
+    let work = super::video::work_dir(&rec);
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("x.part"), b"1").unwrap();
+    e.engine.items().into_iter().find(|i| i.id == other).unwrap().rec.lock().status = Status::Stopped;
+    e.engine.remove(&[other], true);
+    for _ in 0..100 {
+        if !work.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!work.exists());
+    assert!(e.dir.join(&rec.file_name).is_file());
     std::env::remove_var("DT_FAKE_OUT");
+}
+
+#[cfg(windows)]
+#[test]
+fn ending_a_program_ends_what_it_started() {
+    // cmd starts ping, which holds the output pipe open for half a minute.
+    let mut child = std::process::Command::new("cmd")
+        .args(["/c", "ping -n 30 127.0.0.1"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let tree = crate::win32::Tree::of(&child);
+    let mut out = child.stdout.take().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let started = Instant::now();
+    drop(tree);
+    let _ = std::io::Read::read_to_end(&mut out, &mut Vec::new());
+    let _ = child.wait();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "something kept running");
+}
+
+/// The real yt-dlp: `DT_REAL_YTDLP` names it, `DT_REAL_URL` a small video file on a server.
+#[cfg(windows)]
+#[test]
+#[ignore]
+fn the_real_yt_dlp_downloads_and_restarts_in_its_work_folder() {
+    let e = env("video-real");
+    let mut s = e.engine.settings();
+    s.video_pack = true;
+    s.ytdlp_path = std::env::var("DT_REAL_YTDLP").expect("DT_REAL_YTDLP");
+    e.engine.update_settings(s);
+    let url = std::env::var("DT_REAL_URL").expect("DT_REAL_URL");
+    let id = e.engine.add_video(stream_opts(&e, url, "100% sure.mp4", 4), VideoJob::default());
+    let rec = wait(&e, id, 60, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "100% sure.mp4");
+    let out = e.dir.join(&rec.file_name);
+    let whole = std::fs::read(&out).unwrap();
+    assert!(!super::video::work_dir(&rec).exists());
+
+    std::fs::write(&out, b"old").unwrap();
+    e.engine.restart(id);
+    let rec = wait(&e, id, 60, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "100% sure.mp4");
+    assert_eq!(std::fs::read(&out).unwrap(), whole, "the old file was taken as downloaded");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_busy_site_is_tried_again_later() {
+    let _guard = FAKE_ENV.lock().unwrap_or_else(|p| p.into_inner());
+    let e = env("video-busy");
+    let fake = fake_ytdlp(&e);
+    let mut s = e.engine.settings();
+    s.video_pack = true;
+    s.ytdlp_path = fake.display().to_string();
+    s.retry_failed = true;
+    e.engine.update_settings(s);
+    std::env::set_var("DT_FAKE_ERR", "ERROR: unable to download video data: HTTP Error 503: Service Unavailable");
+    let id = e.engine.add_video(stream_opts(&e, "https://video.example/watch?v=abc".into(), "Clip.mp4", 4), VideoJob::default());
+    assert_eq!(wait_error(&e, id, 20), "the site is busy or limiting requests");
+    let item = e.engine.items().into_iter().find(|i| i.id == id).unwrap();
+    assert!(item.retry_at.load(Relaxed) > 0, "no retry was set");
+    std::env::remove_var("DT_FAKE_ERR");
+}
+
+#[test]
+fn resumed_bytes_are_not_counted_as_new_traffic() {
+    use super::video::Progress;
+    // A fresh run: every byte is new, and the second file adds to the first.
+    let mut p = Progress::new(false);
+    assert_eq!(p.report(false, Some(100), 300).new_bytes, 100);
+    assert_eq!(p.report(true, Some(300), 300).new_bytes, 200);
+    let s = p.report(false, Some(50), 80);
+    assert_eq!((s.have, s.new_bytes, s.known), (350, 50, 380));
+    // Resumed: the video is already there, the sound half way.
+    let mut p = Progress::new(true);
+    let s = p.report(true, None, 300);
+    assert_eq!((s.have, s.new_bytes), (300, 0));
+    assert_eq!(p.report(false, Some(40), 80).new_bytes, 0);
+    let s = p.report(false, Some(70), 80);
+    assert_eq!((s.have, s.new_bytes), (370, 30));
+}
+
+#[test]
+fn a_video_is_looked_after_on_every_address_of_its_site() {
+    use super::video::{cookie_domain, is_part_of, parse_lookup, passing};
+    for host in ["www.youtube.com", "m.youtube.com", "youtube.com", "youtu.be"] {
+        assert_eq!(cookie_domain(host), "youtube.com");
+    }
+    assert_eq!(cookie_domain("player.vimeo.com"), "player.vimeo.com");
+
+    for name in ["Clip.f137.mp4", "Clip.f137.mp4.part", "Clip.mp4.ytdl", "Clip.mp4.part-Frag3"] {
+        assert!(is_part_of(name, "Clip"), "{name}");
+    }
+    for name in ["Clip.mp4", "Clip.final.mp4", "Clip 2.mp4.part", "Clip.srt"] {
+        assert!(!is_part_of(name, "Clip"), "{name}");
+    }
+
+    assert_eq!(passing("ERROR: HTTP Error 429: Too Many Requests"), Some(false));
+    assert_eq!(passing("ERROR: [youtube] a: getaddrinfo failed"), Some(true));
+    assert_eq!(passing("ERROR: [youtube] a: Private video"), None);
+
+    for json in [serde_json::json!({ "is_live": true }), serde_json::json!({ "live_status": "is_live" })] {
+        assert!(matches!(parse_lookup("https://v.example/a", &json, true, 200), MediaState::NotFound(_, why) if why.contains("live stream")));
+    }
 }
 
 #[cfg(windows)]

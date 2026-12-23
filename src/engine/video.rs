@@ -135,6 +135,7 @@ fn yt_command(inner: &Inner, ytdlp: &std::path::Path) -> std::process::Command {
 fn run_capture(mut cmd: std::process::Command, limit: Duration) -> Result<(String, String)> {
     let mut child = cmd.spawn().context("cannot start yt-dlp")?;
     crate::win32::end_with_us(&child);
+    let tree = crate::win32::Tree::of(&child);
     let mut out = child.stdout.take().unwrap();
     let mut err = child.stderr.take().unwrap();
     let t_out = std::thread::spawn(move || {
@@ -153,6 +154,8 @@ fn run_capture(mut cmd: std::process::Command, limit: Duration) -> Result<(Strin
             Ok(Some(_)) => break,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             _ => {
+                // Everything it started too: one holding the pipes would keep the readers waiting.
+                drop(tree);
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = t_out.join();
@@ -161,14 +164,63 @@ fn run_capture(mut cmd: std::process::Command, limit: Duration) -> Result<(Strin
             }
         }
     }
+    drop(tree);
     let out = String::from_utf8_lossy(&t_out.join().unwrap_or_default()).into_owned();
     let err = String::from_utf8_lossy(&t_err.join().unwrap_or_default()).into_owned();
     Ok((out, err))
 }
 
+const LIVE: &str = "this is a live stream; Downtrail can't download live streams yet";
+const UPCOMING: &str = "this live stream or premiere hasn't started yet";
+
+/// A failure that is worth another try later: the network, or the server being busy.
+#[derive(Debug)]
+pub(crate) struct Passing {
+    pub net: bool,
+    words: String,
+}
+
+impl std::fmt::Display for Passing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.words)
+    }
+}
+
+impl std::error::Error for Passing {}
+
+fn error_line(stderr: &str) -> &str {
+    stderr.lines().rev().map(str::trim).find(|l| l.starts_with("ERROR:")).unwrap_or_else(|| stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("yt-dlp failed"))
+}
+
+/// Whether yt-dlp's error is a passing one: `Some(true)` the network, `Some(false)` the server.
+pub(crate) fn passing(stderr: &str) -> Option<bool> {
+    let low = error_line(stderr).to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    if has(&["http error 5", "http error 429", "http error 408", "too many requests"]) {
+        Some(false)
+    } else if has(&[
+        "getaddrinfo failed", "failed to resolve", "name resolution", "timed out", "connection reset", "connection refused",
+        "connection aborted", "connection broken", "remote end closed", "network is unreachable", "incompleteread",
+        "errno 11001", "winerror 10051", "winerror 10054", "winerror 10060", "winerror 10061", "winerror 10065",
+    ]) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// yt-dlp's failure as an error the retry rules understand.
+fn failure(stderr: &str) -> anyhow::Error {
+    let words = friendly_error(stderr);
+    match passing(stderr) {
+        Some(net) => anyhow::Error::new(Passing { net, words }),
+        None => anyhow!("{words}"),
+    }
+}
+
 /// The plain-words version of yt-dlp's last error line.
 pub(crate) fn friendly_error(stderr: &str) -> String {
-    let line = stderr.lines().rev().map(str::trim).find(|l| l.starts_with("ERROR:")).unwrap_or_else(|| stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("yt-dlp failed"));
+    let line = error_line(stderr);
     let low = line.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
     if has(&["private video"]) {
@@ -180,15 +232,17 @@ pub(crate) fn friendly_error(stderr: &str) -> String {
     } else if has(&["in your country", "geo restrict", "geo-restrict", "region"]) {
         "this video isn't available in your region".into()
     } else if has(&["live event will begin", "this live event", "premieres in", "is upcoming", "will begin in"]) {
-        "this live stream or premiere hasn't started yet".into()
+        UPCOMING.into()
     } else if has(&["is live", "live stream"]) {
-        "this is a live stream; Downtrail can't download live streams yet".into()
+        LIVE.into()
     } else if has(&["drm"]) {
         "this video is copy-protected (DRM); it can't be downloaded".into()
     } else if has(&["video unavailable", "has been removed", "no longer available", "does not exist", "been terminated", "this video is unavailable"]) {
         "this video is unavailable or was removed".into()
     } else if has(&["unsupported url", "no video formats found", "no video could be found"]) {
         "no video was found on this page".into()
+    } else if let Some(net) = passing(stderr) {
+        if net { "connection lost".into() } else { "the site is busy or limiting requests".into() }
     } else if has(&["unable to extract", "nsig", "signature", "http error 403", "player", "challenge", "unable to download webpage: http error 4"]) {
         "the site may have changed; try Update yt-dlp in Settings → Video".into()
     } else {
@@ -381,6 +435,7 @@ impl Engine {
 /// Runs yt-dlp's playlist lookup of a page, for up to `limit` videos, and returns its output.
 async fn lookup_json(inner: &Arc<Inner>, ytdlp: PathBuf, url: &str, headers: &Headers, limit: usize) -> Result<Result<(String, String)>, tokio::task::JoinError> {
     let (u2, h2, inner2) = (url.to_string(), headers.clone(), inner.clone());
+    let _in_use = inner.ytdlp_lock.read().await;
     tokio::task::spawn_blocking(move || {
         let tmp = std::env::temp_dir().join("Downtrail-video");
         let _ = std::fs::create_dir_all(&tmp);
@@ -412,6 +467,8 @@ fn lookup_state(url: &str, res: Result<Result<(String, String)>, tokio::task::Jo
         Err(e) => MediaState::NotFound(url.to_string(), e.to_string()),
     }
 }
+
+const BUSY: &str = "a video is using it; try again when that finishes";
 
 /// What the video pack is doing, for Settings → Video.
 #[derive(Clone, Debug, Default)]
@@ -499,20 +556,24 @@ impl Engine {
         let engine = self.clone();
         self.0.rt.spawn(async move {
             let i2 = inner.clone();
-            let res = tools::install(&inner.client, Tool::YtDlp, &token, move |got, total| {
-                i2.tools.lock().fetching = Some((Tool::YtDlp, got, total));
-                i2.repaint();
-            })
-            .await;
+            let res = match inner.ytdlp_lock.try_write() {
+                Ok(_alone) => {
+                    tools::install(&inner.client, Tool::YtDlp, &token, move |got, total| {
+                        i2.tools.lock().fetching = Some((Tool::YtDlp, got, total));
+                        i2.repaint();
+                    })
+                    .await
+                }
+                Err(_) => Err(anyhow!(BUSY)),
+            };
             {
                 let mut t = inner.tools.lock();
                 t.fetching = None;
                 t.cancel = None;
-                t.ytdlp_newer = Some(false);
-                if let Err(e) = res {
-                    if !token.is_cancelled() {
-                        t.error = Some(format!("yt-dlp: {}", short_error(&e)));
-                    }
+                match res {
+                    Ok(()) => t.ytdlp_newer = Some(false),
+                    Err(e) if !token.is_cancelled() => t.error = Some(format!("yt-dlp: {}", short_error(&e))),
+                    Err(_) => {}
                 }
             }
             inner.repaint();
@@ -540,7 +601,11 @@ impl Engine {
     /// Deletes what Downtrail downloaded (never the user's own copies).
     pub fn remove_pack(&self) {
         self.cancel_tools();
-        if let Err(e) = tools::remove_downloaded() {
+        let removed = match self.0.ytdlp_lock.try_write() {
+            Ok(_alone) => tools::remove_downloaded(),
+            Err(_) => Err(anyhow!(BUSY)),
+        };
+        if let Err(e) = removed {
             self.0.tools.lock().error = Some(short_error(&e));
         }
         self.0.tools.lock().versions.clear();
@@ -603,6 +668,15 @@ pub(crate) fn parse_lookup(url: &str, json: &serde_json::Value, can_join: bool, 
         }
         return MediaState::Playlist(url.to_string(), PlaylistInfo { title, entries, site, limit, loading: false });
     }
+    // A broadcast under way never ends on its own; one not begun has nothing to fetch.
+    match json.get("live_status").and_then(|s| s.as_str()) {
+        Some("is_upcoming") => return MediaState::NotFound(url.to_string(), UPCOMING.into()),
+        Some("is_live") => return MediaState::NotFound(url.to_string(), LIVE.into()),
+        _ => {}
+    }
+    if json.get("is_live").and_then(|l| l.as_bool()) == Some(true) {
+        return MediaState::NotFound(url.to_string(), LIVE.into());
+    }
     let seconds = json.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0);
     MediaState::Video(url.to_string(), VideoInfo { title, seconds, site, qualities: video_qualities(json, can_join), thumbnail: thumbnail_of(json) })
 }
@@ -617,14 +691,26 @@ fn add_request_headers(cmd: &mut std::process::Command, headers: &Headers) {
     }
 }
 
+/// The domain a page's cookies are given to: the site itself, so they follow it between its
+/// "www.", "m." and short addresses.
+pub(crate) fn cookie_domain(host: &str) -> &str {
+    let host = host.strip_prefix("www.").or_else(|| host.strip_prefix("m.")).unwrap_or(host);
+    if host == "youtu.be" {
+        "youtube.com"
+    } else {
+        host
+    }
+}
+
 /// A Netscape cookies file for yt-dlp from the browser's `Cookie` header, for this one job.
 fn cookies_file(headers: &Headers, page: &str, dir: &std::path::Path) -> Option<PathBuf> {
     let cookie = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|(_, v)| v.clone())?;
     let host = url::Url::parse(page).ok()?.host_str()?.to_string();
     let mut text = String::from("# Netscape HTTP Cookie File\n");
+    let domain = cookie_domain(&host);
     for pair in cookie.split(';') {
         let Some((name, value)) = pair.trim().split_once('=') else { continue };
-        text.push_str(&format!(".{host}\tTRUE\t/\tFALSE\t0\t{}\t{}\n", name.trim(), value.trim()));
+        text.push_str(&format!(".{domain}\tTRUE\t/\tFALSE\t0\t{}\t{}\n", name.trim(), value.trim()));
     }
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let path = dir.join(format!("cookies-{}-{}.txt", std::process::id(), COUNTER.fetch_add(1, Relaxed)));
@@ -678,23 +764,39 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
     let Some(ytdlp) = tools::locate(Tool::YtDlp, &ytdlp_path) else {
         bail!("yt-dlp isn't set up yet; open Settings → Video");
     };
-    // A downloaded yt-dlp is kept current: checked at most once a day, when a video starts.
+    // A downloaded yt-dlp is kept current: checked at most once a day, when a video starts and
+    // no other is using it.
     if ytdlp.how == tools::Source::Downloaded {
         let today = (util::now_unix() / 86_400) as u32;
         if inner.settings.read().ytdlp_checked != today {
-            inner.settings.write().ytdlp_checked = today;
-            inner.mark_dirty();
-            if let Ok(Ok(true)) = tokio::time::timeout(Duration::from_secs(8), tools::ytdlp_update_available(&inner.client)).await {
-                item.rec.lock().video.get_or_insert_with(VideoJob::default).stage = "updating yt-dlp".into();
-                item.touch();
-                let _ = tools::install(&inner.client, Tool::YtDlp, token, |_, _| {}).await;
+            if let Ok(_alone) = inner.ytdlp_lock.try_write() {
+                inner.settings.write().ytdlp_checked = today;
+                inner.mark_dirty();
+                if let Ok(Ok(true)) = tokio::time::timeout(Duration::from_secs(8), tools::ytdlp_update_available(&inner.client)).await {
+                    item.rec.lock().video.get_or_insert_with(VideoJob::default).stage = "updating yt-dlp".into();
+                    item.touch();
+                    let _ = tools::install(&inner.client, Tool::YtDlp, token, |_, _| {}).await;
+                }
             }
         }
     }
+    let _in_use = tokio::select! {
+        guard = inner.ytdlp_lock.read() => guard,
+        _ = token.cancelled() => bail!("cancelled"),
+    };
     let can_join = tools::locate(Tool::Ffmpeg, &ffmpeg_path).is_some();
     let page = if job.page.is_empty() { item.rec.lock().url.clone() } else { job.page.clone() };
     let stem = std::path::Path::new(&file_name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "video".into());
     std::fs::create_dir_all(&save_dir).with_context(|| format!("cannot create folder {}", save_dir.display()))?;
+    // yt-dlp works in a folder of this download's own: a file already in the save folder is
+    // never taken for this video, and everything unfinished is in one place.
+    let work = work_dir(&item.rec.lock());
+    let began = !work.exists() && !item.rec.lock().segments.is_empty();
+    std::fs::create_dir_all(&work).with_context(|| format!("cannot create folder {}", work.display()))?;
+    if began {
+        adopt_parts(&save_dir, &work, &stem);
+    }
+    let resumed = std::fs::read_dir(&work).is_ok_and(|mut d| d.next().is_some());
 
     let tmp = std::env::temp_dir().join("Downtrail-video");
     let _ = std::fs::create_dir_all(&tmp);
@@ -711,7 +813,11 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
             cmd.args(["--merge-output-format", "mp4"]);
         }
     }
-    cmd.arg("-o").arg(save_dir.join(format!("{stem}.%(ext)s")));
+    cmd.arg("-P").arg(format!("home:{}", work.display()));
+    // "%" starts a field in yt-dlp's name pattern; doubled, it is just itself.
+    cmd.arg("-o").arg(format!("{}.%(ext)s", stem.replace('%', "%%")));
+    // A broadcast under way would download until it ends.
+    cmd.args(["--break-match-filters", "!is_live"]);
     cmd.arg("--concurrent-fragments").arg(conns.clamp(1, 16).to_string());
     // The overall limit can't throttle another program, so it is shared out when this one starts.
     let running_videos = inner.items.read().iter().filter(|i| i.is_running() && i.rec.lock().video.is_some()).count().max(1) as u64;
@@ -735,6 +841,7 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
 
     let mut child = cmd.spawn().context("cannot start yt-dlp")?;
     crate::win32::end_with_us(&child);
+    let tree = crate::win32::Tree::of(&child);
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -777,12 +884,13 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
 
     // yt-dlp downloads the video and the audio one after the other, each counting from zero;
     // what the finished ones held is added back so the bar only moves forward.
-    let (mut base, mut last_in_file, mut file_total): (u64, u64, u64) = (0, 0, 0);
+    let mut progress = Progress::new(resumed);
     let mut produced: Option<PathBuf> = None;
     let status = loop {
         let line = tokio::select! {
             l = rx.recv() => l,
             _ = token.cancelled() => {
+                drop(tree);
                 let _ = child.kill();
                 let _ = child.wait();
                 if let Some(c) = &cookies { let _ = std::fs::remove_file(c); }
@@ -795,28 +903,20 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
         if let Some(rest) = line.strip_prefix("DT|") {
             let f: Vec<&str> = rest.split('|').collect();
             let num = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok());
-            let downloaded = num(1).unwrap_or(0.0) as u64;
             let total = num(2).or(num(3)).unwrap_or(0.0) as u64;
-            if downloaded < last_in_file {
-                // A new file began.
-                base += file_total.max(last_in_file);
-                file_total = 0;
-                last_in_file = 0;
+            let first_file = progress.done == 0;
+            let step = progress.report(f.first() == Some(&"finished"), num(1).map(|d| d as u64), total);
+            if step.new_bytes > 0 {
+                item.counter.fetch_add(step.new_bytes, Relaxed);
             }
-            let delta = downloaded.saturating_sub(last_in_file);
-            last_in_file = downloaded;
-            file_total = file_total.max(total);
-            if delta > 0 {
-                item.counter.fetch_add(delta, Relaxed);
-            }
-            let have = base + downloaded;
+            let have = step.have;
             let mut r = item.rec.lock();
             let est = r.video.as_ref().map(|v| v.est_bytes).unwrap_or(0);
-            let end = est.max(have + 1).max(base + file_total);
+            let end = est.max(have + 1).max(step.known);
             r.segments = vec![Segment { start: 0, end, downloaded: have }];
             r.total_size = Some(end);
             if let Some(v) = r.video.as_mut() {
-                v.stage = if base == 0 { "video".into() } else { "audio".into() };
+                v.stage = if first_file { "video".into() } else { "audio".into() };
                 if job.choice == StreamChoice::AudioOnly || !can_join {
                     v.stage = "downloading".into();
                 }
@@ -839,12 +939,19 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
     if let Some(c) = &cookies {
         let _ = std::fs::remove_file(c);
     }
+    drop(tree);
+    // yt-dlp's exit code when the live filter turned the video away.
+    if status.code() == Some(101) {
+        bail!("{LIVE}");
+    }
     if !status.success() {
         let text = errors.lock().clone();
-        bail!("{}", friendly_error(&text));
+        return Err(failure(&text));
     }
-    let path = produced.filter(|p| p.is_file()).ok_or_else(|| anyhow!("yt-dlp finished but no file was made"))?;
-    let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let made = produced.filter(|p| p.is_file()).ok_or_else(|| anyhow!("yt-dlp finished but no file was made"))?;
+    let len = std::fs::metadata(&made).map(|m| m.len()).unwrap_or(0);
+    let path = tokio::task::block_in_place(|| keep(inner, item, &made, &save_dir))?;
+    remove_work_dir(&work);
     let mut r = item.rec.lock();
     if let Some(name) = path.file_name() {
         r.file_name = name.to_string_lossy().to_string();
@@ -856,8 +963,114 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
     r.total_size = Some(len);
     if let Some(v) = r.video.as_mut() {
         v.stage.clear();
+        v.has_file = false;
     }
     Ok(())
+}
+
+/// The folder a video is downloaded in before it moves into the save folder.
+pub(crate) fn work_dir(r: &DownloadRecord) -> PathBuf {
+    r.save_dir.join(format!("downtrail-video-{}-{}", r.added_at, r.id))
+}
+
+/// Deletes a work folder, and nothing that isn't one.
+pub(crate) fn remove_work_dir(dir: &std::path::Path) {
+    if dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with("downtrail-video-")) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Whether a file beside a download is an unfinished piece of it: "Title.f137.mp4.part",
+/// "Title.mp4.ytdl", "Title.f140.m4a".
+pub(crate) fn is_part_of(name: &str, stem: &str) -> bool {
+    let Some(rest) = name.strip_prefix(stem).and_then(|r| r.strip_prefix('.')) else { return false };
+    let first = rest.split('.').next().unwrap_or("");
+    let format_id = first.len() > 1 && first.starts_with('f') && first[1..].chars().all(|c| c.is_ascii_digit() || c == '-');
+    format_id || rest.ends_with(".part") || rest.ends_with(".ytdl") || rest.contains(".part-Frag")
+}
+
+/// Versions up to 0.4.1 left unfinished pieces in the save folder itself: bring them along.
+fn adopt_parts(save_dir: &std::path::Path, work: &std::path::Path, stem: &str) {
+    let Ok(entries) = std::fs::read_dir(save_dir) else { return };
+    for e in entries.flatten() {
+        if e.file_type().is_ok_and(|t| t.is_file()) && is_part_of(&e.file_name().to_string_lossy(), stem) {
+            let _ = std::fs::rename(e.path(), work.join(e.file_name()));
+        }
+    }
+}
+
+/// Moves the finished video into the save folder. It replaces only the file this download made
+/// before it was restarted; any other file of that name stays, and this one is numbered.
+fn keep(inner: &Inner, item: &Item, made: &std::path::Path, save_dir: &std::path::Path) -> Result<PathBuf> {
+    let name = made.file_name().ok_or_else(|| anyhow!("yt-dlp made a file with no name"))?.to_string_lossy().to_string();
+    let taken: std::collections::HashSet<String> = inner
+        .items
+        .read()
+        .iter()
+        .filter(|i| i.id != item.id)
+        .filter_map(|i| {
+            let r = i.rec.lock();
+            (r.save_dir == save_dir).then(|| r.file_name.to_lowercase())
+        })
+        .collect();
+    let own = {
+        let r = item.rec.lock();
+        r.video.as_ref().is_some_and(|v| v.has_file) && r.file_name.to_lowercase() == name.to_lowercase()
+    };
+    let target = if own && !taken.contains(&name.to_lowercase()) {
+        let target = save_dir.join(&name);
+        std::fs::rename(made, &target).with_context(|| format!("cannot replace {name}"))?;
+        target
+    } else {
+        let target = save_dir.join(util::unique_name(save_dir, &name, |c| taken.contains(&c.to_lowercase())));
+        util::move_no_replace(made, &target).with_context(|| format!("cannot move {name} into place"))?;
+        target
+    };
+    Ok(target)
+}
+
+/// Adds up yt-dlp's progress lines. It fetches the video and the sound one after the other, each
+/// counting from zero (from what is already on disk, when resuming) and ending with "finished".
+pub(crate) struct Progress {
+    /// Bytes held by the files already finished.
+    done: u64,
+    /// The current file: the furthest it got, and its size.
+    last: u64,
+    total: u64,
+    started: bool,
+    resumed: bool,
+}
+
+pub(crate) struct Step {
+    /// Bytes held so far, over all files.
+    pub have: u64,
+    /// Bytes that arrived since the previous line.
+    pub new_bytes: u64,
+    /// The size of everything known about so far.
+    pub known: u64,
+}
+
+impl Progress {
+    pub fn new(resumed: bool) -> Self {
+        Progress { done: 0, last: 0, total: 0, started: false, resumed }
+    }
+
+    pub fn report(&mut self, finished: bool, downloaded: Option<u64>, total: u64) -> Step {
+        // A file that was already there is reported as finished, with no byte count.
+        let now = downloaded.unwrap_or(total.max(self.last));
+        // When resuming, a file's first line holds what was on disk: that isn't new traffic.
+        let new_bytes = if !self.started && self.resumed { 0 } else { now.saturating_sub(self.last) };
+        self.started = true;
+        self.last = self.last.max(now);
+        self.total = self.total.max(total);
+        let have = self.done + self.last;
+        let known = self.done + self.total.max(self.last);
+        if finished {
+            self.done = known;
+            (self.last, self.total, self.started) = (0, 0, false);
+        }
+        Step { have, new_bytes, known }
+    }
 }
 
 #[cfg(test)]

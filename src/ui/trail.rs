@@ -142,6 +142,11 @@ pub fn mark(p: &Painter, pal: &Palette, c: Pos2, r: f32, stop: Stop, back: Color
     }
 }
 
+/// Whether a mark of radius `r` centred at height `y` fits inside `clip` without being cut.
+pub fn whole(clip: Rect, y: f32, r: f32) -> bool {
+    y - r >= clip.top() - 0.5 && y + r <= clip.bottom() + 0.5
+}
+
 /// The square a mark takes, for hit testing.
 pub fn mark_rect(c: Pos2) -> Rect {
     Rect::from_center_size(c, vec2(STOP_R * 2.0, STOP_R * 2.0))

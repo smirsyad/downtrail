@@ -612,7 +612,12 @@ impl App {
         let active = c.active;
         let lit = anim::bool_anim(&ctx, Id::new("sb_lit"), active > 0, 8.0);
 
-        painter.hline(full.x_range(), full.top() + 0.5, Stroke::new(1.0f32, pal.border));
+        // A divider from the list, only while the details panel isn't there: the panel's card
+        // sets the status bar apart by itself.
+        let divided = anim::bool_anim(&ctx, Id::new("sb_divider"), self.details_shown <= 0.0, 10.0);
+        if divided > 0.01 {
+            painter.hline(full.x_range(), full.top() + 0.5, Stroke::new(1.0f32, fade(pal.border, divided)));
+        }
         // Overall progress of the running downloads (with known sizes) and what's left in total.
         let (mut got, mut size, mut remaining) = (0u64, 0u64, 0u64);
         for r in &cache.rows {
@@ -628,11 +633,12 @@ impl App {
             }
         }
         // A thin line along the top edge: all running downloads together. On a track the whole
-        // way across, so that a first percent reads as progress and not as a stray mark.
+        // way across, so that a first percent reads as progress and not as a stray mark (under
+        // the details panel the track goes with the divider, and only the progress is left).
         if size > 0 && lit > 0.01 {
             let f = anim::smooth_live(&ctx, Id::new("sb_progress"), got as f32 / size as f32, 4.0);
             let track = Rect::from_min_max(full.left_top(), pos2(full.right(), full.top() + 2.0));
-            painter.rect_filled(track, 0.0, fade(pal.track, lit));
+            painter.rect_filled(track, 0.0, fade(pal.track, lit * divided));
             painter.rect_filled(track.with_max_x(full.left() + full.width() * f), 0.0, fade(pal.accent, lit));
         }
 

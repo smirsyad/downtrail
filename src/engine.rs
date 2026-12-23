@@ -609,6 +609,8 @@ pub struct Inner {
     integration_token: Mutex<Option<CancellationToken>>,
     /// The video pack's programs: what is being fetched, and what is installed.
     tools: Mutex<video::ToolsState>,
+    /// Held for reading while yt-dlp runs, for writing while it is replaced or removed.
+    ytdlp_lock: tokio::sync::RwLock<()>,
 }
 
 #[derive(Clone)]
@@ -849,6 +851,7 @@ impl Engine {
             integration: Mutex::new(IntegrationState::Disabled),
             integration_token: Mutex::new(None),
             tools: Mutex::new(video::ToolsState::default()),
+            ytdlp_lock: tokio::sync::RwLock::new(()),
         }))
     }
 
@@ -1633,6 +1636,14 @@ impl Engine {
         item.clear_retry();
         {
             let mut r = item.rec.lock();
+            // A video starts over: drop what yt-dlp kept, and let it replace its finished file.
+            if r.video.is_some() {
+                video::remove_work_dir(&video::work_dir(&r));
+                let finished = r.status == Status::Completed;
+                if let Some(v) = r.video.as_mut() {
+                    v.has_file |= finished;
+                }
+            }
             r.segments.clear();
             r.total_size = None;
             r.status = Status::Stopped;
@@ -1687,7 +1698,17 @@ impl Engine {
                 t.cancel();
             }
             if delete_files {
-                let path = item.rec.lock().path();
+                let (path, work) = {
+                    let r = item.rec.lock();
+                    (r.path(), r.video.is_some().then(|| video::work_dir(&r)))
+                };
+                // An unfinished video has no file of its own yet, only its work folder; a
+                // file of that name in the save folder is somebody else's.
+                // (Restarted after finishing, the earlier file is still this download's.)
+                let finished = {
+                    let r = item.rec.lock();
+                    r.status == Status::Completed || r.video.as_ref().is_some_and(|v| v.has_file)
+                };
                 let item = item.clone();
                 let permanently = self.0.settings.read().delete_permanently;
                 self.0.rt.spawn(async move {
@@ -1697,7 +1718,15 @@ impl Engine {
                         }
                         tokio::time::sleep(Duration::from_millis(50)).await;
                     }
-                    let _ = util::delete_file(&path, permanently);
+                    if work.is_none() || finished {
+                        let _ = util::delete_file(&path, permanently);
+                    }
+                    if let Some(work) = work {
+                        // Unfinished pieces go where deleted files go, as the dialog says.
+                        if permanently || util::delete_file(&work, false).is_err() {
+                            video::remove_work_dir(&work);
+                        }
+                    }
                 });
             }
         }
@@ -2299,6 +2328,9 @@ fn scan_with_defender(path: &std::path::Path) -> ScanResult {
 fn is_network_error(e: &anyhow::Error) -> bool {
     use std::io::ErrorKind as K;
     let net = e.chain().any(|c| {
+        if let Some(p) = c.downcast_ref::<video::Passing>() {
+            return p.net;
+        }
         if let Some(r) = c.downcast_ref::<reqwest::Error>() {
             return r.is_connect() || r.is_timeout() || r.is_request() || r.is_body();
         }
@@ -2318,7 +2350,7 @@ fn is_network_error(e: &anyhow::Error) -> bool {
 /// Whether a download failed because of the server (5xx, 408, 429, rate limited): worth trying
 /// again later, unlike a missing file (404) or a refused login (403).
 fn is_server_error(e: &anyhow::Error) -> bool {
-    if e.chain().any(|c| c.downcast_ref::<Throttled>().is_some()) {
+    if e.chain().any(|c| c.downcast_ref::<Throttled>().is_some() || c.downcast_ref::<video::Passing>().is_some_and(|p| !p.net)) {
         return true;
     }
     let text = format!("{e:#}");
@@ -2538,6 +2570,14 @@ impl Inner {
                 .map(|i| i.id)
                 .collect();
             if running == 0 && candidates.is_empty() {
+                // Paused by hand part-way: the queue stops, but it hasn't finished, so nothing is
+                // announced and its "when done" action doesn't run.
+                if members.iter().any(|i| i.user_paused() && i.rec.lock().status == Status::Stopped) {
+                    if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
+                        q.active = false;
+                    }
+                    continue;
+                }
                 let mut then = 0;
                 if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
                     q.active = false;

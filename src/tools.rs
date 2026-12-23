@@ -287,10 +287,25 @@ pub async fn install(client: &reqwest::Client, tool: Tool, token: &CancellationT
         return Err(e);
     }
     let dest = base.join(tool.dir_name());
-    let _ = std::fs::remove_dir_all(&dest);
-    std::fs::rename(&fresh, &dest).with_context(|| format!("cannot move {} into place", tool.name()))?;
+    swap_in(&fresh, &dest).with_context(|| format!("cannot move {} into place", tool.name()))?;
     // Remember which build this is, to tell later whether a newer one is out.
     let _ = std::fs::write(dest.join(".sha256"), &expected);
+    Ok(())
+}
+
+/// Puts the folder `fresh` where `dest` is. The old one is moved aside first, never deleted in
+/// place: a program still running from it makes the move fail and leaves it whole.
+fn swap_in(fresh: &Path, dest: &Path) -> Result<()> {
+    let old = dest.with_extension("old");
+    let _ = std::fs::remove_dir_all(&old);
+    if dest.exists() {
+        std::fs::rename(dest, &old).context("it is in use")?;
+    }
+    if let Err(e) = std::fs::rename(fresh, dest) {
+        let _ = std::fs::rename(&old, dest);
+        return Err(e.into());
+    }
+    let _ = std::fs::remove_dir_all(&old);
     Ok(())
 }
 
@@ -359,7 +374,7 @@ pub fn remove_downloaded() -> Result<()> {
             let n = e.file_name().to_string_lossy().to_string();
             if n.ends_with(".zip.part") {
                 let _ = std::fs::remove_file(e.path());
-            } else if n.ends_with(".new") {
+            } else if n.ends_with(".new") || n.ends_with(".old") {
                 let _ = std::fs::remove_dir_all(e.path());
             }
         }
@@ -392,6 +407,26 @@ mod tests {
         let found = locate(Tool::YtDlp, &f.display().to_string()).unwrap();
         assert_eq!((found.path.clone(), found.how), (f.clone(), Source::Chosen));
         assert!(locate(Tool::YtDlp, &dir.join("nope.exe").display().to_string()).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_in_use_is_left_whole() {
+        let dir = std::env::temp_dir().join(format!("downtrail-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dest, fresh) = (dir.join("yt-dlp"), dir.join("yt-dlp.new"));
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::create_dir_all(&fresh).unwrap();
+        std::fs::write(dest.join("a"), b"old").unwrap();
+        std::fs::write(fresh.join("a"), b"new").unwrap();
+        let held = std::fs::File::open(dest.join("a")).unwrap();
+        assert!(swap_in(&fresh, &dest).is_err());
+        assert_eq!(std::fs::read(dest.join("a")).unwrap(), b"old");
+        drop(held);
+        swap_in(&fresh, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("a")).unwrap(), b"new");
+        assert!(!dir.join("yt-dlp.old").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

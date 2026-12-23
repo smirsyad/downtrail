@@ -156,6 +156,9 @@ pub(crate) fn fold_hidden(ctx: &egui::Context, collapsed: u8) -> u8 {
         .fold(0u8, |m, g| m | (1 << g))
 }
 
+/// The file icon's centre, from the left of the name column.
+const ICON_DX: f32 = 16.0;
+
 /// The glint around a mark that just stamped in: a ring that grows and fades.
 fn stamp_ring(p: &egui::Painter, at: Pos2, t: f32, ok: bool, col: egui::Color32) {
     if ok && t < 1.0 {
@@ -236,6 +239,41 @@ impl App {
             }
         }
 
+        // Scrolling comes to rest on whole rows. While the pointer is over the list the wheel
+        // moves it a row or heading per notch, in place of the scroll area's own movement.
+        if let Some([offset, view_h, content_h, _]) = self.list_scroll {
+            let over = ui.rect_contains_pointer(list_rect);
+            let (notches, held, dt) = ctx.input(|i| {
+                let notches: f32 = i
+                    .events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta, modifiers } if !modifiers.command && !modifiers.shift => Some(-delta.y),
+                        _ => None,
+                    })
+                    .sum();
+                (notches, i.pointer.any_down(), i.stable_dt)
+            });
+            // egui spreads a notch over several frames: take all of them.
+            let wheel_id = Id::new("list_wheel_until");
+            if over && notches != 0.0 {
+                ctx.data_mut(|d| d.insert_temp(wheel_id, now + 0.4));
+            }
+            if over && ctx.data(|d| d.get_temp::<f64>(wheel_id)).is_some_and(|t| now < t) {
+                ctx.input_mut(|i| i.smooth_scroll_delta.y = 0.0);
+            }
+            let resized = (list_rect.height() - view_h).abs() > 0.01;
+            let busy = held || resized || folding || keep_id.is_some() || self.scroll_to.is_some() || self.pending_reveal.is_some() || !self.removing.is_empty();
+            let max = (content_h - view_h).max(0.0);
+            let wheel = if over { notches } else { 0.0 };
+            if let Some(next) = self.detent.update(&self.list_edges, offset, max, wheel, busy, now, dt) {
+                scroll = scroll.vertical_scroll_offset(next);
+                ctx.request_repaint();
+            } else if !busy && self.detent.pending(offset, &self.list_edges) && offset < max - 0.5 {
+                ctx.request_repaint_after(std::time::Duration::from_millis(60));
+            }
+        }
+
         let out = scroll.show(ui, |ui| {
                 let width = ui.available_width();
                 // Rows only shrink while a removal animates; otherwise every row is row_h tall and
@@ -300,6 +338,19 @@ impl App {
                     (None, Some(h)) => h.iter().sum(),
                     (None, None) => n as f32 * row_h,
                 };
+                // Where each row and heading starts: what scrolling comes to rest on. Kept as it
+                // was while a group folds or a row leaves.
+                if !folding && heights.is_none() {
+                    self.list_edges.clear();
+                    match &ys {
+                        Some(ys) => {
+                            self.list_edges.extend_from_slice(ys);
+                            self.list_edges.extend(group_heads.iter().map(|h| h.0));
+                            self.list_edges.sort_by(f32::total_cmp);
+                        }
+                        None => self.list_edges.extend((0..n).map(|k| k as f32 * row_h)),
+                    }
+                }
                 // Room for the selection bar, so it never covers the last row.
                 let total = content_h + 12.0 + 64.0 * bar_t;
                 let (area, bg) = ui.allocate_exact_size(vec2(width, total), Sense::CLICK);
@@ -373,7 +424,8 @@ impl App {
                     let drawer = drawers.get(k).copied().flatten();
                     let band = drawer.map(|(top, bottom, _)| Rect::from_x_y_ranges(clip.x_range(), (area.top() + top)..=(area.top() + bottom)));
                     if rect.height() >= 0.5 && clip.intersects(rect) && band.is_none_or(|b| b.intersects(rect)) {
-                        let rect = app.arrival(ui, pal, row.id, rect, now);
+                        let icon_dx = cols.iter().find(|c| c.title == "col.name").map_or(trail::INSET, |c| c.x + ICON_DX);
+                        let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
                         match (drawer, band) {
                             (Some((_, _, o)), Some(band)) => {
                                 // In a folding group: shown only inside its band, fading with it.
@@ -501,7 +553,9 @@ impl App {
         // A marker on the line; "Now" in the accent.
         let now = grp == GROUP_NOW;
         let cy = rect.center().y;
-        p.circle_filled(pos2(rect.left() + trail::X, cy), 4.5, if now { pal.accent } else { pal.text_faint });
+        if trail::whole(ui.clip_rect(), cy, 4.5) {
+            p.circle_filled(pos2(rect.left() + trail::X, cy), 4.5, if now { pal.accent } else { pal.text_faint });
+        }
         let col = if now { pal.accent_text } else { lerp_color(pal.text_dim, pal.text, hover) };
         let lr = paint_text(p, pos2(rect.left() + trail::INSET + 4.0, cy), Align2::LEFT_CENTER, label, 12.5, col, 200.0);
         let nr = paint_text(p, pos2(lr.right() + 6.0, cy), Align2::LEFT_CENTER, &format!("· {count}"), 12.0, pal.text_faint, 80.0);
@@ -785,7 +839,11 @@ impl App {
         // The mark stays on the line while its row slides in or out.
         let stop = Stop::of(row);
         let dot_at = pos2(rect.left() + trail::X, r.center().y);
-        trail::mark(&painter, pal, dot_at, if compact { 10.0 } else { trail::STOP_R }, stop, pal.bg, alpha);
+        // Drawn whole or not at all: a row cut off at the list's foot shows no half a mark.
+        let stop_r = if compact { 10.0 } else { trail::STOP_R };
+        if trail::whole(ui.clip_rect(), dot_at.y, stop_r) {
+            trail::mark(&painter, pal, dot_at, stop_r, stop, pal.bg, alpha);
+        }
         ui.interact(trail::mark_rect(dot_at).intersect(ui.clip_rect()), id.with("stop"), Sense::hover())
             .on_hover_text(row.status_label(&self.queues));
         // The keyboard cursor's row gets a focus outline while navigating by keyboard.
@@ -813,7 +871,7 @@ impl App {
                 "col.name" => {
                     let cat = row.category;
                     let quiet = pal.text_dim;
-                    let ic = pos2(x(c) + 16.0, cy);
+                    let ic = pos2(x(c) + ICON_DX, cy);
                     let grow = 1.0 + hover * 0.06;
                     let radius = if compact { 11.0 } else { 14.0 } * grow;
                     // Finished files show Windows' own icon for them; the rest their category.
@@ -1062,13 +1120,14 @@ impl App {
         self.cursor = Some(id);
     }
 
-    /// A newly added row slides in from the left over a highlight that fades (plays once).
-    fn arrival(&mut self, ui: &Ui, pal: &Palette, id: u64, rect: Rect, now: f64) -> Rect {
+    /// A newly added row slides in from the left over a highlight that fades (plays once). One
+    /// that a card flew to stays put: it is already where the card set it down.
+    fn arrival(&mut self, ui: &Ui, pal: &Palette, id: u64, rect: Rect, icon_dx: f32, now: f64) -> Rect {
         let Some(&t0) = self.arrived.get(&id) else { return rect };
         // Still flying in from the New download dialog: keep the slot empty (the card lands
         // here), and tell the card where that is.
         if now < t0 && anim::enabled() {
-            self.launch_targets.insert(id, rect);
+            self.launch_targets.insert(id, pos2(rect.left() + icon_dx, rect.center().y));
             ui.ctx().request_repaint();
             return rect.translate(vec2(0.0, 100_000.0));
         }
@@ -1080,7 +1139,8 @@ impl App {
         let e = anim::ease_out_cubic(t);
         ui.painter().rect_filled(rect.shrink2(vec2(2.0, 1.0)), 8.0, fade(pal.accent_soft, 1.4 * (1.0 - t)));
         ui.ctx().request_repaint();
-        rect.translate(vec2(-28.0 * (1.0 - e), 0.0))
+        let slide = if self.flown.contains(&id) { 0.0 } else { -28.0 * (1.0 - e) };
+        rect.translate(vec2(slide, 0.0))
     }
 
     /// A download that just finished: a soft green sweep crosses its row and a check pops onto
