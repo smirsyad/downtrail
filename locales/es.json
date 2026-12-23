@@ -144,7 +144,7 @@
   "toast.sched_stopped": "El programador detuvo «{name}»",
   "toast.state_restored": "La lista de descargas estaba dañada y se cargó la última copia de seguridad. El archivo dañado se conserva como {file}.",
   "toast.state_lost": "La lista de descargas estaba dañada y no hay una copia utilizable. El archivo dañado se conserva como {file}.",
-  "toast.state_locked": "No se puede leer la lista de descargas; no se guardará nada hasta que reinicie Downtrail.",
+  "toast.state_locked": "No se puede leer la lista de descargas; no se guardará nada hasta que reinicies Downtrail.",
 
   "add.title": "Nueva descarga",
   "add.links": "Enlaces (uno por línea)",
