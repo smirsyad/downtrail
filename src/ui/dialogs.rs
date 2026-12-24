@@ -1794,7 +1794,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 if let ProbeState::Done(_, Ok(info)) = probe {
                     let name = info.file_name.clone().unwrap_or_else(|| "download".into());
                     let cat = Category::from_file_name(&name);
-                    widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, cat.icon(), theme::category_color(cat), a);
+                    widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, cat.icon(), pal.text_dim, a);
                     paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &name, 14.0, fade(pal.text, a), maxw);
                     let size = info.size.map(util::format_size).unwrap_or_else(|| tr("add.unknown_size").into());
                     let sr = paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &size, 12.0, fade(pal.text_dim, a), 140.0);
@@ -1819,7 +1819,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                         (pic.right() + 12.0, rect.right() - pic.right() - 24.0)
                     }
                     None => {
-                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), theme::category_color(Category::Video), a);
+                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), pal.text_dim, a);
                         (tx, maxw)
                     }
                 };
@@ -1827,7 +1827,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &found_sub.unwrap_or_default(), 12.0, fade(pal.text_dim, a), maxw);
             }
             6 => {
-                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), theme::category_color(Category::Video), a);
+                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), pal.text_dim, a);
                 paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &off_site, 14.0, fade(pal.text, a), maxw);
                 paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, tr("add.video_off_card"), 12.0, fade(pal.text_dim, a), maxw);
             }
@@ -2743,6 +2743,13 @@ impl SettingsDialog {
         });
         group(ui, pal, tr("set.group_motion"));
         toggle_row(ui, pal, tr("set.celebrate"), tr("set.celebrate_sub"), &mut self.s.celebrate);
+        ui.add_space(6.0);
+        let was = self.s.finish_sound;
+        toggle_row(ui, pal, tr("set.finish_sound"), tr("set.finish_sound_sub"), &mut self.s.finish_sound);
+        // Turning it on lets you hear it.
+        if self.s.finish_sound && !was {
+            crate::sound::play_finish();
+        }
         ui.add_space(6.0);
         // Windows' own "Animation effects" switch wins: shown on, and changed there.
         let os_off = anim::os_motion_off(ui.ctx());
@@ -3791,9 +3798,9 @@ impl Breakdown {
                 .unwrap_or_default();
             let e = sites.entry(host).or_default();
             e.0 += size;
-            if r.active_secs > 0 {
+            if r.active_time() > 0.0 {
                 e.1 += size;
-                e.2 += r.active_secs;
+                e.2 += r.active_secs * 1000 + r.active_ms as u64;
             }
             *types.entry(r.category()).or_default() += size;
             if let Some(t) = chrono::DateTime::from_timestamp(done, 0) {
@@ -3803,7 +3810,7 @@ impl Breakdown {
         let mut sites: Vec<_> = sites
             .into_iter()
             .filter(|(h, _)| !h.is_empty())
-            .map(|(h, (b, timed, secs))| (h, b, (secs > 0).then(|| timed as f64 / secs as f64)))
+            .map(|(h, (b, timed, ms))| (h, b, (ms > 0).then(|| timed as f64 * 1000.0 / ms as f64)))
             .collect();
         sites.sort_by(|a, b| b.1.cmp(&a.1));
         let mut types: Vec<_> = types.into_iter().collect();

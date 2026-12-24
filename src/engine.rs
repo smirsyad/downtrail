@@ -206,6 +206,8 @@ const LOG_MAX: usize = 200;
 const LOG_KEEP: usize = 50;
 /// Minutes before each automatic retry (the last one repeats).
 const RETRY_MINUTES: [u32; 4] = [2, 5, 10, 20];
+pub const JOB_SCAN: u32 = 1;
+pub const JOB_UNPACK: u32 = 2;
 
 /// What an import added.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -457,6 +459,10 @@ pub struct Item {
     retries: AtomicU32,
     /// When the next automatic retry starts (unix seconds, 0 = none).
     retry_at: AtomicI64,
+    /// When that wait began, so it can be shown part done.
+    retry_from: AtomicI64,
+    /// Work still going on with the finished file: `JOB_SCAN`, `JOB_UNPACK`.
+    post_jobs: AtomicU32,
     /// The address its connections fetch, worked out at each start (`share_links::resolve`):
     /// the file behind a share link. None until then, or for an ordinary link: `rec.url`.
     fetch_url: Mutex<Option<String>>,
@@ -481,6 +487,8 @@ impl Item {
             log: Mutex::new(std::collections::VecDeque::new()),
             retries: AtomicU32::new(0),
             retry_at: AtomicI64::new(0),
+            retry_from: AtomicI64::new(0),
+            post_jobs: AtomicU32::new(0),
             fetch_url: Mutex::new(None),
         })
     }
@@ -488,6 +496,30 @@ impl Item {
     /// When an automatic retry is due (unix seconds).
     pub fn retry_at(&self) -> Option<i64> {
         Some(self.retry_at.load(Relaxed)).filter(|t| *t > 0)
+    }
+
+    /// The automatic retry's wait: when it began and when it ends (unix seconds).
+    pub fn retry_wait(&self) -> Option<(i64, i64)> {
+        self.retry_at().map(|at| (self.retry_from.load(Relaxed), at))
+    }
+
+    /// Which of `JOB_SCAN` and `JOB_UNPACK` are still working on the finished file.
+    pub fn post_jobs(&self) -> u32 {
+        self.post_jobs.load(Relaxed)
+    }
+
+    /// Runs `job` on the finished file in the background, noted in `post_jobs` until it ends.
+    /// A download runs one job of each kind at a time.
+    fn post_job(self: &Arc<Self>, inner: &Arc<Inner>, kind: u32, job: impl FnOnce() + Send + 'static) {
+        self.post_jobs.fetch_or(kind, Relaxed);
+        self.touch();
+        let (item, inner) = (self.clone(), inner.clone());
+        std::thread::spawn(move || {
+            job();
+            item.post_jobs.fetch_and(!kind, Relaxed);
+            item.touch();
+            inner.repaint();
+        });
     }
 
     /// Forget automatic retries (the user started, paused or restarted it).
@@ -781,6 +813,7 @@ impl Engine {
                         (last, matches!(item.rec.lock().status, Status::Failed(_)))
                     {
                         let due = (at + *minutes as i64 * 60).max(util::now_unix() + 30);
+                        item.retry_from.store(*at, Relaxed);
                         item.retry_at.store(due, Relaxed);
                         item.retries.store(*attempt, Relaxed);
                     }
@@ -1528,6 +1561,7 @@ impl Engine {
             after: o.after,
             tags: Vec::new(),
             active_secs: 0,
+            active_ms: 0,
             connections: o.connections.clamp(1, 32),
             speed_limit_kbps: 0,
             queue_id: o.queue_id,
@@ -1544,6 +1578,7 @@ impl Engine {
             checksum_source: o.checksum_source,
             checksum_checking: false,
             start_at: None,
+            start_set_at: None,
             stream,
             video,
         };
@@ -1607,6 +1642,7 @@ impl Engine {
                     return;
                 }
                 r.start_at = Some(at);
+                r.start_set_at = Some(util::now_unix());
                 r.queue_id = None;
             }
             item.touch();
@@ -2554,7 +2590,9 @@ impl Inner {
         if active.is_empty() {
             return;
         }
-        let items = self.items.read().clone();
+        // Only downloads in some queue: most of a long history is in none, and copying the
+        // whole list for each tick cost more than the rest of it.
+        let items: Vec<Arc<Item>> = self.items.read().iter().filter(|i| i.rec.lock().queue_id.is_some()).cloned().collect();
         for (qid, max, name) in active {
             let mut members: Vec<&Arc<Item>> = items
                 .iter()
@@ -3070,6 +3108,8 @@ fn extract_after_check(inner: &Arc<Inner>, item: &Arc<Item>, name: String, path:
             item.rec.lock().unpacked_to = Some(folder.display().to_string());
             inner.mark_dirty();
             if inner.settings.read().delete_after_extract && util::delete_file(path, inner.settings.read().delete_permanently).is_ok() {
+                // Known now, so the row doesn't wait for the next file check to say "Unpacked".
+                item.missing.store(true, Relaxed);
                 item.log(LogEntry::ArchiveDeleted);
             }
             inner.push_event(Event::Extracted { id: item.id, name, folder, files });
@@ -3400,7 +3440,7 @@ fn split_largest(item: &Item, min: u64) -> Option<usize> {
 async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationToken) {
     let started = Instant::now();
     let result = download(&inner, &item, &token).await;
-    item.rec.lock().active_secs += started.elapsed().as_secs();
+    item.rec.lock().add_active(started.elapsed());
     let (name, path, url, referrer) = {
         let rec = item.rec.lock();
         let referrer = rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.clone());
@@ -3453,6 +3493,7 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
                     .filter(|attempt| *attempt <= max)
                     .map(|attempt| {
                         let minutes = RETRY_MINUTES[(attempt as usize - 1).min(RETRY_MINUTES.len() - 1)];
+                        item.retry_from.store(util::now_unix(), Relaxed);
                         item.retry_at.store(util::now_unix() + minutes as i64 * 60, Relaxed);
                         (attempt, minutes)
                     });
@@ -3496,11 +3537,11 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
     // Virus scan (optional): Microsoft Defender checks the finished file.
     if let Some(Event::Completed { name, path, .. }) = &event {
         if inner.settings.read().scan_downloads {
-            let (inner, item, name, path) = (inner.clone(), item.clone(), name.clone(), path.clone());
-            std::thread::spawn(move || {
+            let (events, log, name, path) = (inner.clone(), item.clone(), name.clone(), path.clone());
+            item.post_job(&inner, JOB_SCAN, move || {
                 let result = scan_with_defender(&path);
-                item.log(LogEntry::Scanned(result));
-                inner.push_event(Event::Scanned { name, result });
+                log.log(LogEntry::Scanned(result));
+                events.push_event(Event::Scanned { name, result });
             });
         }
     }
@@ -3512,8 +3553,8 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
     // Unpack a finished archive (optional), once its checksum (if any) has been checked.
     if let Some(Event::Completed { name, path, .. }) = &event {
         if inner.settings.read().auto_extract && ArchiveKind::of(name).is_some() {
-            let (inner, item, name, path) = (inner.clone(), item.clone(), name.clone(), path.clone());
-            std::thread::spawn(move || extract_after_check(&inner, &item, name, &path));
+            let (events, unpack, name, path) = (inner.clone(), item.clone(), name.clone(), path.clone());
+            item.post_job(&inner, JOB_UNPACK, move || extract_after_check(&events, &unpack, name, &path));
         }
     }
     match event {

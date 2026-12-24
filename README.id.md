@@ -11,24 +11,24 @@ Sebelum versi 0.3.0, Downtrail bernama **ByteRush**; pembaruan tetap mempertahan
 
 ## Unduh
 
-Downtrail 0.4.2 untuk Windows 10 dan 11 (x64).
+Downtrail 0.4.3 untuk Windows 10 dan 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe">Penginstal</a></b><br>
-      <sub>8,1 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe">Penginstal</a></b><br>
+      <sub>8,2 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip">Zip portabel</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip">Zip portabel</a></b><br>
       <sub>8,8 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Add-on Firefox</a></b><br>
-      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
+      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
     </td>
   </tr>
 </table>
@@ -47,6 +47,7 @@ Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi
 - **Privat.** Tanpa akun, tanpa analitik. Statistik pemakaian tetap di PC Anda, kata sandi situs disimpan di Windows Credential Manager, dan paket video tetap mati sampai Anda menyalakannya.
 - **Ringan.** Sekitar 200 MB saat jendela terbuka, 2 sampai 20 MB di baki, dan tetap gesit dengan 30.000 unduhan dalam daftar ([angkanya](docs/development.id.md#performance)).
 - **Dibuat untuk dipakai tiap hari.** 8 tema, gerak yang menjelaskan apa yang terjadi (dan berhenti dengan Kurangi gerakan), 7 bahasa, dukungan pembaca layar, dan mode portabel.
+- **Terbaca sekilas.** Garis di sisi daftar menunjukkan apa yang sedang dilakukan tiap unduhan: memeriksa atau mengekstrak, menunggu untuk mencoba lagi, menghitung mundur ke waktu mulai, atau berjalan di luar tampilan. Yang selesai menampilkan lama waktu dan kecepatan rata-rata, dengan suara opsional.
 
 Semua fitur tercantum di [Fitur](docs/features.id.md).
 
@@ -64,7 +65,7 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
   </tr>
   <tr>
     <td align="center">Tautan diperiksa sebelum dimulai; pilih apa yang terjadi setelah selesai</td>
-    <td align="center">Klik kanan untuk semua tindakan, termasuk tag dan batas kecepatan per unduhan</td>
+    <td align="center">Klik kanan menampilkan yang berlaku untuk unduhan itu, dengan semua tindakan salin di satu tempat</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Halaman penggunaan unduhan 30 hari terakhir: total, rata-rata harian, grafik per hari, situs teratas, jenis berkas dan jam tersibuk."></td>
@@ -104,7 +105,7 @@ Fungsinya:
 **Chrome / Edge / Brave**
 1. Buka `chrome://extensions` (atau `edge://extensions`).
 2. Aktifkan **Mode pengembang**.
-3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip) dari rilis, atau pakai folder `extension` dari repositori.
+3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip) dari rilis, atau pakai folder `extension` dari repositori.
 4. Sematkan ikon Downtrail di bilah alat.
 
 **Firefox**

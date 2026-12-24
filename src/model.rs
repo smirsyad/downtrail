@@ -204,6 +204,9 @@ pub struct DownloadRecord {
     /// Seconds spent downloading (all runs together), for its average speed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub active_secs: u64,
+    /// The part of a second on top of `active_secs`: short runs add up instead of vanishing.
+    #[serde(default, skip_serializing_if = "is_zero_u16")]
+    pub active_ms: u16,
     pub connections: u8,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub speed_limit_kbps: u64,
@@ -248,6 +251,9 @@ pub struct DownloadRecord {
     /// Starts by itself at this time (Unix seconds); cleared once it starts or is paused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_at: Option<i64>,
+    /// When `start_at` was chosen, to show how much of the wait has passed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_set_at: Option<i64>,
     /// A stream (HLS or DASH) that Downtrail fetches piece by piece, not one file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<StreamJob>,
@@ -375,6 +381,10 @@ fn is_zero(v: &u64) -> bool {
     *v == 0
 }
 
+fn is_zero_u16(v: &u16) -> bool {
+    *v == 0
+}
+
 /// The list's extra filters: size, when it was added, and site. 0 means "any".
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -470,6 +480,17 @@ pub fn tag_id(name: &str) -> u64 {
 }
 
 impl DownloadRecord {
+    /// Time spent downloading, all runs together, in seconds.
+    pub fn active_time(&self) -> f64 {
+        self.active_secs as f64 + self.active_ms as f64 / 1000.0
+    }
+
+    pub fn add_active(&mut self, run: std::time::Duration) {
+        let ms = self.active_ms as u64 + run.subsec_millis() as u64;
+        self.active_secs += run.as_secs() + ms / 1000;
+        self.active_ms = (ms % 1000) as u16;
+    }
+
     pub fn path(&self) -> PathBuf {
         self.save_dir.join(&self.file_name)
     }
@@ -704,8 +725,10 @@ pub struct Settings {
     pub best_speed: f64,
     /// Date groups folded away in the list (bit 0 Today, 1 Yesterday, 2 This week, 3 Earlier).
     pub collapsed_groups: u8,
-    /// Confetti when a download over 1 GB or a whole queue finishes.
+    /// A victory run up the trail when a download over 1 GB or a whole queue finishes.
     pub celebrate: bool,
+    /// A short sound when a download or a queue finishes.
+    pub finish_sound: bool,
     /// The version that ran last, to say "updated to ..." once after an update (empty before
     /// this was kept: an existing install then counts as updated too).
     pub last_version: String,
@@ -877,6 +900,7 @@ impl Default for Settings {
             collapsed_groups: 0,
             best_speed: 0.0,
             celebrate: false,
+            finish_sound: false,
             last_version: String::new(),
             auto_resume: true,
             retry_failed: true,
@@ -940,6 +964,16 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_runs_add_up_to_their_real_length() {
+        let json = r#"{"id":1,"url":"u","file_name":"f","save_dir":"d","total_size":null,"resumable":true,"status":"Completed","added_at":0,"completed_at":null,"connections":1}"#;
+        let mut r: DownloadRecord = serde_json::from_str(json).unwrap();
+        for _ in 0..3 {
+            r.add_active(std::time::Duration::from_millis(700));
+        }
+        assert!((r.active_time() - 2.1).abs() < 1e-9);
+    }
 
     #[test]
     fn sort_by_type_folders() {

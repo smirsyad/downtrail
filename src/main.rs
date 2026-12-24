@@ -12,6 +12,7 @@ mod model;
 mod notify;
 mod perf;
 mod share_links;
+mod sound;
 mod tools;
 mod ui;
 mod util;

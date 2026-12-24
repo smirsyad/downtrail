@@ -11,24 +11,24 @@ Jusqu'à la version 0.3.0, Downtrail s'appelait **ByteRush** ; la mise à jour c
 
 ## Téléchargement
 
-Downtrail 0.4.2 pour Windows 10 et 11 (x64).
+Downtrail 0.4.3 pour Windows 10 et 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe">Installateur</a></b><br>
-      <sub>8,1 Mo. Ajoute Downtrail au menu Démarrer et à Envoyer vers. Se met à jour depuis Paramètres → À propos.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe">Installateur</a></b><br>
+      <sub>8,2 Mo. Ajoute Downtrail au menu Démarrer et à Envoyer vers. Se met à jour depuis Paramètres → À propos.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip">Zip portable</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip">Zip portable</a></b><br>
       <sub>8,8 Mo. Sans installation : décompressez et lancez Downtrail.exe. Pour une clé USB, ajoutez à côté un fichier vide nommé <code>portable</code>.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Module Firefox</a></b><br>
-      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip">zip de l'extension</a> (<a href="#install-unpacked">installation</a>).</sub>
+      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip">zip de l'extension</a> (<a href="#install-unpacked">installation</a>).</sub>
     </td>
   </tr>
 </table>
@@ -47,6 +47,7 @@ Déjà installé ? Paramètres → À propos → **Mettre à jour** installe la 
 - **Privé.** Pas de compte, pas d'analyse. Les statistiques d'usage restent sur votre PC, les mots de passe des sites vont dans le Gestionnaire d'identification Windows, et le pack vidéo reste désactivé tant que vous ne l'activez pas.
 - **Léger.** Environ 200 Mo fenêtre ouverte, de 2 à 20 Mo dans la zone de notification, et toujours vif avec 30 000 téléchargements dans la liste ([les chiffres](docs/development.fr.md#performance)).
 - **Pensé pour tous les jours.** 8 thèmes, un mouvement qui explique ce qui s'est passé (et s'arrête avec Réduire les animations), 7 langues, prise en charge des lecteurs d'écran et mode portable.
+- **Lisible d'un coup d'œil.** La ligne le long de la liste montre ce que fait chaque téléchargement : vérification ou décompression, attente avant un nouvel essai, compte à rebours avant le départ, ou activité hors de la vue. Les téléchargements terminés affichent leur durée et leur vitesse moyenne, avec un son en option.
 
 Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.fr.md).
 
@@ -64,7 +65,7 @@ Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.
   </tr>
   <tr>
     <td align="center">Les liens sont vérifiés avant de commencer ; choisissez ce qui se passe à la fin</td>
-    <td align="center">Clic droit pour chaque action, y compris les étiquettes et une limite de vitesse par téléchargement</td>
+    <td align="center">Le clic droit propose ce qui concerne ce téléchargement, avec les copies au même endroit</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Utilisation sur les 30 derniers jours : totaux, moyenne par jour, une barre par jour, les principaux sites, les types de fichiers et les heures les plus actives."></td>
@@ -104,7 +105,7 @@ Ce qu'elle fait :
 **Chrome / Edge / Brave**
 1. Ouvrez `chrome://extensions` (ou `edge://extensions`).
 2. Activez le **Mode développeur**.
-3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip) de la version, ou prenez le dossier `extension` du dépôt.
+3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip) de la version, ou prenez le dossier `extension` du dépôt.
 4. Épinglez l'icône Downtrail dans la barre d'outils.
 
 **Firefox**

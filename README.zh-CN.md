@@ -11,24 +11,24 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 ## 下载
 
-适用于 Windows 10 和 11（x64）的 Downtrail 0.4.2。
+适用于 Windows 10 和 11（x64）的 Downtrail 0.4.3。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe">安装程序</a></b><br>
-      <sub>8.1 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe">安装程序</a></b><br>
+      <sub>8.2 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip">便携 zip</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip">便携 zip</a></b><br>
       <sub>8.8 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
-      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
     </td>
   </tr>
 </table>
@@ -47,6 +47,7 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 - **私密。** 无需账号，没有统计分析。使用情况只留在你的电脑上，网站密码保存在 Windows 凭据管理器里，视频包在你开启之前保持关闭。
 - **轻。** 窗口打开时约 200 MB，在托盘里 2 到 20 MB，列表里有 30,000 个下载时依然流畅（[具体数字](docs/development.zh-CN.md#performance)）。
 - **为日常使用而做。** 8 套主题，用动效说明发生了什么（开启“减少动态效果”后会停止），7 种语言，支持屏幕阅读器，还有便携模式。
+- **一眼看清。** 列表旁的轨迹线显示每个下载在做什么：校验或解压、等待重试、距开始时间的倒计时，或在视野之外下载。已完成的下载显示用时和平均速度，还可开启提示音。
 
 全部功能见[功能](docs/features.zh-CN.md)。
 
@@ -64,7 +65,7 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
   </tr>
   <tr>
     <td align="center">开始前先检查链接；可以选择完成后要做什么</td>
-    <td align="center">右键即可执行所有操作，包括标签和单个下载的限速</td>
+    <td align="center">右键只显示适用于该下载的操作，复制操作集中在一处</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="最近 30 天的下载用量：总量、日均、每日柱状图，以及常用网站、文件类型和最忙时段。"></td>
@@ -104,7 +105,7 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 **Chrome / Edge / Brave**
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip)，或者使用仓库中的 `extension` 文件夹。
+3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip)，或者使用仓库中的 `extension` 文件夹。
 4. 将 Downtrail 图标固定到工具栏。
 
 **Firefox**

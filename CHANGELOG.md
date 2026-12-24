@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.4.3 (2026-12-24)
+
+The line down the list now says more about each download, finished ones show how they went, and the right-click menu is shorter.
+
+- A selected or hovered row, and a date heading, are now highlighted across the whole line, their mark on the trail included.
+- File icons in the New download window, and the card that flies to the bin, are monochrome like those in the list.
+- A download added from the New download window now draws a line down the trail from the Add button to its new row, then fades.
+- Finished downloads now show how long they took and their average speed, in the space where the progress bar, speed and time left were.
+- "Celebrate big downloads" now runs a green line up the trail to the Add button, in place of the confetti.
+- A finished download's mark keeps turning while the file is still being checked, virus scanned or unpacked.
+- An arrow at the top or foot of the trail shows that a download is running out of view; click it to go there.
+- A failed download waiting to retry shows on its mark how much of the wait has passed.
+- A download waiting for a set time shows on its mark how close the start is.
+- New, off by default: a short, quiet sound when a download or a queue finishes (Settings).
+- A shorter right-click menu: it leads with Open or Resume, keeps the copy actions under "Copy", and drops what doesn't apply to the download. Find duplicates and Keyboard shortcuts are still on Ctrl+K and F1.
+- Fixed: an archive deleted after unpacking now reads "Unpacked" instead of "Moved or deleted", and opens the unpacked folder.
+- Fixed: the average speed of short or often paused downloads is no longer overstated.
 
 ## 0.4.2 (2026-12-23)
 

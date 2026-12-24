@@ -279,6 +279,8 @@ impl App {
             facts.push((tr("col.status"), said.clone(), pal.danger, Some(format!("{said}\n{e}"))));
         } else if row.missing {
             facts.push((tr("col.status"), with_hint(tr("list.missing").to_string()), pal.warning, None));
+        } else if let Some(folder) = row.rec.unpacked_to.as_ref().filter(|_| row.unpacked) {
+            facts.push((tr("col.status"), trf("tidy.into", &[("folder", folder)]), pal.text, None));
         } else if let Some(h) = &hint {
             facts.push((tr("col.status"), h.clone(), pal.text, None));
         }
@@ -401,7 +403,8 @@ impl App {
             let overall = self.engine.timed_limit_now().map(|(kbps, ..)| kbps).or_else(|| self.settings.speed_limit_enabled.then_some(self.settings.speed_limit_kbps));
             let queue = self.queues.iter().find(|q| Some(q.id) == row.rec.queue_id).map(|q| q.speed_limit_kbps);
             let limit = [Some(row.rec.speed_limit_kbps), queue, overall].into_iter().flatten().filter(|k| *k > 0).min();
-            let average = (completed && row.rec.active_secs > 0 && row.downloaded > 0).then(|| (row.downloaded as f64 / row.rec.active_secs as f64, row.rec.active_secs));
+            let took = row.rec.active_time();
+            let average = (completed && took > 0.0 && row.downloaded > 0).then(|| (row.downloaded as f64 / took, took.round().max(1.0) as u64));
             let hover = ui.interact(graph, Id::new(("det_graph", row.id)), Sense::hover());
             let said = widgets::paint_graph(
                 &painter,

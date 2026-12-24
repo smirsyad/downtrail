@@ -1,5 +1,5 @@
 use super::anim::{self, fade, lerp_color};
-use super::app::{status_color, Action, App, Filter, RowCache, RowData, SortKey};
+use super::app::{status_color, Action, App, Filter, RowCache, RowData, SortKey, LAUNCH_FLIGHT};
 use super::rows::{GROUP_NEXT, GROUP_NOW};
 use super::theme::Palette;
 use super::trail::{self, Stop};
@@ -159,6 +159,34 @@ pub(crate) fn fold_hidden(ctx: &egui::Context, collapsed: u8) -> u8 {
 /// The file icon's centre, from the left of the name column.
 const ICON_DX: f32 = 16.0;
 
+/// How long the run down the trail takes to fade once it has arrived.
+const RUN_FADE: f32 = 0.5;
+/// The victory run: the check drawing itself, then the line setting off and arriving.
+const VICTORY_DRAW: f32 = 0.35;
+const VICTORY_DELAY: f32 = 0.25;
+const VICTORY_RUN: f32 = 0.6;
+
+/// A lit stretch of the trail from `span.0` down to `span.1`, with a dot at `dot` while it
+/// travels. `shapes` were reserved under the headings and under the marks; `top` is where the
+/// line passes from the one into the other.
+fn paint_run(ui: &Ui, shapes: [egui::layers::ShapeIdx; 2], top: Pos2, span: (f32, f32), dot: Option<f32>, col: egui::Color32) {
+    let clip = ui.clip_rect();
+    let above = egui::Rect::from_min_max(pos2(top.x - 6.0, 0.0), pos2(top.x + 6.0, top.y));
+    for (shape, band) in shapes.into_iter().zip([above, clip]) {
+        let (lo, hi) = (span.0.max(band.top()), span.1.min(band.bottom()));
+        let mut parts = Vec::new();
+        if hi > lo {
+            parts.push(Shape::vline(top.x, lo..=hi, Stroke::new(2.0f32, col)));
+        }
+        if let Some(y) = dot.filter(|y| *y > band.top() && *y <= band.bottom()) {
+            parts.push(Shape::circle_filled(pos2(top.x, y), 4.0, col));
+        }
+        let mut painter = ui.painter().clone();
+        painter.set_clip_rect(band);
+        painter.set(shape, Shape::Vec(parts));
+    }
+}
+
 /// The glint around a mark that just stamped in: a ring that grows and fades.
 fn stamp_ring(p: &egui::Painter, at: Pos2, t: f32, ok: bool, col: egui::Color32) {
     if ok && t < 1.0 {
@@ -188,6 +216,8 @@ impl App {
         let head_top = ui.cursor().top();
         // Reserved first, so the line is under the filter bar and the headings.
         let head_line = ui.painter().add(Shape::Noop);
+        let head_run = ui.painter().add(Shape::Noop);
+        let head_victory = ui.painter().add(Shape::Noop);
         self.filter_bar_ui(ui, pal);
         self.header(ui, pal, &cols, &prefs);
 
@@ -392,6 +422,9 @@ impl App {
                 let jump = if folding { 0.0 } else { max_jump };
                 // The trail: one line for the whole list, painted once, so gliding rows can't
                 // open gaps in it. Dashed over what hasn't started.
+                // Reserved first: row highlights go under the line.
+                let fills = ui.painter().add(Shape::Noop);
+                self.row_fills.clear();
                 {
                     let top = clip.top();
                     let mut end = area.top() + content_h - if group_heads.last().is_some_and(|h| h.0 + GROUP_H >= content_h - 0.5) { GROUP_H / 2.0 } else { row_h / 2.0 };
@@ -415,6 +448,9 @@ impl App {
                     // details panel (or the status bar) however short the list is.
                     trail::line(ui.painter(), pal, x, end.max(top), clip.bottom(), false);
                 }
+                // Under the marks, like the line it runs along.
+                let list_run = ui.painter().add(Shape::Noop);
+                let list_victory = ui.painter().add(Shape::Noop);
 
                 let draw = |k: usize, target: f32, h: f32, app: &mut App, ui: &mut Ui| {
                     let row = &cache.rows[cache.visible[k]];
@@ -476,7 +512,7 @@ impl App {
                         }
                     }
                 }
-                for (y, grp, count) in group_heads {
+                for &(y, grp, count) in &group_heads {
                     // Headings glide with the rows (folding a group, removing rows) instead of
                     // jumping ahead of them.
                     let y = anim::glide(&ctx, Id::new(("group_y", grp)), y, anim::MOVE, jump);
@@ -485,6 +521,45 @@ impl App {
                         self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]);
                     }
                 }
+                ui.painter().set(fills, Shape::Vec(std::mem::take(&mut self.row_fills)));
+                // Downloads running out of view: an arrow on that end of the line, to go there.
+                let (seen_top, seen_bottom) = (clip.top() - area.top(), clip.bottom() - area.top());
+                let (mut above, mut below) = (None, None);
+                for &k in &cache.visible_running {
+                    // Without headings, a row leaving above it moves a row up: summed then.
+                    let y = ys.as_ref().map_or_else(|| heights.as_ref().map_or(k as f32 * row_h, |h| h[..k].iter().sum()), |ys| ys[k]);
+                    let h = h_of(k);
+                    let row = &cache.rows[cache.visible[k]];
+                    if h < 1.0 {
+                        continue;
+                    }
+                    let mid = y + h / 2.0;
+                    if mid < seen_top {
+                        above = Some(row.id);
+                    } else if mid > seen_bottom && below.is_none() {
+                        below = Some(row.id);
+                    }
+                }
+                // Folded away, a running download is where its heading is.
+                if let Some(id) = cache.groups.as_ref().and_then(|g| g.hidden_running) {
+                    if let Some(&(y, ..)) = group_heads.iter().find(|h| h.1 == GROUP_NOW) {
+                        if y + GROUP_H / 2.0 < seen_top {
+                            above = above.or(Some(id));
+                        } else if y + GROUP_H / 2.0 > seen_bottom {
+                            below = below.or(Some(id));
+                        }
+                    }
+                }
+                let x = area.left() + trail::X;
+                if let Some(id) = above {
+                    self.offscreen_arrow(ui, pal, pos2(x, clip.top() + 8.0), id, true);
+                }
+                if let Some(id) = below {
+                    self.offscreen_arrow(ui, pal, pos2(x, clip.bottom() - 8.0), id, false);
+                }
+                let line_top = pos2(area.left() + trail::X, list_rect.top());
+                self.paint_trail_run(ui, pal, [head_run, list_run], line_top, now);
+                self.paint_victory(ui, pal, [head_victory, list_victory], line_top, now);
                 area.top()
             });
         self.list_scroll = Some([out.state.offset.y, out.inner_rect.height(), out.content_size.y, out.inner]);
@@ -539,17 +614,15 @@ impl App {
     /// A date group's heading: click to fold it away or back.
     fn group_heading(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect, grp: u8, count: usize, open: f32) {
         let id = Id::new(("group_head", grp));
-        let resp = ui.interact(rect, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let resp = ui.interact(unless_sliver(ui, rect), id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         let folded = self.settings.collapsed_groups & (1 << grp) != 0;
         let label = tr(crate::ui::rows::GROUP_KEYS[grp as usize]);
         let spoken = trf(if folded { "grp.a11y_folded" } else { "grp.a11y_open" }, &[("name", &label), ("n", &count)]);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
         let ctx = ui.ctx();
         let hover = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
+        self.row_fill(ui, rect.shrink2(vec2(8.0, 2.0)), 6.0, fade(pal.row_hover, hover));
         let p = ui.painter();
-        let mut back = rect.shrink2(vec2(8.0, 2.0));
-        back.set_left(rect.left() + trail::INSET);
-        p.rect_filled(back, 6.0, fade(pal.row_hover, hover));
         // A marker on the line; "Now" in the accent.
         let now = grp == GROUP_NOW;
         let cy = rect.center().y;
@@ -799,7 +872,7 @@ impl App {
         self.row_rects.insert(row.id, rect);
         // Rows can be dragged onto a queue in the sidebar; finished ones also out of the window,
         // as files, once the pointer leaves it.
-        let resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
+        let resp = ui.interact(unless_sliver(ui, rect), id, Sense::CLICK | Sense::DRAG);
         // Read out as "name, status, 45%" (built only when a screen reader asks).
         let is_selected = self.selected.contains(&row.id);
         resp.widget_info(|| {
@@ -828,24 +901,40 @@ impl App {
 
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let slide = (1.0 - appear) * 40.0 - rem * 24.0;
-        // The highlight starts clear of the line.
-        let mut r = rect.shrink2(vec2(8.0, 2.0));
-        r.set_left(rect.left() + trail::INSET);
-        let r = r.translate(vec2(slide, 0.0));
+        // The highlight takes the whole line, mark and all.
+        let r = rect.shrink2(vec2(8.0, 2.0)).translate(vec2(slide, 0.0));
         // Columns are measured from here.
         let ox = rect.left() + slide;
         let bg = lerp_color(fade(pal.row_hover, hover), pal.row_sel, sel);
-        painter.rect_filled(r, 10.0, fade(bg, alpha));
+        self.row_fill(ui, r, 10.0, fade(bg, alpha));
+        // What lies behind the mark, so the line doesn't show through a hollow one.
+        let behind = over(fade(bg, alpha), pal.bg);
+        if self.victory.is_some_and(|v| v.0 == row.id) {
+            self.victory_behind = behind;
+        }
         // The mark stays on the line while its row slides in or out.
-        let stop = Stop::of(row);
+        let stop = match Stop::of(row) {
+            Stop::Busy(_) => {
+                // Turns while it works; with motion reduced it stands still.
+                let turn = if anim::enabled() {
+                    anim::request_live_frame(&ctx);
+                    ((now * 0.8 * anim::speed() as f64) % 1.0) as f32
+                } else {
+                    0.0
+                };
+                Stop::Busy(turn)
+            }
+            Stop::Waiting => row.start_wait(&self.queues, chrono::Local::now()).map_or(Stop::Waiting, Stop::Scheduled),
+            other => other,
+        };
         let dot_at = pos2(rect.left() + trail::X, r.center().y);
         // Drawn whole or not at all: a row cut off at the list's foot shows no half a mark.
         let stop_r = if compact { 10.0 } else { trail::STOP_R };
         if trail::whole(ui.clip_rect(), dot_at.y, stop_r) {
-            trail::mark(&painter, pal, dot_at, stop_r, stop, pal.bg, alpha);
+            trail::mark(&painter, pal, dot_at, stop_r, stop, behind, alpha);
         }
         ui.interact(trail::mark_rect(dot_at).intersect(ui.clip_rect()), id.with("stop"), Sense::hover())
-            .on_hover_text(row.status_label(&self.queues));
+            .on_hover_text(row.busy.map_or_else(|| row.status_label(&self.queues), |key| tr(key).to_string()));
         // The keyboard cursor's row gets a focus outline while navigating by keyboard.
         if widgets::keyboard_nav() && self.cursor == Some(row.id) {
             painter.rect_stroke(r, 10.0, Stroke::new(2.0f32, fade(pal.accent, alpha)), StrokeKind::Inside);
@@ -908,6 +997,7 @@ impl App {
                         Status::Completed if row.missing => (tr("list.missing").to_string(), fade(pal.warning, alpha)),
                         Status::Completed if row.rec.checksum_ok == Some(false) => (tr("list.ck_bad").to_string(), fade(pal.danger, alpha)),
                         Status::Completed if row.rec.signature == Some(crate::model::Signature::Broken) => (tr("list.sig_broken").to_string(), fade(pal.danger, alpha)),
+                        Status::Completed if row.unpacked => (tr("list.unpacked").to_string(), faint),
                         _ => (row.host.clone(), faint),
                     };
                     let st = widgets::appear_t(&ctx, Id::new(("ck_stamp", row.id)), row.rec.checksum_ok, now);
@@ -917,7 +1007,7 @@ impl App {
                     let note = match stop {
                         _ if has_status => None,
                         Stop::Paused(_) => Some((row.status_label(&self.queues), pal.warning)),
-                        Stop::Waiting => Some((row.status_label(&self.queues), pal.text_dim)),
+                        Stop::Waiting | Stop::Scheduled(_) => Some((row.status_label(&self.queues), pal.text_dim)),
                         Stop::Running(_) if row.rec.status != Status::Downloading => Some((row.status_label(&self.queues), pal.text_dim)),
                         _ => None,
                     };
@@ -929,7 +1019,7 @@ impl App {
                         }
                     }
                     // A verified download says so after its host.
-                    if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(true) && !row.missing {
+                    if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(true) && !row.missing && !row.unpacked {
                         if let Some(h) = &row.rec.checksum {
                             let green = fade(pal.success, alpha);
                             let dot = paint_text(&painter, pos2(sr.right() + 6.0, cy + 10.0), Align2::LEFT_CENTER, "·", 11.5, faint, 10.0);
@@ -1010,6 +1100,26 @@ impl App {
                     paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &added_short(row.rec.added_at), 12.5, dim, c.w - 8.0);
                 }
                 _ => {}
+            }
+        }
+
+        // A finished download has no bar, speed or time left: one line about how it went takes
+        // their place. A file that has gone says so under its name instead.
+        let took = row.rec.active_time();
+        if row.rec.status == Status::Completed && !row.missing && took > 0.0 && row.downloaded > 0 {
+            let live = |c: &&Col| matches!(c.title, "col.progress" | "col.speed" | "col.eta");
+            // The first of those three, and as many as stand beside it (columns can be reordered).
+            let first = cols.iter().position(|c| live(&c));
+            if let Some(first) = first {
+                let room: f32 = cols[first..].iter().take_while(live).map(|c| c.w).sum::<f32>() - 14.0;
+                let speed = util::format_speed(row.downloaded as f64 / took);
+                let mut line = trf("list.took", &[("time", &util::format_eta(took.max(1.0))), ("speed", &speed)]);
+                // Where the whole line doesn't fit, the average alone.
+                if painter.layout_no_wrap(line.clone(), egui::FontId::proportional(12.5), faint).size().x > room {
+                    line = trf("graph.average_short", &[("speed", &speed)]);
+                }
+                let done = anim::bool_anim(&ctx, id.with("done"), true, 6.0);
+                paint_text(&painter, at(&cols[first], 0.0), Align2::LEFT_CENTER, &line, 12.5, fade(faint, done), room);
             }
         }
 
@@ -1120,6 +1230,143 @@ impl App {
         self.cursor = Some(id);
     }
 
+    /// A row's or heading's highlight. It is kept aside and painted under the trail, so the
+    /// line runs on across a selected row.
+    fn row_fill(&mut self, ui: &Ui, rect: Rect, rounding: f32, color: egui::Color32) {
+        let seen = rect.intersect(ui.clip_rect());
+        if color.a() > 0 && seen.is_positive() {
+            self.row_fills.push(Shape::rect_filled(seen, rounding, color.gamma_multiply(ui.opacity())));
+        }
+    }
+
+    /// The accent arrow at an end of the line, for a running download beyond it. Clicking it
+    /// scrolls there.
+    fn offscreen_arrow(&mut self, ui: &mut Ui, pal: &Palette, c: Pos2, id: u64, up: bool) {
+        let tip = tr(if up { "list.active_above" } else { "list.active_below" });
+        let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, 22.0)), Id::new(("offscreen", up)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+        let p = ui.painter();
+        p.circle_filled(c, 8.0, pal.bg);
+        p.circle_filled(c, 7.0, if resp.hovered() { pal.accent_fill_hover() } else { pal.accent_fill });
+        if resp.has_focus() {
+            p.circle_stroke(c, 8.0, Stroke::new(2.0f32, pal.accent));
+        }
+        let d = if up { -1.0 } else { 1.0 };
+        p.add(Shape::line(vec![c + vec2(-3.0, -1.5 * d), c + vec2(0.0, 1.5 * d), c + vec2(3.0, -1.5 * d)], Stroke::new(1.6f32, pal.on_accent)));
+        if resp.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            // Only "Now" holds running downloads: folded, it opens first, and the row is
+            // scrolled to once the list has it.
+            if self.settings.collapsed_groups & (1 << GROUP_NOW) != 0 {
+                let mut s = self.settings.clone();
+                s.collapsed_groups &= !(1 << GROUP_NOW);
+                self.engine.update_settings(s.clone());
+                self.settings = s;
+                self.pending_reveal = Some((id, ui.input(|i| i.time) + 2.0));
+            } else {
+                self.scroll_to = Some(id);
+            }
+        }
+    }
+
+    /// A download just added from the dialog: the accent runs down the trail from the Add button
+    /// to its mark, getting there as its card lands, then fades while a ring leaves the mark.
+    /// `shapes` were reserved under the headings and under the marks; `top` is where the line
+    /// passes from the one into the other.
+    fn paint_trail_run(&mut self, ui: &Ui, pal: &Palette, shapes: [egui::layers::ShapeIdx; 2], top: Pos2, now: f64) {
+        let Some((ids, start)) = &self.trail_run else { return };
+        let (ids, start) = (ids.clone(), *start);
+        let landed = start + (LAUNCH_FLIGHT / anim::speed().max(0.05)) as f64;
+        let out = anim::progress(now, landed, RUN_FADE);
+        if !anim::enabled() || out >= 1.0 {
+            self.trail_run = None;
+            return;
+        }
+        ui.ctx().request_repaint();
+        // A row still in flight has its slot kept in `launch_targets`; a landed one is drawn.
+        let marks: Vec<f32> = ids.iter().filter_map(|id| self.launch_targets.get(id).map(|p| p.y).or_else(|| self.row_rects.get(id).map(|r| r.center().y))).collect();
+        let Some(to) = marks.iter().copied().reduce(f32::max) else { return };
+        let from = self.add_foot;
+        let t = anim::progress(now, start, LAUNCH_FLIGHT);
+        let head = from + (to - from).max(0.0) * anim::ease_in_out(t);
+        let x = top.x;
+        let col = fade(pal.accent, 1.0 - out);
+        let clip = ui.clip_rect();
+        paint_run(ui, shapes, top, (from, head), (t < 1.0).then_some(head), col);
+        if t >= 1.0 {
+            let r = if self.settings.compact_rows { 10.0 } else { trail::STOP_R };
+            let e = anim::ease_out_cubic(out);
+            for y in marks {
+                if trail::whole(clip, y, r) {
+                    ui.painter().circle_stroke(pos2(x, y), r + 1.0 + 7.0 * e, Stroke::new(2.0 * (1.0 - e), fade(pal.accent, 1.0 - e)));
+                }
+            }
+        }
+    }
+
+    /// A big download or a queue finished: the mark's ring closes and its check draws itself,
+    /// a green line runs from it up the trail to the Add button, and the button gives off a
+    /// ring as the line fades. A row out of view starts the run from the list's foot.
+    fn paint_victory(&mut self, ui: &Ui, pal: &Palette, shapes: [egui::layers::ShapeIdx; 2], top: Pos2, now: f64) {
+        let Some((id, start)) = self.victory else { return };
+        let start = start.unwrap_or(now);
+        self.victory = Some((id, Some(start)));
+        let speed = anim::speed().max(0.05);
+        let after = |seconds: f32| start + (seconds / speed) as f64;
+        let out = anim::progress(now, after(VICTORY_DELAY + VICTORY_RUN), RUN_FADE);
+        if !anim::enabled() || out >= 1.0 {
+            self.victory = None;
+            return;
+        }
+        ui.ctx().request_repaint();
+        let clip = ui.clip_rect();
+        let x = top.x;
+        let r = if self.settings.compact_rows { 10.0 } else { trail::STOP_R };
+        let row = self.row_rects.get(&id).map(|rect| rect.center().y);
+        let drawing = anim::progress(now, start, VICTORY_DRAW);
+        // The finished mark again, drawn in over the one the row painted.
+        if let Some(y) = row.filter(|y| drawing < 1.0 && trail::whole(clip, *y, r)) {
+            let c = pos2(x, y);
+            let k = r / trail::STOP_R;
+            let p = ui.painter();
+            let e = anim::ease_in_out(drawing);
+            // Over the row's own colour, so a selected or hovered row gets no dark patch.
+            let behind = self.victory_behind;
+            p.circle_filled(c, r + 1.0, behind);
+            p.circle_filled(c, r, fade(lerp_color(behind, pal.success_bar, 0.2), e));
+            let ring: Vec<Pos2> = (0..=48)
+                .map(|i| {
+                    let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * e * i as f32 / 48.0;
+                    c + vec2(a.cos(), a.sin()) * (r - 1.25)
+                })
+                .collect();
+            p.add(Shape::line(ring, Stroke::new(2.5f32, fade(pal.success_bar, 1.0 - e * e * e))));
+            // The check: its short stroke, then its long one.
+            let at = |dx: f32, dy: f32| c + vec2(dx, dy) * k;
+            let (a, b, d) = (at(-4.6, 0.3), at(-1.4, 3.5), at(4.8, -3.2));
+            let (first, second) = ((e / 0.4).min(1.0), ((e - 0.4) / 0.6).max(0.0));
+            let mut points = vec![a, a.lerp(b, first)];
+            if second > 0.0 {
+                points.push(b.lerp(d, second));
+            }
+            p.add(Shape::line(points, Stroke::new(1.8 * k.max(0.8), pal.success)));
+        }
+        let from = row.map_or(clip.bottom(), |y| y.min(clip.bottom()));
+        let to = self.add_foot;
+        let t = anim::progress(now, after(VICTORY_DELAY), VICTORY_RUN);
+        let head = from - (from - to).max(0.0) * anim::ease_in_out(t);
+        let col = fade(pal.success_bar, 1.0 - out);
+        if t > 0.0 {
+            paint_run(ui, shapes, top, (head, from), (t < 1.0).then_some(head), col);
+        }
+        if t >= 1.0 {
+            // Around the Add button's circle, which lies above the list.
+            let mut painter = ui.painter().clone();
+            painter.set_clip_rect(ui.ctx().screen_rect());
+            let e = anim::ease_out_cubic(out);
+            painter.circle_stroke(pos2(x, to - 16.0), 17.0 + 7.0 * e, Stroke::new(2.0 * (1.0 - e), fade(pal.success_bar, 1.0 - e)));
+        }
+    }
+
     /// A newly added row slides in from the left over a highlight that fades (plays once). One
     /// that a card flew to stays put: it is already where the card set it down.
     fn arrival(&mut self, ui: &Ui, pal: &Palette, id: u64, rect: Rect, icon_dx: f32, now: f64) -> Rect {
@@ -1137,7 +1384,7 @@ impl App {
             return rect;
         }
         let e = anim::ease_out_cubic(t);
-        ui.painter().rect_filled(rect.shrink2(vec2(2.0, 1.0)), 8.0, fade(pal.accent_soft, 1.4 * (1.0 - t)));
+        self.row_fill(ui, rect.shrink2(vec2(8.0, 2.0)), 10.0, fade(pal.accent_soft, 1.4 * (1.0 - t)));
         ui.ctx().request_repaint();
         let slide = if self.flown.contains(&id) { 0.0 } else { -28.0 * (1.0 - e) };
         rect.translate(vec2(slide, 0.0))
@@ -1147,9 +1394,6 @@ impl App {
     /// its icon, then both fade (plays once).
     fn finish_flourish(&mut self, ui: &Ui, pal: &Palette, id: u64, rect: Rect, now: f64) {
         let mark = pos2(rect.left() + trail::X, rect.center().y);
-        if self.celebrate_ids.remove(&id) {
-            self.burst(mark, now);
-        }
         let Some(&t0) = self.finished_at.get(&id) else { return };
         let t = ((now - t0) / 1.3) as f32;
         if !anim::enabled() || !(0.0..1.0).contains(&t) {
@@ -1160,7 +1404,8 @@ impl App {
         soft_band(&p, Rect::from_min_max(pos2(x - 140.0, rect.top()), pos2(x + 140.0, rect.bottom())), fade(pal.success, 0.22 * (1.0 - t)));
         // A ring spreads from the mark, which has just turned into a check.
         let e = anim::ease_out_cubic((t / 0.6).min(1.0));
-        p.circle_stroke(mark, trail::STOP_R + 1.0 + 8.0 * e, Stroke::new(2.0 * (1.0 - e), fade(pal.success_bar, 1.0 - e)));
+        let r = if self.settings.compact_rows { 10.0 } else { trail::STOP_R };
+        p.circle_stroke(mark, r + 1.0 + 8.0 * e,Stroke::new(2.0 * (1.0 - e), fade(pal.success_bar, 1.0 - e)));
         ui.ctx().request_repaint();
     }
 
@@ -1189,10 +1434,9 @@ impl App {
         let completed = row.rec.status == Status::Completed;
         let running = row.running;
         ui.set_min_width(250.0);
-        // Items that will apply later (Open file while downloading) keep their place and grey out,
-        // with their shortcut on the right, so the menu reads much the same every time. Items
-        // that can never apply to this download are left out: Resume and Refresh link on a
-        // finished file, the checksum items when it has no checksum.
+        // The menu leads with what this download is for: opening a finished file, pausing or
+        // resuming an unfinished one. Items that don't apply are left out; one that will apply
+        // once something else finishes (Download again while running) greys out in its place.
         // Each item's icon is drawn (not an emoji), in room left before its label.
         let pad = widgets::menu_icon_pad(ui);
         let item = |ui: &mut Ui, enabled: bool, icon: Icon, label: &str, keys: &str| -> bool {
@@ -1204,44 +1448,20 @@ impl App {
             widgets::menu_icon(ui, &r, icon, None);
             r.clicked()
         };
-        if item(ui, completed && !row.missing, Icon::OpenFile, tr("menu.open"), "Enter") {
-            self.actions.push(Action::OpenFile(row.id));
-            ui.close_menu();
-        }
-        // Programs have nothing to be opened with (Explorer leaves it out for them too).
-        let ext = row.rec.file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-        let program = matches!(ext.as_str(), "exe" | "msi" | "com" | "scr" | "bat" | "cmd");
-        if completed && !row.missing && !program && item(ui, ids.len() == 1, Icon::OpenFile, tr("menu.open_with"), "") {
-            self.actions.push(Action::OpenWith(row.id));
-            ui.close_menu();
-        }
-        if item(ui, true, Icon::Folder, tr("menu.folder"), "") {
-            self.actions.push(Action::OpenFolder(row.id));
-            ui.close_menu();
-        }
-        if row.missing {
-            if item(ui, true, Icon::Search, tr("menu.locate"), "") {
-                self.actions.push(Action::LocateFile(row.id));
+        // An unpacked archive is gone: its folder is all there is to open.
+        if completed && !row.unpacked {
+            if item(ui, !row.missing, Icon::OpenFile, tr("menu.open"), "Enter") {
+                self.actions.push(Action::OpenFile(row.id));
                 ui.close_menu();
             }
-        } else {
-            // One file at a time: greyed while several are selected or it isn't finished.
-            let one = completed && ids.len() == 1 && !row.rec.checksum_checking;
-            if item(ui, one, Icon::Edit, tr("menu.rename"), "F2") {
-                self.actions.push(Action::RenameFile(row.id));
-                ui.close_menu();
-            }
-            // Any number at once; unfinished ones in the selection stay where they are.
-            if item(ui, (completed && !row.rec.checksum_checking) || ids.len() > 1, Icon::Folder, tr("menu.move_files"), "") {
-                self.actions.push(Action::MoveFiles(ids.clone()));
+            // Programs have nothing to be opened with (Explorer leaves it out for them too).
+            let ext = row.rec.file_name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            let program = matches!(ext.as_str(), "exe" | "msi" | "com" | "scr" | "bat" | "cmd");
+            if !row.missing && !program && item(ui, ids.len() == 1, Icon::CatProgram, tr("menu.open_with"), "") {
+                self.actions.push(Action::OpenWith(row.id));
                 ui.close_menu();
             }
         }
-        if item(ui, true, Icon::CatDocument, tr("menu.log"), "") {
-            self.actions.push(Action::ShowLog(row.id));
-            ui.close_menu();
-        }
-        ui.separator();
         if running {
             if item(ui, true, Icon::Pause, tr("menu.pause"), "Space") {
                 self.actions.push(Action::Pause(ids.clone()));
@@ -1255,7 +1475,27 @@ impl App {
             self.actions.push(Action::Pause(ids.clone()));
             ui.close_menu();
         }
-        if !completed && item(ui, !running, Icon::Edit, tr("menu.refresh"), "") {
+        if item(ui, true, Icon::Folder, tr("menu.folder"), "") {
+            self.actions.push(Action::OpenFolder(row.id));
+            ui.close_menu();
+        }
+        ui.separator();
+        if row.missing {
+            if item(ui, true, Icon::Search, tr("menu.locate"), "") {
+                self.actions.push(Action::LocateFile(row.id));
+                ui.close_menu();
+            }
+        } else if ids.len() > 1 {
+            // Any number at once; unfinished ones in the selection stay where they are.
+            if item(ui, true, Icon::Folder, tr("menu.move_files"), "") {
+                self.actions.push(Action::MoveFiles(ids.clone()));
+                ui.close_menu();
+            }
+        } else if completed && !row.unpacked && item(ui, !row.rec.checksum_checking, Icon::Edit, tr("menu.rename"), "F2") {
+            self.actions.push(Action::RenameFile(row.id));
+            ui.close_menu();
+        }
+        if !completed && item(ui, !running, Icon::Link, tr("menu.refresh"), "") {
             self.actions.push(Action::RefreshLink(row.id));
             ui.close_menu();
         }
@@ -1263,18 +1503,27 @@ impl App {
             self.actions.push(Action::Restart(ids.clone()));
             ui.close_menu();
         }
+        let has_ck = row.rec.checksum.is_some();
+        if has_ck && completed && item(ui, !row.rec.checksum_checking, Icon::NavDone, tr("menu.check_again"), "") {
+            self.actions.push(Action::CheckAgain(row.id));
+            ui.close_menu();
+        }
         ui.separator();
-        let queues = self.queues.clone();
-        let r = ui.menu_button(format!("{pad}{}", tr("menu.move")), |ui| {
-            for q in &queues {
-                let current = row.rec.queue_id == Some(q.id);
-                if ui.selectable_label(current, q.display_name()).clicked() {
-                    self.actions.push(Action::MoveToQueue(ids.clone(), q.id));
-                    ui.close_menu();
+        // Queue and speed limit mean nothing for one finished file (Download again first).
+        let transferring = !completed || ids.len() > 1;
+        if transferring {
+            let queues = self.queues.clone();
+            let r = ui.menu_button(format!("{pad}{}", tr("menu.move")), |ui| {
+                for q in &queues {
+                    let current = row.rec.queue_id == Some(q.id);
+                    if ui.selectable_label(current, q.display_name()).clicked() {
+                        self.actions.push(Action::MoveToQueue(ids.clone(), q.id));
+                        ui.close_menu();
+                    }
                 }
-            }
-        });
-        widgets::menu_icon(ui, &r.response, Icon::NavQueue, None);
+            });
+            widgets::menu_icon(ui, &r.response, Icon::NavQueue, None);
+        }
         // Tags: tick the ones these downloads should have, or type a new one.
         let all_tags = self.cache_tags.clone();
         let r = ui.menu_button(format!("{pad}{}", tr("menu.tags")), |ui| {
@@ -1302,25 +1551,27 @@ impl App {
         });
         widgets::menu_icon(ui, &r.response, Icon::Tag, None);
         // Speed limit for these downloads (KB/s).
-        let current = row.rec.speed_limit_kbps;
-        let r = ui.menu_button(format!("{pad}{}", tr("menu.limit")), |ui| {
-            let presets: [(u64, String); 7] = [
-                (0, tr("menu.limit_none").to_string()),
-                (256, "256 KB/s".into()),
-                (512, "512 KB/s".into()),
-                (1024, "1 MB/s".into()),
-                (2 * 1024, "2 MB/s".into()),
-                (5 * 1024, "5 MB/s".into()),
-                (10 * 1024, "10 MB/s".into()),
-            ];
-            for (kbps, label) in presets {
-                if ui.selectable_label(current == kbps, label).clicked() {
-                    self.engine.set_speed_limit(&ids, kbps);
-                    ui.close_menu();
+        if transferring {
+            let current = row.rec.speed_limit_kbps;
+            let r = ui.menu_button(format!("{pad}{}", tr("menu.limit")), |ui| {
+                let presets: [(u64, String); 7] = [
+                    (0, tr("menu.limit_none").to_string()),
+                    (256, "256 KB/s".into()),
+                    (512, "512 KB/s".into()),
+                    (1024, "1 MB/s".into()),
+                    (2 * 1024, "2 MB/s".into()),
+                    (5 * 1024, "5 MB/s".into()),
+                    (10 * 1024, "10 MB/s".into()),
+                ];
+                for (kbps, label) in presets {
+                    if ui.selectable_label(current == kbps, label).clicked() {
+                        self.engine.set_speed_limit(&ids, kbps);
+                        ui.close_menu();
+                    }
                 }
-            }
-        });
-        widgets::menu_icon(ui, &r.response, Icon::Gauge, None);
+            });
+            widgets::menu_icon(ui, &r.response, Icon::Gauge, None);
+        }
         if !completed {
             let by = row.rec.finish_by;
             let r = ui.menu_button(format!("{pad}{}", tr("menu.finish_by")), |ui| {
@@ -1357,26 +1608,29 @@ impl App {
             });
             widgets::menu_icon(ui, &r.response, Icon::Calendar, None);
         }
-        if item(ui, true, Icon::Link, tr("menu.copy"), "Ctrl+C") {
-            self.actions.push(Action::CopyLink(ids.clone()));
-            ui.close_menu();
-        }
-        // The file itself, to paste into a folder, a mail or a chat; and where it is.
-        if item(ui, (completed && !row.missing) || ids.len() > 1, Icon::OpenFile, tr("menu.copy_file"), "") {
-            self.actions.push(Action::CopyFiles(ids.clone()));
-            ui.close_menu();
-        }
-        if item(ui, true, Icon::CatOther, tr("menu.copy_path"), "") {
-            self.actions.push(Action::CopyPath(ids.clone()));
-            ui.close_menu();
-        }
-        let has_ck = row.rec.checksum.is_some();
-        if has_ck && item(ui, completed && !row.rec.checksum_checking, Icon::NavDone, tr("menu.check_again"), "") {
-            self.actions.push(Action::CheckAgain(row.id));
-            ui.close_menu();
-        }
-        if has_ck && item(ui, true, Icon::Hash, tr("menu.copy_checksum"), "") {
-            self.actions.push(Action::CopyChecksum(row.id));
+        let r = ui.menu_button(format!("{pad}{}", tr("menu.copy_group")), |ui| {
+            ui.set_min_width(210.0);
+            if item(ui, true, Icon::Link, tr("menu.copy"), "Ctrl+C") {
+                self.actions.push(Action::CopyLink(ids.clone()));
+                ui.close_menu();
+            }
+            // The file itself, to paste into a folder, a mail or a chat; and where it is.
+            if ((completed && !row.missing && !row.unpacked) || ids.len() > 1) && item(ui, true, Icon::OpenFile, tr("menu.copy_file"), "") {
+                self.actions.push(Action::CopyFiles(ids.clone()));
+                ui.close_menu();
+            }
+            if item(ui, true, Icon::Folder, tr("menu.copy_path"), "") {
+                self.actions.push(Action::CopyPath(ids.clone()));
+                ui.close_menu();
+            }
+            if has_ck && item(ui, true, Icon::Hash, tr("menu.copy_checksum"), "") {
+                self.actions.push(Action::CopyChecksum(row.id));
+                ui.close_menu();
+            }
+        });
+        widgets::menu_icon(ui, &r.response, Icon::CatOther, None);
+        if item(ui, true, Icon::CatDocument, tr("menu.log"), "") {
+            self.actions.push(Action::ShowLog(row.id));
             ui.close_menu();
         }
         ui.separator();
@@ -1390,15 +1644,6 @@ impl App {
         widgets::menu_icon(ui, &dr, Icon::Trash, Some(danger));
         if dr.clicked() {
             self.actions.push(Action::AskDelete(ids, true));
-            ui.close_menu();
-        }
-        ui.separator();
-        if item(ui, true, Icon::Search, tr("pal.tidy"), "") {
-            self.actions.push(Action::OpenTidy);
-            ui.close_menu();
-        }
-        if item(ui, true, Icon::Keyboard, tr("keys.title"), "F1") {
-            self.actions.push(Action::ShowShortcuts);
             ui.close_menu();
         }
     }
@@ -1561,6 +1806,17 @@ fn over(top: egui::Color32, bottom: egui::Color32) -> egui::Color32 {
     let k = 1.0 - top.a() as f32 / 255.0;
     let ch = |t: u8, b: u8| (t as f32 + b as f32 * k).round().min(255.0) as u8;
     egui::Color32::from_rgba_premultiplied(ch(top.r(), bottom.r()), ch(top.g(), bottom.g()), ch(top.b(), bottom.b()), ch(top.a(), bottom.a()))
+}
+
+/// `rect` to click on, or nowhere when only a few pixels of it peek in at the edge of the
+/// list: egui gives a tie to such a thin target, so it would take the click from the arrow on
+/// it. (A weaker sense isn't enough: opening a context menu adds click sensing back.)
+fn unless_sliver(ui: &Ui, rect: Rect) -> Rect {
+    if rect.intersect(ui.clip_rect()).height() <= 16.0 {
+        Rect::NOTHING
+    } else {
+        rect
+    }
 }
 
 /// A horizontal band of `color` that fades out towards both ends.

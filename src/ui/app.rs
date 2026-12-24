@@ -201,6 +201,8 @@ pub struct App {
     /// Where each visible row was drawn this frame, and the toolbar bin (removals fly there).
     pub(crate) row_rects: HashMap<u64, egui::Rect>,
     pub(crate) bin_rect: Option<egui::Rect>,
+    /// This frame's row highlights, waiting to be painted under the trail.
+    pub(crate) row_fills: Vec<egui::Shape>,
     pub(crate) bin_bump_at: f64,
     /// Removed rows flying to the bin: (from, category, start).
     pub(crate) ghosts: Vec<(egui::Rect, crate::model::Category, f64)>,
@@ -216,6 +218,10 @@ pub struct App {
     pub(crate) flown: std::collections::HashSet<u64>,
     /// The add dialog's button, until the next Add action uses it.
     pending_launch: Option<egui::Rect>,
+    /// Where the trail leaves the toolbar's Add button (the foot of its circle).
+    pub(crate) add_foot: f32,
+    /// New downloads the accent is running down the trail to, and when it set off.
+    pub(crate) trail_run: Option<(Vec<u64>, f64)>,
     /// A download just added, to scroll into view once it reaches the list (until the time).
     pub(crate) pending_reveal: Option<(u64, f64)>,
     /// Text typed in the right-click menu's "New tag" box.
@@ -299,9 +305,11 @@ pub struct App {
     /// Theme/accent last frame, and the ripple a change sends out (from where, when).
     last_look: Option<(ThemeId, usize)>,
     ripple: Option<(egui::Pos2, f64)>,
-    /// Confetti in flight, and finished downloads that should burst when their row is drawn.
-    confetti: Vec<Confetto>,
-    pub(crate) celebrate_ids: HashSet<u64>,
+    /// A finished download's victory run up the trail, and when it set off (None until the
+    /// list is next drawn).
+    pub(crate) victory: Option<(u64, Option<f64>)>,
+    /// The colour behind that download's mark, as its row last painted it.
+    pub(crate) victory_behind: egui::Color32,
     /// Perf log only: when the last frame ended, and the gap before it (ms).
     frame_pacing: (Option<std::time::Instant>, f64),
     /// Frames drawn so far (start-up notes in the perf log).
@@ -440,6 +448,7 @@ impl App {
             best_speed: settings_best,
             record_shown: None,
             row_rects: HashMap::new(),
+            row_fills: Vec::new(),
             bin_rect: None,
             bin_bump_at: f64::NEG_INFINITY,
             ghosts: Vec::new(),
@@ -449,6 +458,8 @@ impl App {
             detent: Default::default(),
             list_edges: Vec::new(),
             pending_launch: None,
+            add_foot: 0.0,
+            trail_run: None,
             pending_reveal: None,
             new_tag: String::new(),
             cache_tags: Vec::new(),
@@ -498,8 +509,8 @@ impl App {
             intro_at: None,
             last_look: None,
             ripple: None,
-            confetti: Vec::new(),
-            celebrate_ids: HashSet::new(),
+            victory: None,
+            victory_behind: egui::Color32::TRANSPARENT,
             frame_pacing: (None, f64::INFINITY),
             frames_drawn: 0,
             sb_texts: HashMap::new(),
@@ -701,7 +712,13 @@ impl App {
             && !crate::win32::is_minimized()
             && !crate::win32::in_tray();
         let desktop = self.settings.desktop_notify && !in_front;
-        for e in self.engine.drain_events() {
+        let events = self.engine.drain_events();
+        // Once for everything that finished together. A desktop notification brings Windows'
+        // own sound, so this one stays quiet then.
+        if self.settings.finish_sound && !desktop && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
+            crate::sound::chime_for_event();
+        }
+        for e in events {
             match e {
                 Event::Completed { id, name, path } => {
                     // What the user asked for when it finishes.
@@ -716,7 +733,7 @@ impl App {
                     self.last_completed_at = now;
                     self.finished_at.insert(id, now);
                     if self.settings.celebrate && self.engine.total_size(id).unwrap_or(0) > (1 << 30) {
-                        self.celebrate_ids.insert(id);
+                        self.celebrate(id);
                     }
                     if let Some(t) = &self.tray {
                         t.set_recent(&self.engine.recent_completed(3));
@@ -847,9 +864,10 @@ impl App {
                     // Sleep or shut down: armed like the tray's "When downloads finish", so it
                     // waits for any other running download and counts down with a way to cancel.
                     super::tray::arm_after_done(then);
-                    if self.settings.celebrate {
-                        let c = ctx.screen_rect().center_top() + egui::vec2(0.0, 90.0);
-                        self.burst(c, now);
+                    // The run starts at whichever of its downloads finished last.
+                    let last = self.finished_at.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(id, _)| *id);
+                    if let Some(id) = last.filter(|_| self.settings.celebrate) {
+                        self.celebrate(id);
                     }
                     if desktop {
                         crate::notify::show(tr("notif.queue").into(), name.clone());
@@ -1286,7 +1304,8 @@ impl App {
                 }
                 Action::OpenFile(id) => {
                     if let Some(r) = find(id) {
-                        let path = r.rec.path();
+                        // An unpacked archive that's gone opens as the folder it left.
+                        let path = r.rec.unpacked_to.as_ref().filter(|_| r.unpacked).map_or_else(|| r.rec.path(), std::path::PathBuf::from);
                         if !path.exists() {
                             self.toasts.push(tr("toast.file_missing"), ToastKind::Error, now);
                             self.engine.check_files();
@@ -1336,7 +1355,10 @@ impl App {
                 }
                 Action::OpenFolder(id) => {
                     if let Some(r) = find(id) {
-                        util::reveal_in_folder(&r.rec.path());
+                        match r.rec.unpacked_to.as_ref().filter(|_| r.unpacked) {
+                            Some(folder) => util::reveal_in_folder(std::path::Path::new(folder)),
+                            None => util::reveal_in_folder(&r.rec.path()),
+                        }
                     }
                 }
                 Action::MoveFiles(ids) => {
@@ -1481,6 +1503,11 @@ impl App {
                                 let name = self.engine.items().iter().find(|i| i.id == new_id).map(|i| i.rec.lock().file_name.clone()).unwrap_or_default();
                                 let cat = crate::model::Category::from_file_name(&name);
                                 self.launches.push((new_id, from, start, cat, name));
+                                // One run down the trail for the batch, reaching its lowest row.
+                                match &mut self.trail_run {
+                                    Some((ids, at)) if *at == now => ids.push(new_id),
+                                    run => *run = Some((vec![new_id], now)),
+                                }
                                 // Lands when the card does (the flight follows the animation speed).
                                 self.arrived.insert(new_id, start + (LAUNCH_FLIGHT / anim::speed().max(0.05)) as f64);
                                 // The card is the entrance: no second fade or slide on the row.
@@ -1933,7 +1960,6 @@ impl eframe::App for App {
         }
         self.drop_overlay(ctx, &pal, now);
         self.ripple_overlay(ctx, &pal, now);
-        self.confetti_overlay(ctx);
         self.ghost_overlay(ctx, &pal, now);
         self.launch_overlay(ctx, &pal, now);
         self.toasts.show(ctx, &pal, now, self.details_shown);
@@ -2082,16 +2108,6 @@ fn dashed_border(p: &egui::Painter, r: Rect, time: f64, stroke: Stroke) {
 /// How long a new download's card takes to fly from the dialog to its row (seconds).
 pub(crate) const LAUNCH_FLIGHT: f32 = 0.6;
 
-/// One piece of confetti.
-pub(crate) struct Confetto {
-    pos: egui::Pos2,
-    vel: egui::Vec2,
-    rot: f32,
-    spin: f32,
-    color: egui::Color32,
-    born: f64,
-}
-
 impl App {
     /// New downloads flying from the dialog's button into their rows: a card with the file's
     /// icon and name arcs over to the row's slot, shrinking to the row's icon, and hands over to
@@ -2177,7 +2193,7 @@ impl App {
             painter.rect_filled(card.translate(egui::vec2(0.0, 3.0)), 9.0 * scale, anim::fade(pal.shadow, 0.35 * alpha));
             painter.rect_filled(card, 9.0 * scale, anim::fade(pal.surface2, alpha));
             painter.rect_stroke(card, 9.0 * scale, egui::Stroke::new(1.0f32, anim::fade(pal.border, alpha)), egui::StrokeKind::Inside);
-            super::widgets::icon_disc(&painter, p, 11.0 * scale, cat.icon(), super::theme::category_color(*cat), alpha);
+            super::widgets::icon_disc(&painter, p, 11.0 * scale, cat.icon(), pal.text_dim, alpha);
             true
         });
         if landed {
@@ -2186,59 +2202,12 @@ impl App {
         ctx.request_repaint();
     }
 
-    /// A burst of confetti from `at` (big download or queue finished, when enabled).
-    pub(crate) fn burst(&mut self, at: egui::Pos2, now: f64) {
-        if !anim::enabled() {
-            return;
+    /// Marks a finished download for the victory run up the trail (big download or queue
+    /// finished, when enabled). It starts the next time the list is drawn.
+    pub(crate) fn celebrate(&mut self, id: u64) {
+        if self.victory.is_none_or(|(had, _)| had != id) {
+            self.victory = Some((id, None));
         }
-        use super::theme::{BRAND_A, BRAND_B, BRAND_MID};
-        let colors = [BRAND_A, BRAND_MID, BRAND_B, egui::Color32::from_rgb(34, 197, 94), egui::Color32::from_rgb(250, 204, 21)];
-        let mut seed = (now * 1e6) as u64 | 1;
-        let mut rnd = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            (seed % 10_000) as f32 / 10_000.0
-        };
-        for i in 0..48 {
-            let a = -std::f32::consts::PI * (0.12 + 0.76 * rnd());
-            let speed = 260.0 + 300.0 * rnd();
-            self.confetti.push(Confetto {
-                pos: at,
-                vel: egui::vec2(a.cos(), a.sin()) * speed,
-                rot: rnd() * 6.28,
-                spin: (rnd() - 0.5) * 18.0,
-                color: colors[i % colors.len()],
-                born: now,
-            });
-        }
-    }
-
-    fn confetti_overlay(&mut self, ctx: &Context) {
-        if self.confetti.is_empty() {
-            return;
-        }
-        let now = ctx.input(|i| i.time);
-        let dt = ctx.input(|i| i.stable_dt).min(0.05);
-        self.confetti.retain(|c| now - c.born < 1.8);
-        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("confetti")));
-        for c in &mut self.confetti {
-            c.vel.y += 900.0 * dt;
-            c.vel *= 0.992;
-            c.pos += c.vel * dt;
-            c.rot += c.spin * dt;
-            let age = (now - c.born) as f32;
-            let a = if age > 1.3 { (1.8 - age) / 0.5 } else { 1.0 };
-            let (s, co) = c.rot.sin_cos();
-            let (hw, hh) = (3.5, 1.8);
-            let corner = |x: f32, y: f32| c.pos + egui::vec2(x * co - y * s, x * s + y * co);
-            painter.add(egui::Shape::convex_polygon(
-                vec![corner(-hw, -hh), corner(hw, -hh), corner(hw, hh), corner(-hw, hh)],
-                anim::fade(c.color, a),
-                Stroke::NONE,
-            ));
-        }
-        ctx.request_repaint();
     }
 
     /// Changing the theme or accent sends rings of the new accent out from where you clicked.

@@ -64,6 +64,7 @@ pub(super) const INDEX: &[Entry] = &[
     e(2, "set.compact_rows", "set.compact_rows_sub"),
     e(2, "set.zoom", "set.zoom_keys"),
     e(2, "set.celebrate", "set.celebrate_sub"),
+    e(2, "set.finish_sound", "set.finish_sound_sub"),
     e(2, "set.reduce", "set.reduce_sub"),
     e(2, "set.anim_speed", ""),
     e(3, "set.integration", "set.integration_sub"),

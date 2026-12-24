@@ -53,6 +53,12 @@ pub enum Stop {
     /// Finished, but the file is gone.
     Missing,
     Failed,
+    /// Finished, and still being checked, scanned or unpacked: how far round its arc is.
+    Busy(f32),
+    /// Failed, with an automatic retry coming: the part of the wait that has passed.
+    Retrying(f32),
+    /// Waiting for a set time: the part of the wait that has passed.
+    Scheduled(f32),
 }
 
 impl Stop {
@@ -60,8 +66,12 @@ impl Stop {
         let done = row.progress().unwrap_or(0.0);
         match &row.rec.status {
             Status::Completed if row.missing => Stop::Missing,
+            Status::Completed if row.busy.is_some() => Stop::Busy(0.0),
             Status::Completed => Stop::Done,
-            Status::Failed(_) => Stop::Failed,
+            Status::Failed(_) => match row.retry_at {
+                Some(at) => Stop::Retrying(super::rows::part_of(row.retry_from, at, crate::util::now_unix())),
+                None => Stop::Failed,
+            },
             Status::Downloading | Status::Connecting => Stop::Running(done),
             Status::Stopped if row.running => Stop::Running(done),
             Status::Stopped if row.waiting || row.downloaded == 0 => Stop::Waiting,
@@ -126,6 +136,31 @@ pub fn mark(p: &Painter, pal: &Palette, c: Pos2, r: f32, stop: Stop, back: Color
         Stop::Done => {
             p.circle_filled(c, r, fade(lerp_color(back, pal.success_bar, 0.2), alpha));
             p.add(Shape::line(vec![at(-4.6, 0.3), at(-1.4, 3.5), at(4.8, -3.2)], sym(pal.success)));
+        }
+        // Done's tinted disc, with an arc going round it until the work on the file is over.
+        Stop::Busy(turn) => {
+            p.circle_filled(c, r, fade(lerp_color(back, pal.success_bar, 0.2), alpha));
+            let start = std::f32::consts::TAU * turn - std::f32::consts::FRAC_PI_2;
+            let points = (0..=20)
+                .map(|i| {
+                    let a = start + std::f32::consts::TAU * 0.3 * i as f32 / 20.0;
+                    c + vec2(a.cos(), a.sin()) * (r - ring / 2.0)
+                })
+                .collect();
+            p.add(Shape::line(points, Stroke::new(ring, fade(pal.success_bar, alpha))));
+        }
+        Stop::Retrying(part) => {
+            hollow(pal.track);
+            arc(p, c, r - ring / 2.0, part, Stroke::new(ring, fade(pal.danger_bar, alpha)));
+            let s = sym(pal.danger);
+            p.line_segment([at(-2.8, -2.8), at(2.8, 2.8)], s);
+            p.line_segment([at(-2.8, 2.8), at(2.8, -2.8)], s);
+        }
+        // Clock hands, so it differs from a plain wait by shape.
+        Stop::Scheduled(part) => {
+            hollow(pal.track);
+            arc(p, c, r - ring / 2.0, part, Stroke::new(ring, fade(pal.text_dim, alpha)));
+            p.add(Shape::line(vec![at(0.0, -4.2), at(0.0, 0.0), at(3.2, 1.6)], sym(pal.text_dim)));
         }
         Stop::Missing => {
             hollow(pal.warning_bar);

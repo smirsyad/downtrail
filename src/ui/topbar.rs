@@ -196,7 +196,9 @@ impl App {
         };
         let (resume_tip, pause_tip) = if none { (tr("tray.resume_all"), tr("tray.pause_all")) } else { (tr("tb.resume_tip"), tr("tb.pause_tip")) };
 
-        if add_button(ui, pal).clicked() {
+        let add = add_button(ui, pal);
+        self.add_foot = add.rect.center().y + 16.0;
+        if add.clicked() {
             self.actions.push(Action::OpenAdd);
         }
         ui.add_space(8.0);

@@ -1,5 +1,5 @@
 use super::anim::lerp_color;
-use crate::model::{Category, ThemeId};
+use crate::model::ThemeId;
 use egui::epaint::Shadow;
 use egui::{Color32, Context, CornerRadius, Stroke, Visuals};
 
@@ -318,27 +318,6 @@ impl Palette {
         }
         for_fields!(go);
         d
-    }
-}
-
-pub fn category_color(c: Category) -> Color32 {
-    match c {
-        Category::Compressed => Color32::from_rgb(245, 158, 11),
-        Category::Documents => Color32::from_rgb(59, 130, 246),
-        Category::Music => Color32::from_rgb(236, 72, 153),
-        Category::Programs => Color32::from_rgb(139, 92, 246),
-        Category::Video => Color32::from_rgb(239, 68, 68),
-        Category::Images => Color32::from_rgb(20, 184, 166),
-        Category::Other => Color32::from_rgb(148, 163, 184),
-        // The user's own: hues the built-in types don't use, in turn.
-        Category::Custom(id) => [
-            Color32::from_rgb(132, 204, 22),
-            Color32::from_rgb(14, 165, 233),
-            Color32::from_rgb(249, 115, 22),
-            Color32::from_rgb(217, 70, 239),
-            Color32::from_rgb(234, 179, 8),
-            Color32::from_rgb(16, 185, 129),
-        ][id as usize % 6],
     }
 }
 

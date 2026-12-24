@@ -11,24 +11,24 @@ Downtrail は Rust で書かれています。機能は [AB Download Manager](ht
 
 ## ダウンロード
 
-Windows 10 / 11（x64）向け Downtrail 0.4.2。
+Windows 10 / 11（x64）向け Downtrail 0.4.3。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe">インストーラー</a></b><br>
-      <sub>8.1 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe">インストーラー</a></b><br>
+      <sub>8.2 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip">ポータブル zip</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip">ポータブル zip</a></b><br>
       <sub>8.8 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
-      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
     </td>
   </tr>
 </table>
@@ -47,6 +47,7 @@ Windows 10 / 11（x64）向け Downtrail 0.4.2。
 - **プライベート。** アカウントも分析もありません。使用状況は PC の中だけに残り、サイトのパスワードは Windows の資格情報マネージャーに保存され、動画パックはオンにするまでオフのままです。
 - **軽い。** ウィンドウを開いて約 200 MB、トレイでは 2〜20 MB。一覧に 30,000 件あっても軽快です（[数値](docs/development.ja.md#performance)）。
 - **毎日使うために。** 8 つのテーマ、起きたことを伝える動き（「動きを減らす」で止まります）、7 つの言語、スクリーンリーダー対応、ポータブルモード。
+- **ひと目でわかる。** リスト脇のラインが、各ダウンロードの状態を示します。確認や展開の処理中、再試行待ち、開始時刻までのカウントダウン、画面外で進行中などです。完了したものには所要時間と平均速度が表示され、完了音も任意で鳴らせます。
 
 すべての機能は[機能](docs/features.ja.md)にまとめています。
 
@@ -64,7 +65,7 @@ Windows 10 / 11（x64）向け Downtrail 0.4.2。
   </tr>
   <tr>
     <td align="center">開始前にリンクを確認。完了したときの動作も選べます</td>
-    <td align="center">右クリックですべての操作。タグやダウンロードごとの速度制限も</td>
+    <td align="center">右クリックで、そのダウンロードに使える操作を表示。コピー操作は一か所に</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="過去 30 日間のダウンロード量：合計、1 日平均、日ごとの棒グラフ、よく使うサイト、ファイルの種類、多い時間帯。"></td>
@@ -104,7 +105,7 @@ Windows 10 / 11（x64）向け Downtrail 0.4.2。
 **Chrome / Edge / Brave**
 1. `chrome://extensions`（または `edge://extensions`）を開きます。
 2. **デベロッパーモード** をオンにします。
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
+3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
 4. Downtrail のアイコンをツールバーに固定します。
 
 **Firefox**

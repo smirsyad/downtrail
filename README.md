@@ -11,24 +11,24 @@ Downtrail was called **ByteRush** until version 0.3.0; updating keeps your downl
 
 ## Download
 
-Downtrail 0.4.2 for Windows 10 and 11 (x64).
+Downtrail 0.4.3 for Windows 10 and 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-setup-x64.exe">Installer</a></b><br>
-      <sub>8.1 MB. Adds Downtrail to the Start menu and Send to. Updates itself from Settings → About.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe">Installer</a></b><br>
+      <sub>8.2 MB. Adds Downtrail to the Start menu and Send to. Updates itself from Settings → About.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/Downtrail-0.4.2-windows-x64.zip">Portable zip</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip">Portable zip</a></b><br>
       <sub>8.8 MB. No setup: unzip and run Downtrail.exe. For a USB stick, add an empty file named <code>portable</code> next to it.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox add-on</a></b><br>
-      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
+      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
     </td>
   </tr>
 </table>
@@ -47,6 +47,7 @@ Already installed? Settings → About → **Update now** installs the latest ver
 - **Private.** No account, no analytics. Usage statistics stay on your PC, site passwords go to Windows Credential Manager, and the video pack stays off until you turn it on.
 - **Light.** About 200 MB with the window open, 2 to 20 MB in the tray, and still quick with 30,000 downloads in the list ([numbers](docs/development.md#performance)).
 - **Made for daily use.** 8 themes, motion that explains what happened (and stops with Reduce motion), 7 languages, screen reader support and a portable mode.
+- **Read at a glance.** The line down the list shows what each download is doing: checking or unpacking, waiting to retry, counting down to its start, or running out of view. Finished ones show the time taken and average speed, with an optional sound.
 
 Every feature is listed in [Features](docs/features.md).
 
@@ -60,11 +61,11 @@ Every feature is listed in [Features](docs/features.md).
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/new-download.png" alt="New download dialog: Downtrail checked the link (3.19 GB, resumable, multi-connection), with the file name, the folder and More options, which holds the number of connections, the start time and the queue."></td>
-    <td width="50%"><img src="docs/screenshots/context-menu.png" alt="Right-click menu on a finished download, each item with a drawn icon: open, open with, show in folder, rename or move, show log, download again, move to queue, tags, speed limit, copy link, file or path, remove, delete with file in red, find duplicates and leftovers, and keyboard shortcuts."></td>
+    <td width="50%"><img src="docs/screenshots/context-menu.png" alt="Right-click menu on a finished download, each item with a drawn icon: open, open with, show in folder, rename or move, download again, tags, copy, show log, remove, and delete with file in red."></td>
   </tr>
   <tr>
     <td align="center">Links are checked before you start; choose what happens when it finishes</td>
-    <td align="center">Right-click for every action, including tags and a speed limit per download</td>
+    <td align="center">Right-click for what applies to that download, with the copy actions in one place</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 2.08 GB, this month 18.7 GB, a daily average and the 30-day total, a bar per day, and below it the top sites, file types and busiest hours (most between 03:00 and 04:00)."></td>
@@ -104,7 +105,7 @@ What it does:
 **Chrome / Edge / Brave**
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.2/downtrail-extension-chrome-0.1.12.zip) from the release first, or use the repository's `extension` folder.
+3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip) from the release first, or use the repository's `extension` folder.
 4. Pin the Downtrail icon to the toolbar.
 
 **Firefox**

@@ -27,6 +27,12 @@ pub(crate) struct RowData {
     pub missing: bool,
     /// A failed download's automatic retry is due then (unix seconds).
     pub retry_at: Option<i64>,
+    /// When that retry's wait began.
+    pub retry_from: i64,
+    /// Finished, and still being checked, scanned or unpacked: the words for which.
+    pub busy: Option<&'static str>,
+    /// Finished and unpacked, and the archive itself is gone: what it held is what's left.
+    pub unpacked: bool,
     pub downloaded: u64,
     pub category: Category,
     pub host: String,
@@ -49,6 +55,9 @@ impl RowData {
             waiting: false,
             missing: false,
             retry_at: None,
+            retry_from: 0,
+            busy: None,
+            unpacked: false,
             rec,
         };
         row.refresh_live(item, active_queues);
@@ -68,8 +77,24 @@ impl RowData {
 
     fn refresh_live(&mut self, item: &Item, active_queues: &HashSet<u64>) {
         self.running = item.is_running();
-        self.missing = item.is_missing() && self.rec.status == Status::Completed;
-        self.retry_at = item.retry_at().filter(|_| !self.running);
+        let gone = item.is_missing() && self.rec.status == Status::Completed;
+        self.unpacked = gone && self.rec.unpacked_to.as_deref().is_some_and(|f| std::path::Path::new(f).is_dir());
+        self.missing = gone && !self.unpacked;
+        let wait = item.retry_wait().filter(|_| !self.running);
+        self.retry_at = wait.map(|w| w.1);
+        self.retry_from = wait.map_or(0, |w| w.0);
+        let jobs = item.post_jobs();
+        self.busy = if self.rec.status != Status::Completed || self.missing {
+            None
+        } else if self.rec.checksum_checking {
+            Some("busy.checksum")
+        } else if jobs & crate::engine::JOB_UNPACK != 0 {
+            Some("busy.unpack")
+        } else if jobs & crate::engine::JOB_SCAN != 0 {
+            Some("busy.scan")
+        } else {
+            None
+        };
         self.speed = if self.running { item.stats.lock().speed } else { 0.0 };
         self.downloaded = self.rec.downloaded();
         self.waiting = !self.running
@@ -115,6 +140,7 @@ impl RowData {
     pub fn status_text(&self) -> &'static str {
         tr(match &self.rec.status {
             Status::Completed if self.missing => "st.missing",
+            Status::Completed if self.unpacked => "st.unpacked",
             Status::Completed => "st.completed",
             Status::Failed(_) => "st.failed",
             Status::Connecting => "st.connecting",
@@ -124,6 +150,26 @@ impl RowData {
             Status::Stopped if self.downloaded > 0 => "st.paused",
             Status::Stopped => "st.ready",
         })
+    }
+
+    /// For a download waiting for a set time (its own, or its queue's schedule): how much of
+    /// the wait has passed, 0 to 1. A queue's wait is counted over the last day at most.
+    pub fn start_wait(&self, queues: &[Queue], now: chrono::DateTime<chrono::Local>) -> Option<f32> {
+        if self.rec.status != Status::Stopped || self.running || self.waiting {
+            return None;
+        }
+        let (from, at) = match self.rec.start_at {
+            Some(at) => (self.rec.start_set_at.unwrap_or(self.rec.added_at), at),
+            None => {
+                let q = self.rec.queue_id.and_then(|id| queues.iter().find(|q| q.id == id))?;
+                if self.downloaded > 0 || !q.schedule.enabled || q.active {
+                    return None;
+                }
+                let at = next_start(&q.schedule, now)?;
+                (self.rec.added_at.max(at - 86_400), at)
+            }
+        };
+        Some(part_of(from, at, now.timestamp()))
     }
 
     /// `status_text`, except that a download that hasn't started, waiting in a scheduled queue
@@ -241,6 +287,9 @@ pub(crate) struct RowCache {
     view_live_at: f64,
     pub visible: Vec<usize>,
     pub visible_ids: Vec<u64>,
+    /// Places in `visible` of the running downloads, so finding those out of view doesn't walk
+    /// the whole list every frame.
+    pub visible_running: Vec<usize>,
     /// While sorted by date added: each visible row's date group, and how many rows each group
     /// has (folded groups included).
     pub groups: Option<Groups>,
@@ -250,6 +299,8 @@ pub(crate) struct RowCache {
 pub(crate) struct Groups {
     pub of_visible: Vec<u8>,
     pub counts: [usize; GROUP_COUNT],
+    /// A running download left out because its group is folded.
+    pub hidden_running: Option<u64>,
 }
 
 pub(crate) const GROUP_COUNT: usize = 6;
@@ -264,6 +315,49 @@ pub(crate) fn group_place(grp: u8) -> u8 {
         GROUP_NEXT => 0,
         GROUP_NOW => 1,
         g => g + 2,
+    }
+}
+
+/// How far `now` is from `from` towards `to`, 0 to 1.
+pub(crate) fn part_of(from: i64, to: i64, now: i64) -> f32 {
+    ((now - from) as f64 / (to - from).max(1) as f64).clamp(0.0, 1.0) as f32
+}
+
+/// When a schedule next starts, on one of its days, after `now`.
+fn next_start(s: &crate::model::Schedule, now: chrono::DateTime<chrono::Local>) -> Option<i64> {
+    use chrono::Datelike;
+    (0..=7)
+        .filter_map(|d| {
+            let day = now.date_naive() + chrono::Duration::days(d);
+            if !s.days[day.weekday().num_days_from_monday() as usize] {
+                return None;
+            }
+            day.and_hms_opt(s.start_h as u32, s.start_m as u32, 0)?.and_local_timezone(chrono::Local).earliest()
+        })
+        .find(|t| *t > now)
+        .map(|t| t.timestamp())
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn a_schedule_starts_next_on_one_of_its_days() {
+        // Thursday 2026-12-24, 12:00.
+        let now = chrono::Local.with_ymd_and_hms(2026, 12, 24, 12, 0, 0).unwrap();
+        let mut s = crate::model::Schedule { start_h: 14, start_m: 0, ..Default::default() };
+        assert_eq!(next_start(&s, now), Some(now.timestamp() + 2 * 3600));
+        s.start_h = 9;
+        assert_eq!(next_start(&s, now), Some(now.timestamp() + 21 * 3600));
+        // Mondays only: the 28th.
+        s.days = [true, false, false, false, false, false, false];
+        assert_eq!(next_start(&s, now), Some(now.timestamp() + 4 * 86_400 - 3 * 3600));
+        s.days = [false; 7];
+        assert_eq!(next_start(&s, now), None);
+        assert_eq!(part_of(100, 200, 150), 0.5);
+        assert_eq!(part_of(100, 100, 150), 1.0);
     }
 }
 
@@ -538,12 +632,15 @@ impl RowCache {
                 if collapsed & (1 << of[k]) == 0 {
                     kept.push(i);
                     g.of_visible.push(of[k]);
+                } else if rows[i].running {
+                    g.hidden_running.get_or_insert(rows[i].id);
                 }
             }
             visible = kept;
             g
         });
         self.visible_ids = visible.iter().map(|&i| rows[i].id).collect();
+        self.visible_running = visible.iter().enumerate().filter(|(_, &i)| rows[i].running).map(|(k, _)| k).collect();
         self.visible = visible;
         self.view_key = Some(key);
         self.view_live_rev = self.live_rev;
