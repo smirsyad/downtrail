@@ -3,6 +3,7 @@ mod app;
 mod details;
 mod detent;
 mod dialogs;
+mod expect;
 mod icons;
 mod list;
 mod rows;

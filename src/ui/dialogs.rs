@@ -23,15 +23,49 @@ use std::sync::Arc;
 
 pub struct ModalOut {
     pub visible: bool,
-    pub backdrop_clicked: bool,
+    /// The close button or the backdrop was clicked.
+    pub dismissed: bool,
 }
 
+use super::theme::SIGN_BAND;
+/// A dialog's header is a station sign: the same dark band in every theme.
+const SIGN_RULE: Color32 = Color32::from_rgb(54, 61, 75);
+const HEAD_H: f32 = 48.0;
+const STRIPE_H: f32 = 3.0;
+
+/// The header: the dialog's pictogram, its title, the close cell and the route stripe under all
+/// three. Returns true when the close cell was clicked.
+fn sign_header(ui: &mut Ui, pal: &Palette, id: Id, icon: widgets::Icon, title: &str, width: f32) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, HEAD_H + STRIPE_H), Sense::hover());
+    let band = Rect::from_min_size(rect.min, vec2(width, HEAD_H));
+    let p = ui.painter();
+    p.rect_filled(band, egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }, SIGN_BAND);
+    p.rect_filled(Rect::from_min_max(pos2(rect.left(), band.bottom()), rect.max), 0.0, pal.accent);
+    widgets::paint_icon(p, pos2(band.left() + 24.0, band.center().y), 18.0, icon, Color32::WHITE);
+    p.vline(band.left() + 48.0, band.y_range(), Stroke::new(2.0f32, SIGN_RULE));
+    let title_w = (width - 48.0 - 49.0 - 30.0).max(40.0);
+    widgets::paint_text_font(p, pos2(band.left() + 66.0, band.center().y), Align2::LEFT_CENTER, title, widgets::semi(16.0), Color32::WHITE, title_w);
+    widgets::a11y_label(ui, Rect::from_min_size(pos2(band.left() + 66.0, band.top()), vec2(title_w, HEAD_H)), id.with("title"), title);
+    let cell = Rect::from_min_max(pos2(band.right() - 48.0, band.top()), band.max);
+    let resp = ui.interact(cell, id.with("x"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("win.close")));
+    let hover = anim::bool_anim(ui.ctx(), id.with("xh"), resp.hovered(), 16.0);
+    let p = ui.painter();
+    p.rect_filled(cell, egui::CornerRadius { nw: 0, ne: 5, sw: 0, se: 0 }, lerp_color(SIGN_BAND, Color32::from_rgb(38, 45, 57), hover));
+    p.vline(cell.left(), cell.y_range(), Stroke::new(2.0f32, SIGN_RULE));
+    widgets::paint_icon_anim(p, cell.center(), 16.0, widgets::Icon::Remove, Color32::WHITE, hover, 0.0);
+    widgets::focus_ring(p, if resp.has_focus() { cell.shrink(6.0) } else { Rect::NOTHING }, widgets::RADIUS, pal);
+    resp.clicked()
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn modal(
     ctx: &Context,
     pal: &Palette,
     id: Id,
     open: bool,
     width: f32,
+    icon: widgets::Icon,
     title: &str,
     add: impl FnOnce(&mut Ui),
 ) -> ModalOut {
@@ -44,7 +78,7 @@ pub fn modal(
     let origin_id = id.with("origin");
     if !open && t <= 0.003 {
         ctx.data_mut(|d| d.remove::<Option<egui::Pos2>>(origin_id));
-        return ModalOut { visible: false, backdrop_clicked: false };
+        return ModalOut { visible: false, dismissed: false };
     }
     // Opened by a click (the Add button, the gear…): it grows out of that spot and shrinks back
     // into it. Opened from the keyboard: from the centre.
@@ -70,6 +104,7 @@ pub fn modal(
     let ease = anim::ease_out_cubic(t);
     let nudge_id = id.with("nudge");
     let nudge: egui::Vec2 = ctx.data(|d| d.get_temp(nudge_id)).unwrap_or_default();
+    let mut closed = false;
     let area = egui::Area::new(id)
         .order(Order::Foreground)
         .anchor(Align2::CENTER_CENTER, nudge)
@@ -78,17 +113,20 @@ pub fn modal(
             Frame::default()
                 .fill(pal.surface)
                 .stroke(Stroke::new(1.0f32, pal.border))
-                .corner_radius(16.0)
+                .corner_radius(6.0)
                 .shadow(Shadow { offset: [0, 14], blur: 40, spread: 0, color: pal.shadow })
-                .inner_margin(Margin::same(24))
                 .show(ui, |ui| {
-                    ui.set_width(width);
-                    ui.label(RichText::new(title).size(20.0).color(pal.text));
-                    ui.add_space(10.0);
                     if !open {
                         ui.disable();
                     }
-                    add(ui);
+                    let gap = ui.spacing().item_spacing.y;
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    closed = sign_header(ui, pal, id, icon, title, width + 48.0);
+                    ui.spacing_mut().item_spacing.y = gap;
+                    Frame::default().inner_margin(Margin { left: 24, right: 24, top: 16, bottom: 20 }).show(ui, |ui| {
+                        ui.set_width(width);
+                        add(ui);
+                    });
                 });
         });
     let rect = area.response.rect;
@@ -109,7 +147,7 @@ pub fn modal(
         ctx.data_mut(|d| d.insert_temp(nudge_id, wanted));
         ctx.request_repaint();
     }
-    ModalOut { visible: true, backdrop_clicked: clicked && open }
+    ModalOut { visible: true, dismissed: (clicked || closed) && open }
 }
 
 /// Where and when the pointer last clicked (recorded by the app every frame).
@@ -160,9 +198,17 @@ fn help(ui: &mut Ui, pal: &Palette, text: &str) {
     ui.label(RichText::new(text).size(12.0).color(pal.text_faint));
 }
 
-/// The heading of a group of settings, in the sidebar's section style.
+/// The heading of a group of settings: its name, then the line running on to the edge.
 fn group_title(ui: &mut Ui, pal: &Palette, text: &str) {
-    let r = ui.label(RichText::new(text.to_uppercase()).size(11.0).color(pal.text_faint));
+    let r = ui
+        .horizontal(|ui| {
+            let r = ui.label(RichText::new(text).font(widgets::semi(13.0)).color(pal.text));
+            let y = r.rect.center().y;
+            let line = Rect::from_min_max(pos2(r.rect.right() + 10.0, y - 2.0), pos2(ui.max_rect().right(), y + 2.0));
+            ui.painter().rect_filled(line, 0.0, pal.border);
+            r
+        })
+        .inner;
     settings_find::mark(ui, text, r.rect);
 }
 
@@ -227,7 +273,7 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
         }
         let mut sky = ui.painter().clone();
         sky.multiply_opacity(activity);
-        widgets::warp_stars(ui.ctx(), &sky, field, logo.center(),&mut stars, &mut seed, target, activity, logo.height());
+        widgets::warp_stars(ui.ctx(), &sky, field, logo.center(), pal.accent_text, &mut stars, &mut seed, target, activity, logo.height());
         ui.ctx().data_mut(|d| {
             d.insert_temp(id.with("stars"), stars);
             d.insert_temp(id.with("seed"), seed);
@@ -441,8 +487,14 @@ fn input(text: &mut String) -> TextEdit<'_> {
         .margin(Margin::symmetric(10, 7))
 }
 
+/// The `desired_width` of a path field that has "Browse" after it on the same row.
+fn beside_browse(ui: &Ui) -> f32 {
+    // 20: the field's own side margins, which `desired_width` leaves out.
+    (ui.available_width() - widgets::button_width(ui, None, tr("add.browse")) - ui.spacing().item_spacing.x - 20.0).max(60.0)
+}
+
 pub(super) fn close_requested(ctx: &Context, open: bool, out: &ModalOut) -> bool {
-    out.backdrop_clicked || (open && ctx.input(|i| i.key_pressed(Key::Escape)))
+    out.dismissed || (open && ctx.input(|i| i.key_pressed(Key::Escape)))
 }
 
 // Add download
@@ -1179,7 +1231,7 @@ impl AddDialog {
 
         let mut result = AddResult::None;
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("add_dialog"), open, 540.0, tr("add.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("add_dialog"), open, 540.0, widgets::Icon::NavDown, tr("add.title"), |ui| {
             // The fields scroll when the window is too short for all of them; the buttons below
             // stay in view.
             let body_max = (ui.ctx().screen_rect().height() - 230.0).max(160.0);
@@ -1340,7 +1392,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 });
             }
             if self.headers.iter().any(|(k, _)| k == "cookie") {
-                ui.label(RichText::new(format!("🍪  {}", tr("add.session"))).size(12.0).color(pal.text_dim));
+                ui.label(RichText::new(tr("add.session")).size(12.0).color(pal.text_dim));
             }
             ui.add_space(10.0);
 
@@ -1368,7 +1420,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             }
             ui.horizontal(|ui| {
                 let lbl = inline_label(ui, tr("add.save_to"));
-                let w = ui.available_width() - 110.0;
+                let w = beside_browse(ui);
                 if widgets::named(ui.add(input(&mut self.dir).desired_width(w)), tr("add.save_to")).labelled_by(lbl.id).changed() {
                     self.sort = None;
                 }
@@ -1741,8 +1793,8 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
         };
         card.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
         let painter = ui.painter().clone();
-        painter.rect_filled(rect, 10.0, pal.surface2);
-        painter.rect_stroke(rect, 10.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
+        painter.rect_filled(rect, widgets::RADIUS, pal.surface2);
+        painter.rect_stroke(rect, widgets::RADIUS, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
 
         let key: u8 = match (urls.len(), probe) {
             (0, _) => 0,
@@ -1784,7 +1836,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     // under the file's name. Adding it anyway stays possible.
                     if info.page {
                         let name = info.file_name.clone().unwrap_or_else(|| "download".into());
-                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, "⚠", pal.warning, a);
+                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, widgets::Icon::Warn, pal.warning, a);
                         paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &name, 14.0, fade(pal.text, a), maxw);
                         paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, tr("add.web_page"), 12.0, fade(pal.warning, a), maxw);
                         card.clone().on_hover_text(tr("add.web_page_tip"));
@@ -1794,7 +1846,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 if let ProbeState::Done(_, Ok(info)) = probe {
                     let name = info.file_name.clone().unwrap_or_else(|| "download".into());
                     let cat = Category::from_file_name(&name);
-                    widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, cat.icon(), pal.text_dim, a);
+                    widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, super::sidebar::cat_icon(cat), pal.text_dim, a);
                     paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &name, 14.0, fade(pal.text, a), maxw);
                     let size = info.size.map(util::format_size).unwrap_or_else(|| tr("add.unknown_size").into());
                     let sr = paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &size, 12.0, fade(pal.text_dim, a), 140.0);
@@ -1819,7 +1871,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                         (pic.right() + 12.0, rect.right() - pic.right() - 24.0)
                     }
                     None => {
-                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), pal.text_dim, a);
+                        widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, widgets::Icon::CatVideo, pal.text_dim, a);
                         (tx, maxw)
                     }
                 };
@@ -1827,13 +1879,13 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &found_sub.unwrap_or_default(), 12.0, fade(pal.text_dim, a), maxw);
             }
             6 => {
-                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, Category::Video.icon(), pal.text_dim, a);
+                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, widgets::Icon::CatVideo, pal.text_dim, a);
                 paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &off_site, 14.0, fade(pal.text, a), maxw);
                 paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, tr("add.video_off_card"), 12.0, fade(pal.text_dim, a), maxw);
             }
             3 => {
                 if let ProbeState::Done(_, Err(e)) = probe {
-                    widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, "⚠", pal.danger, a);
+                    widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, widgets::Icon::Warn, pal.danger, a);
                     paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, tr("add.cant_read"), 14.0, fade(pal.text, a), maxw);
                     // In plain words; the technical message is in the tooltip.
                     paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &widgets::friendly_error(e), 12.0, fade(pal.danger, a), maxw);
@@ -1841,7 +1893,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 }
             }
             _ => {
-                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, "🔗", pal.accent, a);
+                widgets::icon_disc(&painter, pos2(rect.left() + 30.0, rect.center().y), 17.0, widgets::Icon::Link, pal.accent, a);
                 paint_text(&painter, pos2(tx, rect.center().y - 9.0 + dy), Align2::LEFT_CENTER, &trf("add.links_ready", &[("n", &urls.len())]), 14.0, fade(pal.text, a), maxw);
                 let names: Vec<String> = urls.iter().take(3).filter_map(|u| util::filename_from_url(u)).collect();
                 paint_text(&painter, pos2(tx, rect.center().y + 11.0 + dy), Align2::LEFT_CENTER, &names.join(", "), 12.0, fade(pal.text_dim, a), maxw);
@@ -1953,7 +2005,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
         let pictures = self.list_media && engine.settings().video_thumbs;
         let row_h = if pictures { 32.0 } else { 26.0 };
         let mut list_focused = false;
-        Frame::default().fill(pal.input).corner_radius(8.0).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
+        Frame::default().fill(pal.input).corner_radius(widgets::RADIUS).inner_margin(Margin::symmetric(8, 4)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if shown.is_empty() {
                 ui.add_space(6.0);
@@ -2057,6 +2109,139 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
 
 // Settings
 
+/// One window of the speed timetable: hours, speed and days. Returns true when its remove
+/// button was pressed (the first window has none; the switch above turns it off).
+fn timed_window(ui: &mut Ui, pal: &Palette, n: usize, t: &mut crate::model::TimedLimit) -> bool {
+    let mut remove = false;
+    ui.push_id(("timed", n), |ui| {
+        // As tall as the fields from the start, so the first label centres on them too.
+        ui.spacing_mut().interact_size.y = 28.0;
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr("set.timed_from")).color(pal.text_dim));
+            time_edit(ui, &mut t.from_h, &mut t.from_m, tr("set.timed_from"));
+            ui.add_space(6.0);
+            ui.label(RichText::new(tr("set.timed_to")).color(pal.text_dim));
+            time_edit(ui, &mut t.to_h, &mut t.to_m, tr("set.timed_to"));
+            ui.add_space(12.0);
+            ui.label(RichText::new(tr("set.max_speed")).color(pal.text_dim));
+            let r = ui.add(egui::DragValue::new(&mut t.kbps).range(16..=10_000_000).speed(16.0).custom_formatter(|v, _| kbps_text(v)).custom_parser(kbps_parse));
+            widgets::named(r, tr("set.max_speed"));
+            mb_hint(ui, pal, t.kbps);
+            if n > 0 {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    remove = widgets::icon_button(ui, pal, Id::new(("timed_remove", n)), widgets::Icon::Remove, tr("set.timed_remove"), true, false).clicked();
+                });
+            }
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.add_space(4.0);
+            for (label, v) in [("512 KB/s", 512), ("2 MB/s", 2048), ("10 MB/s", 10240)] {
+                if widgets::chip(ui, pal, Id::new(("timed_preset", n, v)), label, t.kbps == v).clicked() {
+                    t.kbps = v;
+                }
+            }
+        });
+        ui.add_space(2.0);
+        // The week on its own line, whole.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.add_space(4.0);
+            let days = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"];
+            for (i, d) in days.iter().enumerate() {
+                if widgets::chip(ui, pal, Id::new(("timed_day", n, i)), tr(d), t.days[i]).clicked() {
+                    t.days[i] = !t.days[i];
+                }
+            }
+        });
+    });
+    remove
+}
+
+/// A queue's daily run on a 24-hour line in its colour: from the start station to the stop
+/// station, over midnight if need be, or to the end of the day without a stop time.
+fn run_line(ui: &mut Ui, pal: &Palette, colour: Color32, s: &crate::model::Schedule) {
+    let width = (ui.available_width() - 16.0).max(120.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width + 16.0, 32.0), Sense::hover());
+    let (left, y) = (rect.left() + 8.0, rect.top() + 9.0);
+    let x = |minute: u16| left + width * minute as f32 / 1440.0;
+    let p = ui.painter();
+    p.rect_filled(Rect::from_min_max(pos2(left, y - 3.0), pos2(left + width, y + 3.0)), 0.0, pal.track);
+    let start = u16::from(s.start_h) * 60 + u16::from(s.start_m);
+    let stop = s.stop_enabled.then(|| u16::from(s.stop_h) * 60 + u16::from(s.stop_m));
+    let run = |a: u16, b: u16| {
+        p.rect_filled(Rect::from_min_max(pos2(x(a), y - 3.0), pos2(x(b), y + 3.0)), 0.0, colour);
+    };
+    match stop {
+        Some(stop) if stop < start => {
+            run(start, 1440);
+            run(0, stop);
+        }
+        Some(stop) => run(start, stop),
+        None => run(start, 1440),
+    }
+    for at in [Some(start), stop].into_iter().flatten() {
+        p.circle(pos2(x(at), y), 6.0, Color32::WHITE, Stroke::new(3.0f32, colour));
+    }
+    for h in [0u16, 6, 12, 18, 24] {
+        let align = match h {
+            0 => Align2::LEFT_TOP,
+            24 => Align2::RIGHT_TOP,
+            _ => Align2::CENTER_TOP,
+        };
+        p.text(pos2(x(h * 60), y + 9.0), align, format!("{h:02}:00"), FontId::proportional(10.5), pal.text_faint);
+    }
+}
+
+/// Today on one 24-hour line: the stretches the timetable limits, and where the day is now.
+fn day_line(ui: &mut Ui, pal: &Palette, s: &Settings) {
+    use chrono::{Datelike, Timelike};
+    let now = chrono::Local::now();
+    let day = now.weekday().num_days_from_monday() as usize;
+    let width = (ui.available_width() - 8.0).max(120.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width + 8.0, 40.0), Sense::hover());
+    let (left, y) = (rect.left() + 4.0, rect.top() + 10.0);
+    let x = |minute: u16| left + width * minute as f32 / 1440.0;
+    let p = ui.painter();
+    p.rect_filled(Rect::from_min_max(egui::pos2(left, y - 3.0), egui::pos2(left + width, y + 3.0)), 0.0, pal.track);
+    // Each run of the same speed is one stretch; the slower, the more solid.
+    let mut said = Vec::new();
+    let mut from = 0u16;
+    let mut kbps = s.timed_at(day, 0).map(|t| t.kbps);
+    let top = std::iter::once(&s.timed_limit).chain(&s.more_limits).map(|t| t.kbps).max().unwrap_or(1).max(1);
+    for minute in 1..=1440u16 {
+        let next = (minute < 1440).then(|| s.timed_at(day, minute).map(|t| t.kbps)).flatten();
+        if next == kbps && minute < 1440 {
+            continue;
+        }
+        if let Some(k) = kbps {
+            let share = 1.0 - 0.55 * (k as f32 / top as f32).clamp(0.0, 1.0);
+            let col = pal.accent_text.gamma_multiply(0.45 + 0.55 * share.min(1.0));
+            p.rect_filled(Rect::from_min_max(egui::pos2(x(from), y - 3.0), egui::pos2(x(minute), y + 3.0)), 0.0, col);
+            for at in [from, minute] {
+                p.circle(egui::pos2(x(at), y), 5.0, pal.surface, egui::Stroke::new(2.5f32, pal.accent_text));
+            }
+            let clock = |m: u16| format!("{:02}:{:02}", m / 60, m % 60);
+            said.push(format!("{}–{} {}", clock(from), clock(minute), util::format_speed(k as f64 * 1024.0)));
+        }
+        (from, kbps) = (minute, next);
+    }
+    // Now: a tick through the line.
+    let at = x((now.hour() * 60 + now.minute()) as u16);
+    p.vline(at, y - 8.0..=y + 8.0, egui::Stroke::new(2.0f32, pal.text));
+    for h in [0u16, 6, 12, 18, 24] {
+        let align = match h {
+            0 => Align2::LEFT_TOP,
+            24 => Align2::RIGHT_TOP,
+            _ => Align2::CENTER_TOP,
+        };
+        p.text(egui::pos2(x(h * 60), y + 12.0), align, format!("{h:02}:00"), egui::FontId::proportional(11.0), pal.text_dim);
+    }
+    widgets::a11y_label(ui, rect, Id::new("timed_day_line"), said.join(", "));
+}
+
 pub struct SettingsDialog {
     pub open: bool,
     pub visible: bool,
@@ -2101,8 +2286,10 @@ impl SettingsDialog {
     pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine) -> bool {
         let mut close = false;
         let open = self.open;
-        // Wide enough for six tabs with icons and whole labels in every language.
-        let out = modal(ctx, pal, Id::new("settings_dialog"), open, 680.0, tr("set.title"), |ui| {
+        // The page rail beside the page; narrower in a small window.
+        const RAIL: f32 = 180.0;
+        let width = (ctx.screen_rect().width() - 96.0).clamp(560.0, 752.0).floor();
+        let out = modal(ctx, pal, Id::new("settings_dialog"), open, width, widgets::Icon::Gear, tr("set.title"), |ui| {
             let tabs = [
                 tr("set.tab_general"),
                 tr("set.tab_network"),
@@ -2112,8 +2299,6 @@ impl SettingsDialog {
                 tr("set.tab_video"),
                 tr("set.tab_about"),
             ];
-            use widgets::Icon;
-            let icons = [Icon::Gear, Icon::Gauge, Icon::CatImage, Icon::Link, Icon::Filter, Icon::CatVideo, Icon::Info];
             // Search: every setting on every tab, by its title and description.
             let texts: Vec<(String, String)> = settings_find::INDEX.iter().map(|e| settings_find::words(e, self.s.retry_max)).collect();
             let found = settings_find::matches(&self.find.query, &texts);
@@ -2122,23 +2307,39 @@ impl SettingsDialog {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) {
                 ui.memory_mut(|m| m.request_focus(field));
             }
-            let typed = ui.add(input(&mut self.find.query).id(field).hint_text(widgets::hint(pal, tr("set.search"))));
-            if widgets::named(typed, tr("set.search")).changed() {
-                self.find.typed();
-            }
-            ui.add_space(8.0);
-            let found = settings_find::matches(&self.find.query, &texts);
             // A short window or a large interface size gets a shorter page that scrolls, so
-            // the title and Done stay on screen (290: the dialog around the page).
-            let body_h = (ui.ctx().screen_rect().height() - 290.0).clamp(160.0, 400.0).floor();
+            // the header and Done stay on screen (210: the dialog around the page).
+            let body_h = (ui.ctx().screen_rect().height() - 210.0).clamp(240.0, 480.0).floor();
+            let top = ui.cursor().min;
+            let mut rail_edge = 0.0;
+            let body = ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.allocate_ui_with_layout(vec2(RAIL, body_h), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(RAIL);
+                ui.set_min_height(body_h);
+                // 36: the field's own side margins (20) and 16 more, so it stands as far from
+                // the rail's edge as from the dialog's (24 px each side).
+                let typed = ui.add(input(&mut self.find.query).id(field).desired_width(RAIL - 36.0).hint_text(widgets::hint(pal, tr("set.search"))));
+                if widgets::named(typed, tr("set.search")).changed() {
+                    self.find.typed();
+                }
+                ui.add_space(8.0);
+                if widgets::line_rail(ui, pal, Id::new("settings_tabs"), &tabs, &mut self.tab) {
+                    // Choosing a page leaves the search.
+                    self.find.query.clear();
+                }
+            });
+            // Where the rail's edge goes; drawn once the footer rule's height is known.
+            rail_edge = ui.cursor().left() - 8.0;
+            ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let found = settings_find::matches(&self.find.query, &texts);
             let searching = !self.find.query.trim().is_empty();
             let mut picked = None;
             if searching {
-                // As tall as the tabs and page it stands in for, so the dialog doesn't jump.
-                let h = body_h + 46.0;
-                ui.allocate_ui(vec2(ui.available_width(), h), |ui| {
-                    ui.set_min_height(h);
-                    ScrollArea::vertical().id_salt("settings_results").max_height(h).min_scrolled_height(h).auto_shrink([false, true]).show(ui, |ui| {
+                ui.allocate_ui(vec2(ui.available_width(), body_h), |ui| {
+                    ui.set_min_height(body_h);
+                    ScrollArea::vertical().id_salt("settings_results").max_height(body_h).min_scrolled_height(body_h).auto_shrink([false, true]).show(ui, |ui| {
                         picked = settings_find::results(ui, pal, &mut self.find, &found, &texts, &tabs, enter);
                     });
                 });
@@ -2148,10 +2349,6 @@ impl SettingsDialog {
                 self.tab = entry.tab;
                 self.find.show_row(entry);
                 ui.ctx().request_repaint();
-            }
-            if !searching {
-                widgets::segmented_icons(ui, pal, Id::new("settings_tabs"), &tabs, &icons, &mut self.tab, ui.available_width());
-                ui.add_space(12.0);
             }
             let tf = anim::smooth(ui.ctx(), Id::new("settings_tab_f"), self.tab as f32, 14.0);
             let dist = (tf - self.tab as f32).abs().min(1.0);
@@ -2191,7 +2388,18 @@ impl SettingsDialog {
                     });
                 (cue_id, sc.inner_rect, sc.state.offset.y, sc.content_size.y)
             }));
-            ui.add_space(6.0);
+            body
+            })
+            .inner
+            })
+            .inner;
+            // The footer stays put under a full-width rule.
+            ui.add_space(8.0);
+            let y = ui.cursor().top();
+            ui.painter().hline(ui.max_rect().left() - 24.0..=ui.max_rect().right() + 24.0, y, Stroke::new(2.0f32, pal.border));
+            // The rail's edge meets the header above and this rule below.
+            ui.painter().vline(rail_edge, top.y - 16.0..=y, Stroke::new(2.0f32, pal.border));
+            ui.add_space(14.0);
             let footer = ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
@@ -2243,7 +2451,7 @@ impl SettingsDialog {
             // Cards fold open when added and shut when removed (removed once folded away).
             let leaving = self.rule_removing == Some(i);
             let shown = widgets::reveal(ui, card_id(i), !leaving, |ui| {
-            Frame::default().fill(pal.surface2).corner_radius(10.0).inner_margin(Margin::same(10)).show(ui, |ui| {
+            Frame::default().fill(pal.surface2).corner_radius(widgets::RADIUS).inner_margin(Margin::same(10)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let r = &mut self.s.site_rules[i];
                 ui.horizontal(|ui| {
@@ -2257,7 +2465,8 @@ impl SettingsDialog {
                 });
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("rule.folder")).color(pal.text_dim));
-                    ui.add(input(&mut r.folder).hint_text(widgets::hint(pal, tr("rule.usual"))).desired_width(ui.available_width() - 90.0));
+                    let w = beside_browse(ui);
+                    ui.add(input(&mut r.folder).hint_text(widgets::hint(pal, tr("rule.usual"))).desired_width(w));
                     if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
                         if let Some(p) = super::file_dialog().pick_folder() {
                             r.folder = p.display().to_string();
@@ -2386,7 +2595,7 @@ impl SettingsDialog {
         group(ui, pal, tr("set.group_files"));
         let lbl_set_folder = field_label(ui, pal, tr("set.folder"));
         ui.horizontal(|ui| {
-            let w = ui.available_width() - 110.0;
+            let w = beside_browse(ui);
             if widgets::named(ui.add(input(&mut self.dir_text).desired_width(w)), tr("set.folder")).labelled_by(lbl_set_folder.id).changed() {
                 self.s.download_dir = PathBuf::from(self.dir_text.trim());
             }
@@ -2620,37 +2829,25 @@ impl SettingsDialog {
                 if !on {
                     ui.disable();
                 }
-                let t = &mut self.s.timed_limit;
-                ui.horizontal(|ui| {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(tr("set.timed_from")).color(pal.text_dim));
-                    time_edit(ui, &mut t.from_h, &mut t.from_m, tr("set.timed_from"));
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(tr("set.timed_to")).color(pal.text_dim));
-                    time_edit(ui, &mut t.to_h, &mut t.to_m, tr("set.timed_to"));
-                    ui.add_space(12.0);
-                    ui.label(RichText::new(tr("set.max_speed")).color(pal.text_dim));
-                    let r = ui.add(egui::DragValue::new(&mut t.kbps).range(16..=10_000_000).speed(16.0).custom_formatter(|v, _| kbps_text(v)).custom_parser(kbps_parse));
-                    widgets::named(r, tr("set.max_speed"));
-                    mb_hint(ui, pal, t.kbps);
-                });
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.add_space(4.0);
-                    for (label, v) in [("512 KB/s", 512), ("2 MB/s", 2048), ("10 MB/s", 10240)] {
-                        if widgets::chip(ui, pal, Id::new(("timed_preset", v)), label, t.kbps == v).clicked() {
-                            t.kbps = v;
-                        }
-                    }
+                day_line(ui, pal, &self.s);
+                timed_window(ui, pal, 0, &mut self.s.timed_limit);
+                let mut remove = None;
+                for (i, t) in self.s.more_limits.iter_mut().enumerate() {
                     ui.add_space(10.0);
-                    let days = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"];
-                    for (i, d) in days.iter().enumerate() {
-                        if widgets::chip(ui, pal, Id::new(("timed_day", i)), tr(d), t.days[i]).clicked() {
-                            t.days[i] = !t.days[i];
-                        }
+                    if timed_window(ui, pal, i + 1, t) {
+                        remove = Some(i);
                     }
-                });
+                }
+                if let Some(i) = remove {
+                    self.s.more_limits.remove(i);
+                }
+                if self.s.more_limits.len() + 1 < crate::model::MAX_LIMIT_WINDOWS {
+                    ui.add_space(8.0);
+                    if widgets::button(ui, pal, tr("set.timed_add"), widgets::Kind::Secondary, true).clicked() {
+                        // Starts as the night after the first window, at a higher speed.
+                        self.s.more_limits.push(crate::model::TimedLimit { enabled: true, from_h: 22, to_h: 6, kbps: 10240, days: [true; 7], ..Default::default() });
+                    }
+                }
             });
         }
         ui.add_space(10.0);
@@ -2695,14 +2892,14 @@ impl SettingsDialog {
                 widgets::dot(painter, c, 11.0 + h * 1.5, col);
                 if s > 0.01 {
                     widgets::dot_stroke(painter, c, 13.5 + 2.5 * s, Stroke::new(2.0f32, fade(col, s)));
-                    painter.text(c, Align2::CENTER_CENTER, "✔", FontId::proportional(11.0 * s.max(0.3)), fade(Color32::WHITE, s));
+                    widgets::paint_tick(painter, c, 11.0 * s.max(0.3), fade(Color32::WHITE, s));
                 } else {
                     for (dx, dy) in [(-2.3, -2.3), (2.3, -2.3), (-2.3, 2.3), (2.3, 2.3)] {
                         painter.rect_filled(Rect::from_center_size(c + vec2(dx, dy), vec2(3.6, 3.6)), 0.5, Color32::WHITE);
                     }
                 }
                 if resp.has_focus() {
-                    widgets::focus_ring(painter, Rect::from_center_size(c, vec2(26.0, 26.0)), 8.0, pal);
+                    widgets::focus_ring(painter, Rect::from_center_size(c, vec2(26.0, 26.0)), widgets::RADIUS, pal);
                 }
                 if resp.clicked() {
                     self.s.accent = theme::ACCENT_SYSTEM;
@@ -2719,7 +2916,7 @@ impl SettingsDialog {
                 widgets::dot(painter, c, 11.0 + h * 1.5, *col);
                 if s > 0.01 {
                     widgets::dot_stroke(painter, c, 13.5 + 2.5 * s, Stroke::new(2.0f32, fade(*col, s)));
-                    painter.text(c, Align2::CENTER_CENTER, "✔", FontId::proportional(11.0 * s.max(0.3)), fade(Color32::WHITE, s));
+                    widgets::paint_tick(painter, c, 11.0 * s.max(0.3), fade(Color32::WHITE, s));
                 }
                 if resp.clicked() {
                     self.s.accent = i;
@@ -2831,7 +3028,7 @@ impl SettingsDialog {
         );
         Frame::default()
             .fill(pal.input)
-            .corner_radius(8.0)
+            .corner_radius(widgets::RADIUS)
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -2868,7 +3065,7 @@ impl SettingsDialog {
         // Nothing is fetched until the person has seen what, how big and from whom.
         if self.video_confirm && !self.s.video_pack {
             ui.add_space(8.0);
-            Frame::default().fill(pal.input).corner_radius(8.0).inner_margin(Margin::same(12)).show(ui, |ui| {
+            Frame::default().fill(pal.input).corner_radius(widgets::RADIUS).inner_margin(Margin::same(12)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(tr("vid.confirm_title")).color(pal.text));
                 ui.add_space(2.0);
@@ -3059,12 +3256,12 @@ fn theme_card(ui: &mut Ui, pal: &Palette, id: ThemeId, selected: bool, accent: C
     let painter = ui.painter();
 
     if hover > 0.01 {
-        painter.rect_filled(preview.translate(vec2(0.0, 4.0)), 10.0, fade(pal.shadow, 0.35 * hover));
+        painter.rect_filled(preview.translate(vec2(0.0, 4.0)), widgets::RADIUS,fade(pal.shadow, 0.35 * hover));
     }
     let draw = |p: &egui::Painter, th: &Palette| {
-        p.rect_filled(preview, 10.0, th.bg);
+        p.rect_filled(preview, widgets::RADIUS, th.bg);
         let side = Rect::from_min_max(preview.min, pos2(preview.left() + preview.width() * 0.28, preview.bottom()));
-        p.rect_filled(side, egui::CornerRadius { nw: 10, sw: 10, ne: 0, se: 0 }, th.sidebar);
+        p.rect_filled(side, egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, th.sidebar);
         for k in 0..3 {
             let y = side.top() + 14.0 + k as f32 * 12.0;
             let c = if k == 0 { th.accent } else { th.text_faint };
@@ -3099,7 +3296,7 @@ fn theme_card(ui: &mut Ui, pal: &Palette, id: ThemeId, selected: bool, accent: C
     if sel > 0.01 {
         let c = pos2(lr.left() - 10.0, lr.center().y);
         widgets::dot(painter, c, 6.0 * sel, pal.accent);
-        painter.text(c, Align2::CENTER_CENTER, "✔", FontId::proportional(8.0 * sel), Color32::WHITE);
+        widgets::paint_tick(painter, c, 8.0 * sel, Color32::WHITE);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -3134,7 +3331,7 @@ impl QueueDialog {
         }
         let mut close = false;
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("queue_dialog"), open, 660.0, tr("q.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("queue_dialog"), open, 660.0, widgets::Icon::Calendar, tr("q.title"), |ui| {
             ui.horizontal_top(|ui| {
                 // Queue list
                 ui.vertical(|ui| {
@@ -3149,13 +3346,16 @@ impl QueueDialog {
                         let sel = anim::bool_anim(ui.ctx(), id.with("s"), self.selected == q.id, 14.0);
                         let h = anim::bool_anim(ui.ctx(), id.with("h"), resp.hovered(), 16.0);
                         let painter = ui.painter();
-                        painter.rect_filled(rect, 8.0, lerp_color(fade(pal.row_hover, h * 1.6), pal.accent_soft, sel));
-                        paint_text(painter, pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, q.display_name(), 14.0, lerp_color(pal.text_dim, pal.text, sel.max(h)), 120.0);
+                        painter.rect_filled(rect, widgets::RADIUS, lerp_color(fade(pal.row_hover, h * 1.6), pal.accent_soft, sel));
+                        // Each queue is a stop on its own line.
+                        let line = theme::queue_color(pal, q.id);
+                        let at = pos2(rect.left() + 17.0, rect.center().y);
+                        painter.vline(at.x, rect.y_range(), Stroke::new(5.0f32, line));
+                        painter.circle(at, 6.0 + 3.0 * sel, if q.active { line } else { Color32::WHITE }, Stroke::new(3.0 + sel, line));
+                        paint_text(painter, pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, q.display_name(), 14.0, lerp_color(pal.text_dim, pal.text, sel.max(h)), 110.0);
                         paint_text(painter, pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, &count.to_string(), 12.0, pal.text_faint, 30.0);
-                        if q.active {
-                            widgets::dot(painter, pos2(rect.right() - 34.0, rect.center().y), 3.5, pal.success);
-                        } else if q.schedule.enabled {
-                            painter.text(pos2(rect.right() - 34.0, rect.center().y), Align2::CENTER_CENTER, "🕑", FontId::proportional(11.0), pal.text_faint);
+                        if !q.active && q.schedule.enabled {
+                            widgets::paint_icon(painter, pos2(rect.right() - 34.0, rect.center().y), 12.0, widgets::Icon::Calendar, pal.text_faint);
                         }
                         if resp.clicked() {
                             self.selected = q.id;
@@ -3262,6 +3462,7 @@ impl QueueDialog {
                             }
                             let id = edit.id;
                             let sch = &mut edit.schedule;
+                            run_line(ui, pal, theme::queue_color(pal, id), sch);
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(tr("q.start_at")).color(pal.text_dim));
                                 time_edit(ui, &mut sch.start_h, &mut sch.start_m, tr("q.start_at"));
@@ -3356,7 +3557,7 @@ impl DeleteDialog {
         let n = self.ids.len();
         let title = if n == 1 { tr("del.title_one").to_string() } else { trf("del.title_n", &[("n", &n)]) };
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("delete_dialog"), open, 440.0, &title, |ui| {
+        let out = modal(ctx, pal, Id::new("delete_dialog"), open, 440.0, widgets::Icon::Trash, &title, |ui| {
             ui.label(RichText::new(tr("del.body")).color(pal.text_dim));
             ui.add_space(10.0);
             let sub = tr(if self.permanently { "del.files_sub" } else { "del.files_sub_bin" });
@@ -3436,7 +3637,7 @@ impl RefreshDialog {
         self.last = state.clone();
         let mut res = None;
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("refresh_dialog"), open, 500.0, tr("ref.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("refresh_dialog"), open, 500.0, widgets::Icon::Refresh, tr("ref.title"), |ui| {
             ui.label(RichText::new(trf("ref.body", &[("name", &self.name)])).color(pal.text_dim));
             ui.add_space(10.0);
             let lbl_ref_link = field_label(ui, pal, tr("ref.link"));
@@ -3540,7 +3741,7 @@ impl RenameDialog {
         self.last = state.clone();
         let mut cancel = false;
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("rename_dialog"), open, 500.0, tr("ren.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("rename_dialog"), open, 500.0, widgets::Icon::Edit, tr("ren.title"), |ui| {
             let lbl = field_label(ui, pal, tr("ren.name"));
             let edit = TextEdit::singleline(&mut self.name).desired_width(ui.available_width()).margin(Margin::symmetric(10, 7)).interactive(!moving).show(ui);
             let resp = widgets::named(edit.response, tr("ren.name")).labelled_by(lbl.id);
@@ -3638,7 +3839,7 @@ impl CloseDialog {
     pub fn show(&mut self, ctx: &Context, pal: &Palette, active_downloads: usize) -> Option<CloseChoice> {
         let mut res = None;
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("close_dialog"), open, 460.0, tr("close.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("close_dialog"), open, 460.0, widgets::Icon::Info, tr("close.title"), |ui| {
             ui.label(RichText::new(tr("close.body")).color(pal.text_dim));
             if active_downloads > 0 {
                 ui.add_space(4.0);
@@ -3855,7 +4056,7 @@ impl UsageDialog {
         }
         let mut close = false;
         let mut range = self.range;
-        let out = modal(ctx, pal, Id::new("usage_dialog"), self.open, 620.0, tr("usage.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("usage_dialog"), self.open, 620.0, widgets::Icon::Gauge, tr("usage.title"), |ui| {
             // Range switch.
             ui.horizontal(|ui| {
                 for (i, key) in ["usage.r7", "usage.r30", "usage.r12"].into_iter().enumerate() {
@@ -3885,11 +4086,11 @@ impl UsageDialog {
                 for (i, (label, v)) in [(tr("usage.today"), today), (tr("usage.month"), month), (avg_label, avg), (total_label, total)].into_iter().enumerate() {
                     let (r, _) = ui.allocate_exact_size(vec2(w, 66.0), Sense::hover());
                     let p = ui.painter();
-                    p.rect_filled(r, 10.0, pal.surface2);
-                    p.rect_stroke(r, 10.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
-                    // A thin accent edge marks the range total.
+                    p.rect_filled(r, widgets::RADIUS, pal.surface2);
+                    p.rect_stroke(r, widgets::RADIUS,Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
+                    // The route stripe marks the range total.
                     if i == 3 {
-                        p.rect_filled(Rect::from_min_size(r.min + vec2(0.0, 10.0), vec2(3.0, r.height() - 20.0)), 2.0, pal.accent);
+                        p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 3.0), r.max), egui::CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, pal.accent);
                     }
                     paint_text(p, pos2(r.left() + 14.0, r.top() + 20.0), Align2::LEFT_CENTER, label, 12.0, pal.text_dim, w - 24.0);
                     widgets::rolling_text(p, ui.ctx(), Id::new(("usage_tile", i)), pos2(r.left() + 14.0, r.top() + 32.0), &util::format_size(v), egui::FontId::proportional(20.0), pal.text);
@@ -3987,9 +4188,9 @@ impl UsageDialog {
                 let card = Rect::from_min_size(pos2(left, chart.top() + (1.0 - card_a) * 4.0), vec2(w, 44.0));
                 let mut p = p.clone();
                 p.multiply_opacity(card_a);
-                p.rect_filled(card.translate(vec2(0.0, 2.0)), 8.0, fade(pal.shadow, 0.5));
-                p.rect_filled(card, 8.0, pal.surface);
-                p.rect_stroke(card, 8.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
+                p.rect_filled(card.translate(vec2(0.0, 2.0)), widgets::RADIUS,fade(pal.shadow, 0.5));
+                p.rect_filled(card, widgets::RADIUS, pal.surface);
+                p.rect_stroke(card, widgets::RADIUS,Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
                 p.galley(card.min + vec2(10.0, 6.0), title, pal.text_dim);
                 p.galley(card.min + vec2(10.0, 22.0), value, pal.text);
             }
@@ -4046,7 +4247,7 @@ fn release_notes(ui: &mut Ui, pal: &Palette, state: &ReleasesState) {
         }
         ReleasesState::Done(n) => n,
     };
-    egui::Frame::new().fill(pal.surface2).stroke(Stroke::new(1.0f32, pal.border)).corner_radius(10.0).inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
+    egui::Frame::new().fill(pal.surface2).stroke(Stroke::new(1.0f32, pal.border)).corner_radius(widgets::RADIUS).inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         for (i, note) in notes.iter().enumerate() {
             if i > 0 {
@@ -4196,7 +4397,7 @@ impl ShortcutsDialog {
         let screen = ctx.screen_rect().size();
         let width = (screen.x - 80.0).min(820.0);
         let body_h = (screen.y - 190.0).max(160.0).floor();
-        let out = modal(ctx, pal, Id::new("keys_dialog"), self.open, width, tr("keys.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("keys_dialog"), self.open, width, widgets::Icon::Keyboard, tr("keys.title"), |ui| {
             const COL_GAP: f32 = 28.0;
             const KEYS_W: f32 = 184.0;
             const LINE: f32 = 32.0;

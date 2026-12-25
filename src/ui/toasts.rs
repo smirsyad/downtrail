@@ -1,5 +1,6 @@
 use super::anim::{self, fade, lerp_color};
 use super::theme::Palette;
+use super::widgets::Icon;
 use egui::{pos2, vec2, Align2, Area, Context, CursorIcon, FontId, Id, LayerId, Order, Rect, Sense, Stroke, StrokeKind};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -273,18 +274,22 @@ impl Toasts {
                 ToastKind::Error => pal.danger,
             };
             let icon = match t.kind {
-                ToastKind::Info => "ℹ",
-                ToastKind::Success => "✔",
-                ToastKind::Error => "⚠",
+                ToastKind::Info => Icon::Info,
+                ToastKind::Success => Icon::NavDone,
+                ToastKind::Error => Icon::Warn,
             };
-            painter.rect_filled(rect.translate(vec2(0.0, 6.0)).expand(2.0), 14.0, fade(pal.shadow, 0.5 * alpha));
-            painter.rect_filled(rect, 12.0, fade(pal.surface, alpha));
-            painter.rect_stroke(rect, 12.0, Stroke::new(1.0f32, fade(pal.border, alpha)), StrokeKind::Inside);
+            painter.rect_filled(rect.translate(vec2(0.0, 6.0)).expand(2.0), super::widgets::RADIUS,fade(pal.shadow, 0.5 * alpha));
+            painter.rect_filled(rect, super::widgets::RADIUS, fade(pal.surface, alpha));
+            painter.rect_stroke(rect, super::widgets::RADIUS,Stroke::new(1.0f32, fade(pal.border, alpha)), StrokeKind::Inside);
             // The middle of the message (one or two lines).
             let text_y = rect.top() + if t.detail.is_some() { 24.0 } else { H / 2.0 } + extra / 2.0;
-            let ic = pos2(rect.left() + 28.0, text_y);
-            super::widgets::dot(&painter, ic, 15.0, fade(col, 0.18 * alpha));
-            painter.text(ic, Align2::CENTER_CENTER, icon, FontId::proportional(14.0), fade(col, alpha));
+            let ic = pos2(rect.left() + 22.0, text_y);
+            // A dark sign cell the height of the message, the kind's colour along its edge.
+            let cell = Rect::from_min_max(rect.min, pos2(rect.left() + 44.0, rect.bottom()));
+            let r = super::widgets::RADIUS as u8;
+            painter.rect_filled(cell, egui::CornerRadius { nw: r, sw: r, ne: 0, se: 0 }, fade(super::theme::SIGN_BAND, alpha));
+            painter.rect_filled(Rect::from_min_max(pos2(cell.right(), cell.top()), pos2(cell.right() + 3.0, cell.bottom())), 0.0, fade(col, alpha));
+            super::widgets::paint_icon(&painter, pos2(cell.center().x, ic.y), 17.0, icon, fade(egui::Color32::WHITE, alpha));
             painter.galley_with_override_text_color(pos2(rect.left() + 54.0, text_y - title_h / 2.0), title, fade(pal.text, alpha));
             if let Some(g) = detail {
                 painter.galley_with_override_text_color(pos2(rect.left() + 54.0, text_y + title_h / 2.0 + 3.0), g, fade(pal.text_dim, alpha));
@@ -294,19 +299,19 @@ impl Toasts {
                 let Some(br) = button_rects.get(i) else { continue };
                 let hover = anim::bool_anim(ctx, Id::new(("toast_btn_h", t.id, i)), ctx.pointer_hover_pos().is_some_and(|p| br.contains(p)), 18.0);
                 let fill = lerp_color(pal.surface2, lerp_color(pal.surface2, col, 0.25), hover);
-                painter.rect_filled(*br, 8.0, fade(fill, alpha));
+                painter.rect_filled(*br, super::widgets::RADIUS, fade(fill, alpha));
                 painter.text(br.center(), Align2::CENTER_CENTER, label, FontId::proportional(12.0), fade(lerp_color(pal.text_dim, pal.text, hover), alpha));
                 if focused == Some(Some(i)) {
-                    super::widgets::focus_ring(&painter, *br, 8.0, pal);
+                    super::widgets::focus_ring(&painter, *br, super::widgets::RADIUS, pal);
                 }
             }
             if focused == Some(None) {
-                super::widgets::focus_ring(&painter, rect, 12.0, pal);
+                super::widgets::focus_ring(&painter, rect, super::widgets::RADIUS, pal);
             }
 
             if t.dismissed.is_none() {
                 let life = (1.0 - t.elapsed(now) / t.life).clamp(0.0, 1.0) as f32;
-                let bar = Rect::from_min_size(pos2(rect.left() + 14.0, rect.bottom() - 5.0), vec2((W - 28.0) * life, 2.0));
+                let bar = Rect::from_min_size(pos2(rect.left() + 54.0, rect.bottom() - 5.0), vec2((W - 68.0) * life, 2.0));
                 painter.rect_filled(bar, 1.0, fade(col, 0.6 * alpha));
             }
         }

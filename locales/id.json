@@ -1,6 +1,9 @@
 {
   "brand.tagline": "Pengelola Unduhan",
 
+  "sw.on": "Aktif",
+  "sw.off": "Mati",
+
   "tb.add": "Tambah",
   "tb.add_tip": "Unduhan baru (Ctrl+N)",
   "tb.resume_tip": "Lanjutkan atau coba lagi yang dipilih (Spasi)",
@@ -512,7 +515,7 @@
   "ck.from": "{algo} dari {source}",
   "ck.typed": "{algo} yang Anda masukkan",
   "ck.server": "server",
-  "add.checksum_found": "✔ Ditemukan: {what}",
+  "add.checksum_found": "Ditemukan: {what}",
   "add.checksum_looking": "Mencari checksum yang dipublikasikan…",
   "det.checksum": "Checksum",
   "det.ck_checking": "Memeriksa dengan {what}…",
@@ -692,6 +695,12 @@
   "set.timed_sub": "Misalnya saat Anda bekerja. Jika batas di atas juga aktif, yang lebih rendah berlaku",
   "set.timed_from": "Dari",
   "set.timed_to": "sampai",
+  "set.timed_add": "Tambah waktu",
+  "set.timed_remove": "Hapus waktu ini",
+  "exp.start": "mulai sekitar {time}",
+  "exp.done": "selesai sekitar {time}",
+  "det.exp": "Diperkirakan selesai sekitar {time}.",
+  "accent.indigo": "Nila",
   "sb.limit_until": "batas {speed} sampai {time}",
   "about.portable": "Mode portabel: data disimpan di {folder}",
   "set.folder_names": "Nama folder (kosong: bawaan)",

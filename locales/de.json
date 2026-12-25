@@ -1,6 +1,9 @@
 {
   "brand.tagline": "Download-Manager",
 
+  "sw.on": "An",
+  "sw.off": "Aus",
+
   "tb.add": "Hinzufügen",
   "tb.add_tip": "Neuer Download (Strg+N)",
   "tb.resume_tip": "Auswahl fortsetzen oder erneut versuchen (Leertaste)",
@@ -512,7 +515,7 @@
   "ck.from": "{algo} von {source}",
   "ck.typed": "{algo}, von dir eingegeben",
   "ck.server": "dem Server",
-  "add.checksum_found": "✔ Gefunden: {what}",
+  "add.checksum_found": "Gefunden: {what}",
   "add.checksum_looking": "Suche nach einer veröffentlichten Prüfsumme…",
   "det.checksum": "Prüfsumme",
   "det.ck_checking": "Prüfe gegen {what}…",
@@ -692,6 +695,12 @@
   "set.timed_sub": "Zum Beispiel während der Arbeit. Ist die Grenze oben auch aktiv, gilt die niedrigere",
   "set.timed_from": "Von",
   "set.timed_to": "bis",
+  "set.timed_add": "Zeit hinzufügen",
+  "set.timed_remove": "Diese Zeit entfernen",
+  "exp.start": "Start gegen {time}",
+  "exp.done": "fertig gegen {time}",
+  "det.exp": "Voraussichtlich gegen {time} fertig.",
+  "accent.indigo": "Indigo",
   "sb.limit_until": "Grenze {speed} bis {time}",
   "about.portable": "Portabler Modus: Daten liegen in {folder}",
   "set.folder_names": "Ordnernamen (leer: Standard)",

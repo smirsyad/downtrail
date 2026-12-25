@@ -277,6 +277,9 @@ pub(crate) struct RowCache {
     /// Bumped by live changes only (progress, speed).
     live_rev: u64,
     counts_rev: Option<u64>,
+    /// When queued downloads should start and finish (see `expect`), redone every other second.
+    pub expected: HashMap<u64, super::expect::Expected>,
+    expected_at: f64,
     /// True on frames where every row was rebuilt (downloads added or removed).
     pub rebuilt: bool,
     pub counts: Counts,
@@ -324,7 +327,7 @@ pub(crate) fn part_of(from: i64, to: i64, now: i64) -> f32 {
 }
 
 /// When a schedule next starts, on one of its days, after `now`.
-fn next_start(s: &crate::model::Schedule, now: chrono::DateTime<chrono::Local>) -> Option<i64> {
+pub(super) fn next_start(s: &crate::model::Schedule,now: chrono::DateTime<chrono::Local>) -> Option<i64> {
     use chrono::Datelike;
     (0..=7)
         .filter_map(|d| {
@@ -394,6 +397,14 @@ impl RowCache {
 
     pub fn item(&self, id: u64) -> Option<&Arc<Item>> {
         self.index.get(&id).map(|&i| &self.items[i])
+    }
+
+    pub fn refresh_expected(&mut self, queues: &[Queue], settings: &crate::model::Settings, now: f64) {
+        // The speed wanders all the time; the times needn't follow every frame.
+        if now - self.expected_at >= 2.0 || self.rebuilt {
+            self.expected_at = now;
+            self.expected = super::expect::expected(&self.rows, queues, settings, self.total_speed, chrono::Local::now());
+        }
     }
 
     /// Bumped whenever rows change structurally (status, membership, tags...).

@@ -1,6 +1,9 @@
 {
   "brand.tagline": "Download Manager",
 
+  "sw.on": "On",
+  "sw.off": "Off",
+
   "tb.add": "Add",
   "tb.add_tip": "New download (Ctrl+N)",
   "tb.resume_tip": "Resume or retry selected (Space)",
@@ -512,7 +515,7 @@
   "ck.from": "{algo} from {source}",
   "ck.typed": "{algo} you entered",
   "ck.server": "the server",
-  "add.checksum_found": "✔ Found: {what}",
+  "add.checksum_found": "Found: {what}",
   "add.checksum_looking": "Looking for a published checksum…",
   "det.checksum": "Checksum",
   "det.ck_checking": "Checking against {what}…",
@@ -692,6 +695,12 @@
   "set.timed_sub": "For example while you work. If the limit above is on too, the lower one applies",
   "set.timed_from": "From",
   "set.timed_to": "to",
+  "set.timed_add": "Add a time",
+  "set.timed_remove": "Remove this time",
+  "exp.start": "starts about {time}",
+  "exp.done": "done about {time}",
+  "det.exp": "Expected to finish about {time}.",
+  "accent.indigo": "Indigo",
   "sb.limit_until": "limit {speed} until {time}",
   "about.portable": "Portable mode: data is kept in {folder}",
   "set.folder_names": "Folder names (empty: the default)",

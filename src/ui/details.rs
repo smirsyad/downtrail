@@ -67,7 +67,7 @@ impl App {
                 // and the numbers; they aren't repeated here. The trail crosses it faintly on its
                 // way to the speed: there are no marks on this stretch.
                 let card = Rect::from_min_max(pos2(full.left() + 8.0, full.top() + 8.0), pos2(full.right() - 8.0, full.bottom() - 8.0));
-                ui.painter().rect_filled(card, 10.0, pal.surface);
+                ui.painter().rect_filled(card, super::widgets::RADIUS, pal.surface);
                 ui.painter().vline(full.left() + trail::X, full.top()..=max.bottom(), Stroke::new(2.0f32, trail::faint_color(pal)));
                 let grip = Rect::from_min_max(pos2(max.left(), max.top() - 3.0), pos2(max.right(), max.top() + 4.0));
                 let g = ui.interact(grip, Id::new("details_grip"), egui::Sense::click_and_drag());
@@ -105,7 +105,7 @@ impl App {
                         .unwrap_or_default();
                     // The log is only copied while its tab is showing.
                     let log = if self.details_tab == 2 { item.map(|it| it.log_entries()).unwrap_or_default() } else { Vec::new() };
-                    self.details_content(ui, pal, row, &history, since, &log);
+                    self.details_content(ui, pal, row, &history, since, &log, cache.expected.get(&row.id).copied());
                 });
                 let close = Rect::from_min_size(pos2(full.right() - 44.0, full.top() + 8.0), vec2(34.0, 34.0));
                 ui.scope_builder(UiBuilder::new().max_rect(close), |ui| {
@@ -117,7 +117,8 @@ impl App {
             });
     }
 
-    fn details_content(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData, history: &std::collections::VecDeque<f32>, since_sample: f32, log: &[(i64, LogEntry)]) {
+    #[allow(clippy::too_many_arguments)]
+    fn details_content(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData, history: &std::collections::VecDeque<f32>, since_sample: f32, log: &[(i64, LogEntry)], expected: Option<super::expect::Expected>) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         let area = ui.max_rect();
@@ -271,7 +272,13 @@ impl App {
             (tr("det.saved_to"), row.rec.path().display().to_string(), pal.text, None),
         ];
         // What the mark can't say: what went wrong or what it is waiting for, and what to do.
-        let hint = wait_note(row, &self.queues);
+        let hint = wait_note(row, &self.queues).map(|h| match expected {
+            Some(e) => {
+                let time = super::expect::when_text(e.finish, util::now_unix());
+                format!("{h} {}", trf("det.exp", &[("time", &time)]))
+            }
+            None => h,
+        });
         let with_hint = |what: String| hint.as_ref().map_or_else(|| what.clone(), |h| format!("{what}  ·  {h}"));
         if let Status::Failed(e) = &row.rec.status {
             // In plain words; the server's own message on hover (and in the Log tab).

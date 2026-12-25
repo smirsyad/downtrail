@@ -35,7 +35,7 @@ impl TidyDialog {
         let mut close = false;
         let mut delete = None;
         let open = self.open;
-        let out = modal(ctx, pal, Id::new("tidy_dialog"), open, 560.0, tr("tidy.title"), |ui| {
+        let out = modal(ctx, pal, Id::new("tidy_dialog"), open, 560.0, widgets::Icon::Folder, tr("tidy.title"), |ui| {
             let max = (ui.ctx().screen_rect().height() - 220.0).max(160.0);
             match report.as_ref() {
                 None => {

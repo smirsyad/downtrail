@@ -263,6 +263,7 @@ pub struct App {
     /// The palette this frame is drawn with (set at the start of each frame).
     pub(crate) pal: Option<Palette>,
     applied_pal: Option<Palette>,
+    pal_fade: Option<theme::ThemeFade>,
     japanese_fonts: Option<bool>,
     compact_applied: Option<bool>,
     first_frame: bool,
@@ -274,8 +275,6 @@ pub struct App {
     /// Windows 11 rounds the window and draws its border (compact mode sets the colour).
     pub(crate) dwm_round: bool,
     pub(crate) dwm_border: Option<Color32>,
-    /// Logo easter egg ("Cycle Rush"): (start, end) in egui time.
-    pub(crate) rush: Option<(f64, f64)>,
     /// Total speed, sampled twice a second over the last 30 s (brand sparkline), and when the
     /// last sample was taken.
     /// The warp starfield behind the brand: (direction in radians, distance 0..1, size).
@@ -357,7 +356,9 @@ impl App {
             crate::perf::note(&format!("drop target registered: {ok}"));
         }
         i18n::set_language(settings.language);
-        let tray = Tray::create(engine.clone());
+        // Before the first frame: the named font families must exist when it paints.
+        i18n::install_fonts(&cc.egui_ctx, i18n::current());
+        let tray =Tray::create(engine.clone());
         if let Some(t) = &tray {
             t.set_recent(&engine.recent_completed(3));
         }
@@ -484,13 +485,13 @@ impl App {
             details_tab,
             pal: None,
             applied_pal: None,
-            japanese_fonts: None,
+            pal_fade: None,
+            japanese_fonts: Some(i18n::current() == Language::Ja),
             first_frame: true,
             version_checked: false,
             tray_start_pending,
             dwm_round,
             dwm_border: None,
-            rush: None,
             placement_pending: None,
             stars: Vec::new(),
             star_seed: 0x9E37_79B9_7F4A_7C15,
@@ -528,17 +529,19 @@ impl App {
         let cur = match self.pal {
             Some(prev) if anim::enabled() && prev != target => {
                 let dt = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.05);
-                let k = 1.0 - (-6.0 * anim::speed() * dt).exp();
-                let next = Palette::lerp(&prev, &target, k);
-                // Rounding to 8-bit can stall the last few steps; finish the transition then.
-                if next.distance(&target) <= 2 || next.distance(&prev) == 0 {
-                    target
-                } else {
+                // A new choice during a fade sets off from the colours on screen.
+                let mut fade = self.pal_fade.filter(|f| f.target() == target).unwrap_or_else(|| theme::ThemeFade::new(prev, target));
+                let next = fade.advance(dt * anim::speed() / theme::THEME_FADE);
+                self.pal_fade = (!fade.done()).then_some(fade);
+                if !fade.done() {
                     anim::request_frame(ctx);
-                    next
                 }
+                next
             }
-            _ => target,
+            _ => {
+                self.pal_fade = None;
+                target
+            }
         };
         self.pal = Some(cur);
         if self.applied_pal != Some(cur) {
@@ -1130,9 +1133,9 @@ impl App {
         dashed_border(&painter, screen.shrink(12.0), if anim::enabled() { now } else { 0.0 }, Stroke::new(2.0f32, anim::fade(pal.accent, t)));
         let c = screen.center();
         let card = Rect::from_center_size(c, vec2(380.0, 176.0) * anim::mix(0.94, 1.0, t));
-        painter.rect_filled(card.translate(vec2(0.0, 6.0)), 18.0, anim::fade(pal.shadow, 0.5 * t));
-        painter.rect_filled(card, 16.0, anim::fade(pal.surface, t));
-        painter.rect_stroke(card, 16.0, Stroke::new(1.0f32, anim::fade(pal.border, t)), StrokeKind::Inside);
+        painter.rect_filled(card.translate(vec2(0.0, 6.0)), 6.0,anim::fade(pal.shadow, 0.5 * t));
+        painter.rect_filled(card, 6.0, anim::fade(pal.surface, t));
+        painter.rect_stroke(card, 6.0, Stroke::new(1.0f32, anim::fade(pal.border, t)), StrokeKind::Inside);
         let bounce = if anim::enabled() { -6.0 * ((now * 3.2).sin().abs() as f32) } else { 0.0 };
         let logo = Rect::from_center_size(pos2(c.x, card.top() + 54.0 + bounce), vec2(52.0, 52.0));
         // The logo streams as if downloading while something hovers over the window.
@@ -1915,8 +1918,9 @@ impl eframe::App for App {
         if cache.rebuilt {
             crate::perf::time("ui.track_seen", || self.track_seen(&cache, now));
         }
+        cache.refresh_expected(&self.queues, &self.settings, now);
         let base = self.base_filter();
-        crate::perf::time("ui.view", || cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), &self.queues, now));
+        crate::perf::time("ui.view",|| cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), &self.queues, now));
         self.shortcuts(ctx, &cache);
         self.command_palette(ctx, &pal, &cache);
 
@@ -2149,7 +2153,7 @@ impl App {
             painter.rect_filled(card, r, anim::fade(anim::lerp_color(pal.accent_fill, pal.surface2, e), solid));
             let icon_c = egui::pos2(card.left() + 15.0, card.center().y);
             let tint = anim::lerp_color(pal.on_accent, pal.text_dim, e);
-            super::widgets::icon_disc(&painter, icon_c, egui::lerp(11.0..=icon_r, e), cat.icon(), tint, 1.0);
+            super::widgets::icon_disc(&painter, icon_c, egui::lerp(11.0..=icon_r, e), super::sidebar::cat_icon(*cat), tint, 1.0);
             let name_a = (1.0 - e * 1.8).max(0.0);
             if name_a > 0.01 && card.width() > 60.0 {
                 let clip = painter.with_clip_rect(card.shrink(4.0));
@@ -2193,7 +2197,7 @@ impl App {
             painter.rect_filled(card.translate(egui::vec2(0.0, 3.0)), 9.0 * scale, anim::fade(pal.shadow, 0.35 * alpha));
             painter.rect_filled(card, 9.0 * scale, anim::fade(pal.surface2, alpha));
             painter.rect_stroke(card, 9.0 * scale, egui::Stroke::new(1.0f32, anim::fade(pal.border, alpha)), egui::StrokeKind::Inside);
-            super::widgets::icon_disc(&painter, p, 11.0 * scale, cat.icon(), pal.text_dim, alpha);
+            super::widgets::icon_disc(&painter, p, 11.0 * scale, super::sidebar::cat_icon(*cat), pal.text_dim, alpha);
             true
         });
         if landed {
@@ -2395,7 +2399,7 @@ impl App {
             Frame::default()
                 .fill(pal.surface)
                 .stroke(Stroke::new(1.0f32, pal.border))
-                .corner_radius(12.0)
+                .corner_radius(super::widgets::RADIUS)
                 .inner_margin(Margin::same(10))
                 .shadow(egui::epaint::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(70) })
                 .show(ui, |ui| {
@@ -2432,7 +2436,7 @@ impl App {
                         if i == sel {
                             let y = anim::smooth(ctx, Id::new("pal_hl_y"), r.top() - top0, 22.0);
                             let hr = Rect::from_min_size(pos2(r.left(), top0 + y), r.size());
-                            ui.painter().set(hl, egui::Shape::rect_filled(hr, 7.0, pal.accent_soft));
+                            ui.painter().set(hl, egui::Shape::rect_filled(hr, super::widgets::RADIUS, pal.accent_soft));
                         }
                         super::widgets::paint_text(ui.painter(), pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, label, 13.5, anim::lerp_color(pal.text_dim, pal.text, on), r.width() - 110.0);
                         if !keys.is_empty() {

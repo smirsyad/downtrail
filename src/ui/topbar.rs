@@ -42,9 +42,12 @@ impl App {
         let wide = 1.0 - self.nav_narrow;
         {
             let p = &ui.painter().with_clip_rect(brand.intersect(ui.clip_rect()));
-            p.rect_filled(brand, 0.0, pal.sidebar);
+            // The app's name is a station sign, like every dialog header: dark band, route stripe.
+            let sign = super::theme::on_sign(pal);
+            p.rect_filled(brand, 0.0, sign.sidebar);
             p.vline(brand.right(), bar.y_range(), Stroke::new(1.0f32, pal.border));
             p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0f32, pal.border));
+            p.rect_filled(Rect::from_min_max(pos2(brand.left(), brand.bottom() - 3.0), brand.max), 0.0, pal.accent);
             let active = cache.any_running;
             let act = anim::bool_anim(&ctx, Id::new("brand_act"), active, 4.0);
             let logo = Rect::from_center_size(pos2(brand.left() + 30.0, brand.center().y), vec2(28.0, 28.0));
@@ -86,10 +89,9 @@ impl App {
             }
             let logo = logo.translate(vec2(0.0, logo_dy));
             if wide > 0.01 {
-                self.brand_starfield(&ctx, p, brand, logo, cache);
+                self.brand_starfield(&ctx, p, brand, logo, sign.accent_text, cache);
             }
-            let tint = self.rush_tint(now);
-            widgets::paint_logo_tinted(p, logo, now, act, tint);
+            widgets::paint_logo(p, logo, now, act);
             // Wordmark above, a small status line below.
             let text_x = logo.right() + 10.0 + text_dx;
             let mut text_p = p.clone();
@@ -97,20 +99,14 @@ impl App {
             // A soft patch of the bar's own colour, sized once the small line is drawn, so the
             // stars don't run through it. Under both lines, so it never covers the wordmark.
             let backing = text_p.add(egui::Shape::Noop);
-            let wm = widgets::paint_wordmark_tinted(&text_p, pos2(text_x, brand.center().y - 19.0), 16.5, pal.text, pal.accent, tint);
+            widgets::paint_wordmark(&text_p, pos2(text_x, brand.center().y - 19.0), 16.5, sign.text, sign.accent_text);
             if wide > 0.01 {
-                let end = self.brand_status(&ctx, &text_p, pos2(text_x, brand.center().y + 9.0), brand.right() - 12.0 - text_x, pal, cache, now);
+                let end = self.brand_status(&ctx, &text_p, pos2(text_x, brand.center().y + 9.0), brand.right() - 12.0 - text_x, &sign, cache, now);
                 let behind = Rect::from_min_max(pos2(text_x - 2.0, brand.center().y + 2.0), pos2(end + 4.0, brand.center().y + 16.0));
-                text_p.set(backing, egui::epaint::RectShape::filled(behind, 6.0, fade(pal.sidebar, 0.85)).with_blur_width(6.0));
-            }
-            // Easter egg: clicking the logo or wordmark starts a "Cycle Rush". Click-only, so
-            // dragging the window by this area still works.
-            let hit = Rect::from_min_max(logo.min - vec2(4.0, 4.0), pos2(wm.right() + 4.0, logo.max.y + 4.0));
-            if ui.interact(hit, Id::new("brand_rush"), Sense::CLICK).clicked() {
-                self.start_rush(now);
+                text_p.set(backing, egui::epaint::RectShape::filled(behind, 6.0, fade(sign.sidebar, 0.85)).with_blur_width(6.0));
             }
             // The line under the wordmark is about one file: clicking opens it (the last one
-            // finished) or shows it in the list (registered last, so it wins over the logo's).
+            // finished) or shows it in the list.
             if let Some((id, open)) = self.brand_target {
                 let line_hit = Rect::from_min_size(pos2(text_x - 2.0, brand.center().y + 1.0), vec2((brand.right() - 10.0 - text_x).max(0.0), 17.0));
                 let r = ui
@@ -125,10 +121,7 @@ impl App {
                     }
                 }
             }
-            if tint.is_some() {
-                ctx.request_repaint();
-            }
-            // Otherwise no repaint request here: while downloading, the frame pacing in `update`
+            // No repaint request here: while downloading, the frame pacing in `update`
             // keeps the logo animating; forcing repaints made every frame run at the display
             // refresh rate.
         }
@@ -288,9 +281,9 @@ impl App {
         let f = anim::bool_anim(&ctx, id.with("f"), focused, 14.0);
         let (rect, _) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
         let painter = ui.painter();
-        painter.rect_filled(rect, 9.0, lerp_color(pal.row_hover, pal.input, f));
+        painter.rect_filled(rect, super::widgets::RADIUS, lerp_color(pal.row_hover, pal.input, f));
         if f > 0.01 {
-            painter.rect_stroke(rect, 9.0, Stroke::new(1.5f32, fade(pal.accent, f)), StrokeKind::Inside);
+            painter.rect_stroke(rect, super::widgets::RADIUS,Stroke::new(1.5f32, fade(pal.accent, f)), StrokeKind::Inside);
         }
         widgets::paint_icon_anim(painter, pos2(rect.left() + 18.0, rect.center().y), 13.0, Icon::Search, lerp_color(pal.text_faint, pal.accent, f), f, 0.0);
         // A field exactly one text row tall, centred on the icon's line, so the text and
@@ -373,7 +366,7 @@ impl App {
     /// the streaks are; every active part (connection) of every running download adds stars.
     /// When the last download stops the field fades out and is cleared, so nothing is drawn
     /// (or animated) idle.
-    fn brand_starfield(&mut self, ctx: &egui::Context, p: &egui::Painter, brand: Rect, logo: Rect, cache: &RowCache) {
+    fn brand_starfield(&mut self, ctx: &egui::Context, p: &egui::Painter, brand: Rect, logo: Rect, tint: Color32, cache: &RowCache) {
         let running = cache.any_running;
         let fade_in = anim::bool_anim(ctx, Id::new("warp_on"), running, 3.0);
         if !running && fade_in <= 0.0 {
@@ -390,7 +383,7 @@ impl App {
         let warp = 0.4 + 0.6 * (1.0 - (-speed / (6.0 * 1024.0 * 1024.0)).exp());
         let mut sky = p.clone();
         sky.multiply_opacity(fade_in);
-        widgets::warp_stars(ctx, &sky, brand, logo.center(), &mut self.stars, &mut self.star_seed, target, warp, logo.height());
+        widgets::warp_stars(ctx, &sky, brand, logo.center(), tint, &mut self.stars, &mut self.star_seed, target, warp, logo.height());
     }
 
     /// The line under the wordmark, about one file: a download that just failed (for a few
@@ -467,34 +460,7 @@ impl App {
         if a < 1.0 {
             anim::request_frame(ctx);
         }
-        widgets::paint_text(p, at, Align2::LEFT_CENTER, &text, 12.0, fade(col, a.max(0.05)), max_w).right()
-    }
-
-    /// Starts a Cycle Rush, or extends a running one (up to 8 s from now).
-    fn start_rush(&mut self, now: f64) {
-        self.rush = Some(match self.rush {
-            Some((start, end)) if now < end => (start, (end + 2.0).min(now + 8.0)),
-            _ => (now, now + 4.0),
-        });
-    }
-
-    /// The current Cycle Rush tint, if one is running: a slow flow of the brand colours.
-    fn rush_tint(&mut self, now: f64) -> Option<widgets::RushTint> {
-        let (start, end) = self.rush?;
-        if now >= end {
-            self.rush = None;
-            return None;
-        }
-        if !anim::enabled() {
-            // Reduce motion: a still shift to the other end of the palette, no flowing.
-            return Some(widgets::RushTint { phase: 0.5, amount: 1.0 });
-        }
-        let t = (now - start) as f32;
-        let left = (end - now) as f32;
-        let fade = ((t / 0.6).min(1.0) * (left / 1.0).min(1.0)).clamp(0.0, 1.0);
-        let amount = fade * fade * (3.0 - 2.0 * fade);
-        // About a third of a pass per second: violet -> cyan takes ~3 s.
-        Some(widgets::RushTint { phase: t * 0.32, amount })
+        widgets::paint_text_font(p, at, Align2::LEFT_CENTER, &text, FontId::proportional(12.0), fade(col, a.max(0.05)), max_w).right()
     }
 
     fn window_controls(&mut self, ui: &mut Ui, pal: &Palette, maximized: bool) {
@@ -799,7 +765,7 @@ impl App {
         }
         // "Then: shut down" while that's armed in the tray menu; click to cancel.
         let after = super::tray::after_done();
-        let after_text = (after != 0).then(|| format!("{}  ✕", if after == 2 { tr("sb.after_shutdown") } else { tr("sb.after_sleep") }));
+        let after_text = (after != 0).then(|| format!("{}  ×", if after == 2 { tr("sb.after_shutdown") } else { tr("sb.after_sleep") }));
         if let Some((text, a)) = self.sb_fade(&ctx, "after", after_text) {
             let g = galley(text, fade(pal.warning, a));
             let x0 = anim::smooth(&ctx, Id::new("sb_x_after"), rx - g.size().x, 14.0);
@@ -997,9 +963,9 @@ fn queue_chip(ui: &mut Ui, pal: &Palette, id: Id, icon: Icon, label: Option<&str
     let onf = anim::bool_anim(ctx, id.with("on"), on, 12.0);
     let painter = ui.painter();
     let bg = lerp_color(fade(pal.row_hover, hover * 1.6), pal.accent_soft, onf);
-    painter.rect_filled(rect, 10.0, bg);
+    painter.rect_filled(rect, super::widgets::RADIUS, bg);
     if resp.has_focus() {
-        widgets::focus_ring(painter, rect, 10.0, pal);
+        widgets::focus_ring(painter, rect, widgets::RADIUS, pal);
     }
     let col = lerp_color(lerp_color(pal.text_dim, pal.text, hover), pal.accent, onf);
     widgets::paint_icon_anim(painter, pos2(rect.left() + 17.0, rect.center().y), 16.0, icon, col, hover, onf);
@@ -1016,7 +982,7 @@ fn queue_chip(ui: &mut Ui, pal: &Palette, id: Id, icon: Icon, label: Option<&str
 /// A round button on the trail with its name beside it; both are one control.
 fn add_button(ui: &mut Ui, pal: &Palette) -> egui::Response {
     let label = tr("tb.add");
-    let font = FontId::proportional(14.0);
+    let font = widgets::semi(14.0);
     let text_w = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), pal.text).size().x;
     let (_, rect) = ui.allocate_space(vec2(32.0 + 8.0 + text_w + 4.0, 34.0));
     let id = Id::new("tb_add");
@@ -1029,7 +995,7 @@ fn add_button(ui: &mut Ui, pal: &Palette) -> egui::Response {
     let c = pos2(rect.left() + 16.0, rect.center().y);
     painter.circle_filled(c, 16.0 - press * 1.5, lerp_color(pal.accent_fill, pal.accent_fill_hover(), hover));
     if resp.has_focus() {
-        widgets::focus_ring(painter, rect, 10.0, pal);
+        widgets::focus_ring(painter, rect, widgets::RADIUS, pal);
     }
     // The plus turns a quarter on hover.
     let angle = hover * std::f32::consts::FRAC_PI_2;

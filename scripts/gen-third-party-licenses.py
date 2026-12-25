@@ -123,6 +123,9 @@ def main():
         if any("CC0-1.0" in (p.get("license") or "") for p in missing):
             lines += ["", rule, "CC0 1.0 Universal", rule, "",
                       "Dedicated to the public domain; no notice is required. https://creativecommons.org/publicdomain/zero/1.0/"]
+    with open(os.path.join(ROOT, "assets", "fonts", "OFL.txt"), encoding="utf-8") as f:
+        ofl = f.read().strip()
+    lines += ["", rule, "Fonts: Overpass (bundled in the app and the browser extension)", rule, "", ofl]
     lines += ["", rule, "License texts", rule]
     for raw, users in sorted(texts.values(), key=lambda t: (-len(t[1]), t[1][0])):
         lines += ["", "-" * 78, "Used by:"] + [f"  {u}" for u in users] + ["-" * 78, "", raw]

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- assets/icon.svg for 32 px and below: no border, a bigger arrow. -->
+  <rect x="16" y="16" width="480" height="480" rx="80" fill="#2F7DBF"/>
+  <rect x="222" y="92" width="68" height="226" fill="#FFFFFF"/>
+  <path d="M162 192L256 285.9L350 192L398 240L256 382.1L114 240Z" fill="#FFFFFF"/>
+  <rect x="108" y="384" width="296" height="56" fill="#FFFFFF"/>
+</svg>

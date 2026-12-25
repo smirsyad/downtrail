@@ -48,19 +48,24 @@ fn ico(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let svg = std::fs::read(root.join("assets/icon.svg")).expect("read assets/icon.svg");
-    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).expect("parse svg");
+    let load = |name: &str| {
+        let svg = std::fs::read(root.join(name)).expect("read the icon svg");
+        usvg::Tree::from_data(&svg, &usvg::Options::default()).expect("parse svg")
+    };
+    let tree = load("assets/icon.svg");
+    let small = load("assets/icon-small.svg");
+    let sized = |s: u32| render(if s <= 32 { &small } else { &tree }, s);
 
     std::fs::write(root.join("assets/icon-256.png"), render(&tree, 256)).unwrap();
 
     let ico_sizes = [16, 24, 32, 48, 64, 128, 256];
-    let images: Vec<(u32, Vec<u8>)> = ico_sizes.iter().map(|s| (*s, render(&tree, *s))).collect();
+    let images: Vec<(u32, Vec<u8>)> = ico_sizes.iter().map(|s| (*s, sized(*s))).collect();
     std::fs::write(root.join("assets/icon.ico"), ico(&images)).unwrap();
 
     let ext = root.join("extension/icons");
     std::fs::create_dir_all(&ext).unwrap();
     for s in [16, 32, 48, 128] {
-        std::fs::write(ext.join(format!("icon-{s}.png")), render(&tree, s)).unwrap();
+        std::fs::write(ext.join(format!("icon-{s}.png")), sized(s)).unwrap();
     }
 
     // Store listing icons.

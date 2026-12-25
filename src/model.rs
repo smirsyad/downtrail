@@ -132,18 +132,6 @@ impl Category {
         };
         crate::i18n::tr(key).to_string()
     }
-
-    pub fn icon(self) -> &'static str {
-        match self {
-            Category::Compressed => "📦",
-            Category::Documents => "📄",
-            Category::Music => "🎵",
-            Category::Programs => "💾",
-            Category::Video => "🎬",
-            Category::Images => "🖼",
-            Category::Other | Category::Custom(_) => "📎",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -771,6 +759,9 @@ pub struct Settings {
     /// A speed limit for set hours (e.g. while you work). With the overall limit on too, the
     /// lower one applies.
     pub timed_limit: TimedLimit,
+    /// Further windows of the speed timetable, after `timed_limit` (whose switch turns the whole
+    /// timetable on or off).
+    pub more_limits: Vec<TimedLimit>,
     /// Folder names for "sort by type", by the default name ("Video" → "Videos"). Missing or
     /// empty: the default.
     pub type_folders: std::collections::BTreeMap<String, String>,
@@ -833,11 +824,28 @@ impl TimedLimit {
         }
     }
 
-    /// Whether it applies right now (local time).
-    pub fn active_now(&self) -> bool {
+}
+
+/// The most windows a speed timetable holds.
+pub const MAX_LIMIT_WINDOWS: usize = 4;
+
+impl Settings {
+    /// The timetable window in force at `minute` of weekday `day` (Monday = 0): where windows
+    /// overlap, the one with the lowest speed.
+    pub fn timed_at(&self, day: usize, minute: u16) -> Option<&TimedLimit> {
+        if !self.timed_limit.enabled {
+            return None;
+        }
+        std::iter::once(&self.timed_limit)
+            .chain(&self.more_limits)
+            .filter(|t| t.active_at(day, minute))
+            .min_by_key(|t| t.kbps)
+    }
+
+    /// `timed_at` for a moment in local time.
+    pub fn timed_on(&self, when: chrono::DateTime<chrono::Local>) -> Option<&TimedLimit> {
         use chrono::{Datelike, Timelike};
-        let now = chrono::Local::now();
-        self.active_at(now.weekday().num_days_from_monday() as usize, (now.hour() * 60 + now.minute()) as u16)
+        self.timed_at(when.weekday().num_days_from_monday() as usize, (when.hour() * 60 + when.minute()) as u16)
     }
 }
 
@@ -921,6 +929,7 @@ impl Default for Settings {
             scan_downloads: false,
             find_checksums: true,
             timed_limit: TimedLimit::default(),
+            more_limits: Vec::new(),
             type_folders: Default::default(),
             custom_categories: Vec::new(),
             video_pack: false,
@@ -1005,6 +1014,19 @@ mod tests {
         assert!(!t.active_at(5, 23 * 60));
         t.enabled = false;
         assert!(!t.active_at(4, 23 * 60));
+    }
+
+    #[test]
+    fn overlapping_limit_windows_take_the_lowest() {
+        let day = TimedLimit { enabled: true, kbps: 4096, ..TimedLimit::default() }; // weekdays 09:00–18:00
+        let lunch = TimedLimit { enabled: true, from_h: 12, to_h: 13, kbps: 512, ..TimedLimit::default() };
+        let mut s = Settings { timed_limit: day, more_limits: vec![lunch], ..Settings::default() };
+        assert_eq!(s.timed_at(0, 10 * 60).map(|t| t.kbps), Some(4096));
+        assert_eq!(s.timed_at(0, 12 * 60 + 30).map(|t| t.kbps), Some(512));
+        assert_eq!(s.timed_at(0, 19 * 60), None);
+        // The first window's switch turns the whole timetable off.
+        s.timed_limit.enabled = false;
+        assert_eq!(s.timed_at(0, 12 * 60 + 30), None);
     }
 
     #[test]

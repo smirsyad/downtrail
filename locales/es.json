@@ -1,6 +1,9 @@
 {
   "brand.tagline": "Gestor de descargas",
 
+  "sw.on": "Sí",
+  "sw.off": "No",
+
   "tb.add": "Añadir",
   "tb.add_tip": "Nueva descarga (Ctrl+N)",
   "tb.resume_tip": "Reanudar o reintentar la selección (Espacio)",
@@ -512,7 +515,7 @@
   "ck.from": "{algo} de {source}",
   "ck.typed": "{algo} que escribiste",
   "ck.server": "el servidor",
-  "add.checksum_found": "✔ Encontrada: {what}",
+  "add.checksum_found": "Encontrada: {what}",
   "add.checksum_looking": "Buscando una suma de comprobación publicada…",
   "det.checksum": "Suma de comprobación",
   "det.ck_checking": "Comprobando con {what}…",
@@ -692,6 +695,12 @@
   "set.timed_sub": "Por ejemplo mientras trabajas. Si el límite de arriba también está activo, se aplica el menor",
   "set.timed_from": "De",
   "set.timed_to": "a",
+  "set.timed_add": "Añadir un horario",
+  "set.timed_remove": "Quitar este horario",
+  "exp.start": "empieza hacia las {time}",
+  "exp.done": "listo hacia las {time}",
+  "det.exp": "Debería terminar hacia las {time}.",
+  "accent.indigo": "Índigo",
   "sb.limit_until": "límite {speed} hasta las {time}",
   "about.portable": "Modo portátil: los datos se guardan en {folder}",
   "set.folder_names": "Nombres de carpeta (vacío: el predeterminado)",

@@ -624,7 +624,8 @@ pub struct Inner {
     /// A reconnection check is in flight.
     net_probe: AtomicBool,
     /// The timed speed limit (Settings → Network) applies right now.
-    timed_on: AtomicBool,
+    /// The timetable speed applied right now, in KB/s (0: none).
+    timed_rate: AtomicU64,
     polite: Mutex<polite::Polite>,
     /// The hold while others use the network, bytes/s (0: none).
     polite_cap: AtomicU64,
@@ -867,7 +868,7 @@ impl Engine {
             progress_dirty: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             index: Mutex::new((u64::MAX, std::collections::HashMap::new())),
-            timed_on: AtomicBool::new(false),
+            timed_rate: AtomicU64::new(0),
             polite: Mutex::default(),
             polite_cap: AtomicU64::new(0),
             received_total: AtomicU64::new(0),
@@ -1258,11 +1259,11 @@ impl Engine {
     /// The timed speed limit in effect right now (kbps and when it ends), if it is lower than
     /// the overall limit or that is off.
     pub fn timed_limit_now(&self) -> Option<(u64, u8, u8)> {
-        if !self.0.timed_on.load(Relaxed) {
+        if self.0.timed_rate.load(Relaxed) == 0 {
             return None;
         }
         let s = self.0.settings.read();
-        let t = &s.timed_limit;
+        let t = s.timed_on(chrono::Local::now())?;
         (!s.speed_limit_enabled || t.kbps < s.speed_limit_kbps).then_some((t.kbps, t.to_h, t.to_m))
     }
 
@@ -2008,10 +2009,10 @@ impl Inner {
     fn apply_global_rate(&self) {
         let user = {
             let s = self.settings.read();
-            let timed = s.timed_limit.active_now();
-            self.timed_on.store(timed, Relaxed);
+            let kbps = timed_kbps(&s);
+            self.timed_rate.store(kbps, Relaxed);
             let manual = global_rate(&s);
-            let timed = if timed { s.timed_limit.kbps.max(1).saturating_mul(1024) } else { 0 };
+            let timed = kbps.saturating_mul(1024);
             match (manual, timed) {
                 (0, t) => t,
                 (m, 0) => m,
@@ -2410,6 +2411,11 @@ fn is_disk_full(e: &anyhow::Error) -> bool {
         c.downcast_ref::<std::io::Error>()
             .is_some_and(|io| matches!(io.raw_os_error(), Some(112) | Some(39)) || io.kind() == std::io::ErrorKind::StorageFull)
     })
+}
+
+/// The speed timetable's limit right now, in KB/s (0: none).
+fn timed_kbps(s: &Settings) -> u64 {
+    s.timed_on(chrono::Local::now()).map_or(0, |t| t.kbps.max(1))
 }
 
 fn global_rate(s: &Settings) -> u64 {
@@ -2870,7 +2876,7 @@ async fn tick_loop(inner: Arc<Inner>) {
         if n % 4 == 0 {
             inner.tick_schedule();
             // The timed speed limit starting or ending.
-            if inner.settings.read().timed_limit.active_now() != inner.timed_on.load(Relaxed) {
+            if timed_kbps(&inner.settings.read()) != inner.timed_rate.load(Relaxed) {
                 inner.apply_global_rate();
                 inner.repaint();
             }

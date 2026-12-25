@@ -1,23 +1,36 @@
-/* Downtrail extension UI: matches the desktop app's palette and motion. */
+/* Downtrail extension UI: the desktop app's transit design. */
+@font-face {
+  font-family: "Overpass";
+  font-weight: 400;
+  src: url("fonts/Overpass-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Overpass";
+  font-weight: 600;
+  src: url("fonts/Overpass-SemiBold.ttf") format("truetype");
+}
+
 :root {
-  --bg: #101217;
-  --surface: #181b22;
-  --surface2: #20242d;
-  --input: #0d0f13;
-  --border: #2a2e3a;
-  --text: #e7eaf1;
-  --dim: #989eae;
-  --faint: #888e9f;
-  --accent: #6270ff;
-  /* The accent behind white text (primary button, switch): deep enough for 4.5:1, as in the app. */
-  --accent-fill: #5663e8;
-  /* Text in the accent colour (links, "trail"): lighter on dark, darker on light, 4.5:1 or more. */
-  --accent-text: #8c96ff;
-  /* Status text on its tinted pill. */
-  --success-text: #22c55e;
-  --danger-text: #f87171;
-  --success: #22c55e;
-  --danger: #ef4444;
+  --bg: #14171c;
+  --surface: #1b1f26;
+  --surface2: #222730;
+  --input: #101318;
+  --border: #333a46;
+  --text: #dee2e8;
+  --dim: #a0a7b3;
+  --faint: #8d95a2;
+  /* The header sign and footer. */
+  --band: #12161d;
+  --accent: #2f6590;
+  /* The accent behind white text (primary button). */
+  --accent-fill: #2f6590;
+  /* The accent as text and lines ("trail", links, switches): 4.5:1 or more. */
+  --accent-text: #74a9d0;
+  --success-text: #72bf93;
+  --danger-text: #e8918a;
+  --success: #5ba97c;
+  --danger: #d86c63;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -26,17 +39,20 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #f5f6f9;
-    --surface: #ffffff;
-    --surface2: #f1f3f7;
-    --input: #ffffff;
-    --border: #dce0e8;
-    --text: #181b22;
-    --dim: #545b69;
-    --faint: #666c7b;
-    --accent-text: #4652e0;
-    --success-text: #146c34;
-    --danger-text: #b91c1c;
+    --bg: #f3f4f5;
+    --surface: #fcfcfc;
+    --surface2: #eff1f3;
+    --input: #fcfcfc;
+    --border: #cdd2d9;
+    --text: #20262e;
+    --dim: #4f5864;
+    --faint: #626b77;
+    --band: #fcfcfc;
+    --accent-text: #2a5b82;
+    --success-text: #1f6442;
+    --danger-text: #9d3a33;
+    --success: #2e7d58;
+    --danger: #b4453d;
     --shadow: 0 10px 30px rgba(20, 24, 40, 0.12);
     color-scheme: light;
   }
@@ -50,7 +66,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 13.5px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font: 13.5px/1.45 "Overpass", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 button,
@@ -83,11 +99,7 @@ textarea {
 }
 
 .logo-wrap {
-  position: relative;
   flex: none;
-  border-radius: 24%;
-  overflow: hidden;
-  box-shadow: 0 6px 18px rgba(91, 124, 255, 0.35);
 }
 
 .logo-wrap img {
@@ -99,11 +111,11 @@ textarea {
 .wordmark {
   font-size: 19px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  line-height: 1.25;
 }
 
 .wordmark span {
-  /* "trail" in the accent colour, as in the app (the logo carries the brand gradient). */
+  /* "trail" in one flat colour, as in the app. */
   color: var(--accent-text);
 }
 
@@ -112,69 +124,42 @@ textarea {
   font-size: 11.5px;
 }
 
-/* Status pill */
+/* Status: a small sign with a station that says whether the app is there. */
 .status {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 10px 4px 9px;
-  border-radius: 7px;
+  padding: 3px 10px 3px 9px;
+  border-radius: 4px;
   font-size: 11.5px;
-  color: var(--dim);
-  background: var(--surface2);
-  border: 1px solid var(--border);
-  transition: background 0.4s var(--ease), color 0.4s var(--ease), border-color 0.4s var(--ease);
+  color: var(--text);
+  border: 2px solid var(--border);
   white-space: nowrap;
 }
 
 .status .dot {
-  position: relative;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--faint);
-  transition: background 0.4s var(--ease);
-}
-
-.status.online {
-  color: var(--success-text);
-  background: color-mix(in srgb, var(--success) 12%, transparent);
-  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 3px solid var(--faint);
+  transition: border-color 0.4s var(--ease);
 }
 
 .status.online .dot {
-  background: var(--success);
-}
-
-.status.online .dot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 2px;
-  background: var(--success);
-  animation: ping 1.6s var(--ease) infinite;
+  border-color: var(--success);
 }
 
 .status.offline {
   color: var(--danger-text);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
 }
 
 .status.offline .dot {
-  background: var(--danger);
+  border-color: var(--danger);
 }
 
 .status.pending .dot {
   animation: blink 1s ease-in-out infinite;
-}
-
-@keyframes ping {
-  to {
-    transform: scale(2.8);
-    opacity: 0;
-  }
 }
 
 @keyframes blink {
@@ -186,9 +171,9 @@ textarea {
 /* Cards and rows */
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  padding: 12px;
 }
 
 .row {
@@ -211,61 +196,83 @@ textarea {
   font-size: 12px;
 }
 
-/* Switch */
+/* Switch: a line with a stop at each end; the large station shows where it is. */
 .switch {
   flex: none;
   position: relative;
-  width: 42px;
+  width: 52px;
   height: 24px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: var(--border);
+  border-radius: 4px;
+  background: transparent;
   cursor: pointer;
-  transition: background 0.3s var(--ease);
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 9px;
+  height: 6px;
+  background: var(--border);
+}
+
+/* The two small stops: one element, its shadow drawing the second. */
+.switch::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--border);
+  box-shadow: 42px 0 0 var(--border);
 }
 
 .switch .knob {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: transform 0.35s var(--spring), width 0.2s var(--ease);
+  z-index: 1;
+  top: 2px;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  border: 4px solid var(--faint);
+  border-radius: 50%;
+  background: var(--surface);
+  transition: left 0.2s var(--ease), border-color 0.2s var(--ease);
 }
 
-.switch:active .knob {
-  width: 22px;
+.switch[aria-checked="true"]::before,
+.switch[aria-checked="true"]::after {
+  background: var(--accent-text);
 }
 
-.switch[aria-checked="true"] {
-  background: var(--accent-fill);
+.switch[aria-checked="true"]::after {
+  box-shadow: 42px 0 0 var(--accent-text);
 }
 
 .switch[aria-checked="true"] .knob {
-  transform: translateX(18px);
-}
-
-.switch[aria-checked="true"]:active .knob {
-  transform: translateX(14px);
+  left: 32px;
+  border-color: var(--accent-text);
+  background: #fff;
 }
 
 /* Inputs */
 .field {
   width: 100%;
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
+  padding: 7px 10px;
+  border-radius: 4px;
+  border: 2px solid var(--border);
   background: var(--input);
   outline: none;
-  transition: border-color 0.25s var(--ease), box-shadow 0.25s var(--ease);
+  transition: border-color 0.2s var(--ease);
 }
 
 .field:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  border-color: var(--accent-text);
 }
 
 textarea.field {
@@ -288,27 +295,39 @@ textarea.field {
   }
 }
 
-/* Buttons */
+/* Buttons: sign plates. Hover runs a route stripe along the bottom; pressed darkens. */
 .btn {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 9px 16px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface2);
+  padding: 7px 14px;
+  border-radius: 4px;
+  border: 2px solid var(--border);
+  background: transparent;
+  font-weight: 600;
   cursor: pointer;
-  transition: transform 0.18s var(--ease), box-shadow 0.25s var(--ease), background 0.25s var(--ease),
-    border-color 0.25s var(--ease), opacity 0.25s var(--ease);
 }
 
-.btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+.btn::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0;
+  background: var(--accent-text);
+  transition: width 0.18s var(--ease);
+}
+
+.btn:hover:not(:disabled)::after {
+  width: 100%;
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
+  filter: brightness(0.85);
 }
 
 .btn:disabled {
@@ -317,13 +336,13 @@ textarea.field {
 }
 
 .btn.primary {
-  border: 0;
+  border-color: transparent;
   color: #fff;
   background: var(--accent-fill);
 }
 
-.btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-fill) 88%, #000);
+.btn.primary::after {
+  background: #fff;
 }
 
 .btn svg {
@@ -334,7 +353,6 @@ textarea.field {
 
 /* Send button morphs into a check mark on success. */
 .icon-btn {
-  position: relative;
   width: 40px;
   padding: 0;
   flex: none;
@@ -352,7 +370,6 @@ textarea.field {
 
 .btn.icon-btn.done {
   background: var(--success);
-  animation: pop 0.45s var(--spring);
 }
 
 .icon-btn.done .arrow {
@@ -365,41 +382,35 @@ textarea.field {
   transform: none;
 }
 
-@keyframes pop {
-  40% {
-    transform: scale(1.12);
-  }
-}
-
 /* Toast */
 .toast {
   position: fixed;
   left: 50%;
   bottom: 14px;
   max-width: calc(100% - 28px);
-  padding: 9px 14px;
-  border-radius: 10px;
+  padding: 8px 14px;
+  border-radius: 4px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 2px solid var(--border);
   box-shadow: var(--shadow);
   font-size: 12.5px;
   opacity: 0;
-  transform: translate(-50%, 16px) scale(0.96);
-  transition: opacity 0.3s var(--ease), transform 0.4s var(--spring);
+  transform: translate(-50%, 16px);
+  transition: opacity 0.3s var(--ease), transform 0.3s var(--ease);
   pointer-events: none;
 }
 
 .toast.show {
   opacity: 1;
-  transform: translate(-50%, 0) scale(1);
+  transform: translate(-50%, 0);
 }
 
 .toast.ok {
-  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  border-color: var(--success);
 }
 
 .toast.err {
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-color: var(--danger);
 }
 
 a,
@@ -435,7 +446,7 @@ code {
   font: 12px/1.4 "Cascadia Code", Consolas, monospace;
   background: var(--surface2);
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

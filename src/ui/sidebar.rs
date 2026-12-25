@@ -7,7 +7,7 @@ use crate::i18n::{tr, trf};
 use crate::util;
 use crate::model::{NAV_CATEGORIES, NAV_QUEUES, NAV_TAGS, NAV_VIEWS};
 use crate::model::Category;
-use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, ScrollArea, Sense, Shape, Ui};
+use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, ScrollArea, Sense, Shape, Ui, Vec2};
 
 const ITEM_H: f32 = 30.0;
 /// The usage card's height (with its margins): full, and as a one-line strip.
@@ -34,8 +34,8 @@ struct NavItem<'a> {
     queue_toggle: Option<(u64, bool)>,
 }
 
-/// The sidebar's drawn icon for a category.
-fn cat_icon(c: Category) -> Icon {
+/// The drawn icon for a category, in the sidebar and on a file's sign plate.
+pub(super) fn cat_icon(c: Category) -> Icon {
     match c {
         Category::Compressed => Icon::CatArchive,
         Category::Documents => Icon::CatDocument,
@@ -240,7 +240,13 @@ impl App {
                     let top = origin + anim::smooth(&ctx, Id::new("nav_ind"), sr.top() - origin, 16.0);
                     let h = anim::smooth(&ctx, Id::new("nav_ind_h"), sr.height(), 16.0);
                     let rect = Rect::from_min_size(pos2(sr.left(), top), vec2(sr.width(), h));
-                    ui.painter().set(slot, Shape::rect_filled(rect, 8.0, pal.accent_soft));
+                    // The route stripe along the foot, as on a sign-plate button.
+                    let foot = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 3.0), rect.max);
+                    let r = super::widgets::RADIUS as u8;
+                    ui.painter().set(slot, Shape::Vec(vec![
+                        Shape::rect_filled(rect, super::widgets::RADIUS, pal.accent_soft),
+                        Shape::rect_filled(foot, egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r }, pal.accent),
+                    ]));
                 }
             });
         self.nav_content_h = out.content_size.y;
@@ -271,9 +277,9 @@ impl App {
         let p = ui.painter();
         // As a strip, on the same pixel row as the status bar's top line.
         p.hline(rect.x_range(), rect.top() - egui::lerp(2.5..=3.0, full),egui::Stroke::new(1.0f32, pal.border));
-        p.rect_filled(rect, 10.0, fade(pal.row_hover, hover));
+        p.rect_filled(rect, super::widgets::RADIUS, fade(pal.row_hover, hover));
         if resp.has_focus() {
-            widgets::focus_ring(p, rect, 10.0, pal);
+            widgets::focus_ring(p, rect, super::widgets::RADIUS, pal);
         }
         // The words fade out as the sidebar narrows; the month line also as the card shrinks.
         if words > 0.01 {
@@ -348,10 +354,10 @@ impl App {
         let s = anim::bool_anim(&ctx, id.with("s"), selected, 14.0);
         let alpha = shown;
         if hover > 0.01 && !selected {
-            painter.rect_filled(rect, 8.0, fade(pal.row_hover, hover * 1.6 * alpha));
+            painter.rect_filled(rect, super::widgets::RADIUS, fade(pal.row_hover, hover * 1.6 * alpha));
         }
         if resp.has_focus() {
-            super::widgets::focus_ring(&painter, rect.shrink(1.0), 8.0, pal);
+            super::widgets::focus_ring(&painter, rect.shrink(1.0), super::widgets::RADIUS, pal);
         }
         // Narrow window: icon centred, label and count fold away (the tooltip names it).
         let n = self.nav_narrow;
@@ -371,13 +377,18 @@ impl App {
             // Unfinished also holds failed and not-started downloads, so it isn't the pause
             // mark: amber means paused and nothing else.
             Icon::NavWaiting => Some(Stop::Waiting),
-            Icon::NavQueue if item.live => Some(Stop::Running(0.0)),
-            Icon::NavQueue => Some(Stop::Waiting),
+            Icon::NavQueue => {
+                let queue = match item.filter {
+                    Filter::Queue(q) => q,
+                    _ => crate::model::MAIN_QUEUE,
+                };
+                Some(Stop::Line(super::theme::queue_color(pal, queue), item.live))
+            }
             _ => None,
         };
         if drop_t > 0.01 {
-            painter.rect_filled(rect.shrink(1.0), 8.0, fade(pal.accent_soft, drop_t));
-            painter.rect_stroke(rect.shrink(1.0), 8.0, egui::Stroke::new(1.5f32, fade(pal.accent, drop_t)), egui::StrokeKind::Inside);
+            painter.rect_filled(rect.shrink(1.0), super::widgets::RADIUS,fade(pal.accent_soft, drop_t));
+            painter.rect_stroke(rect.shrink(1.0), super::widgets::RADIUS,egui::Stroke::new(1.5f32, fade(pal.accent, drop_t)), egui::StrokeKind::Inside);
         }
         // Monochrome: quiet grey, a little brighter on hover, the accent on the selected item.
         // The shapes tell the items apart; colour is kept for state (the marks).
@@ -431,7 +442,7 @@ impl App {
                 paint_text(&painter, pos2(label_x, sub_y), Align2::LEFT_CENTER, sub, 11.0, fade(pal.text_faint, alpha * wide), label_end - label_x);
             }
             if pill_a > 0.01 {
-                painter.rect_filled(pill, 5.0, fade(lerp_color(lerp_color(pal.surface2, pal.surface, s), pal.accent_soft, bump), alpha * wide * pill_a));
+                painter.rect_filled(pill, super::widgets::RADIUS,fade(lerp_color(lerp_color(pal.surface2, pal.surface, s), pal.accent_soft, bump), alpha * wide * pill_a));
                 painter.galley_with_override_text_color(pill.center() - galley.size() / 2.0, galley, fade(pal.text_faint, alpha * wide * pill_a));
             }
         }
@@ -445,8 +456,9 @@ impl App {
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &tip));
                 let bh = anim::bool_anim(&ctx, id.with("qbtn_h"), b.hovered(), 20.0);
                 let a = toggle_a * alpha;
-                painter.circle_filled(c, 12.0 * (0.85 + 0.15 * toggle_a), fade(lerp_color(pal.surface2, pal.accent_fill, bh), a));
-                painter.circle_stroke(c, 12.0, egui::Stroke::new(1.0f32, fade(lerp_color(pal.border, pal.accent, bh), a)));
+                let plate = Rect::from_center_size(c, Vec2::splat(24.0 * (0.85 + 0.15 * toggle_a)));
+                painter.rect_filled(plate, widgets::RADIUS, fade(lerp_color(pal.surface2, pal.accent_fill, bh), a));
+                painter.rect_stroke(plate, widgets::RADIUS, egui::Stroke::new(1.0f32, fade(lerp_color(pal.border, pal.accent, bh), a)), egui::StrokeKind::Inside);
                 let icon = if running { Icon::QueueStop } else { Icon::QueuePlay };
                 widgets::paint_icon_anim(&painter, c, 13.0, icon, fade(lerp_color(pal.text, pal.on_accent, bh), a), bh, 0.0);
                 if b.clicked() {
@@ -520,6 +532,13 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
             ui.painter().line_segment([rot(-3.5, -1.5), rot(0.0, 2.0)], st);
             ui.painter().line_segment([rot(0.0, 2.0), rot(3.5, -1.5)], st);
         }
+        // The line running on from the heading, as in the dialogs; it stops short of the buttons.
+        let from = text.right() + if open.is_some() { 22.0 } else { 10.0 };
+        let to = r.right() - if add_tip.is_some() { 52.0 } else if action_tip.is_some() { 28.0 } else { 8.0 };
+        if to > from + 8.0 {
+            let line = Rect::from_min_max(pos2(from, r.center().y - 2.0), pos2(to, r.center().y + 2.0));
+            ui.painter().rect_filled(line, 0.0, fade(pal.border, wide));
+        }
     }
     if narrow > 0.01 {
         let half = 10.0;
@@ -535,7 +554,7 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
         let h = anim::bool_anim(ui.ctx(), id.with("h"), resp.hovered(), 16.0);
         let painter = ui.painter();
-        painter.rect_filled(br, 6.0, fade(pal.row_hover, h * 1.6));
+        painter.rect_filled(br, super::widgets::RADIUS, fade(pal.row_hover, h * 1.6));
         if resp.has_focus() {
             super::widgets::focus_ring(painter, br, 6.0, pal);
         }

@@ -12,9 +12,16 @@
       }
       body {
         width: 340px;
-        padding: 16px;
+        padding: 0 16px;
         display: grid;
         gap: 12px;
+      }
+      /* The header is a station sign across the whole popup, on its route stripe. */
+      .hero {
+        margin: 0 -16px;
+        padding: 14px 16px;
+        background: var(--band);
+        border-bottom: 3px solid var(--accent);
       }
       .logo-wrap {
         width: 40px;
@@ -40,6 +47,31 @@
         justify-content: space-between;
         font-size: 12px;
         color: var(--faint);
+        margin: 0 -16px;
+        padding: 10px 16px;
+        border-top: 2px solid var(--border);
+      }
+      /* "All links" is a main action: its pictogram gets its own cell. */
+      #grab {
+        padding: 0;
+        justify-content: flex-start;
+        align-items: stretch;
+        gap: 0;
+        min-height: 36px;
+      }
+      #grab svg {
+        box-sizing: content-box;
+        align-self: stretch;
+        height: auto;
+        padding: 0 10px;
+        border-right: 2px solid var(--border);
+      }
+      #grab span {
+        align-self: center;
+        margin-left: 12px;
+      }
+      #grab .count {
+        margin: 0 12px 0 auto;
       }
       footer .link {
         font-size: 12px;
@@ -109,7 +141,7 @@
       }
       .skip[aria-pressed="true"] {
         color: var(--text);
-        border-color: var(--accent);
+        border-color: var(--accent-text);
       }
       .skip[hidden] {
         display: none;

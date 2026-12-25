@@ -1,6 +1,6 @@
-//! Windows' own icons for finished files (the PDF reader's for a .pdf, an installer's own),
-//! loaded on a worker thread and kept as textures. By extension for most files; programs,
-//! installers and .ico files by path, since each has its own.
+//! A finished program's own icon (an installer's, a shortcut's), loaded on a worker thread and
+//! kept as a texture by path. Other files show their type's sign (`widgets::icon_disc`), so the
+//! list keeps one look.
 
 use crate::model::DownloadRecord;
 use egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
@@ -61,21 +61,17 @@ impl FileIcons {
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        let own = OWN_ICON.contains(&ext.as_str());
-        let (key, path) = if own {
-            let p = rec.path();
-            (p.to_string_lossy().to_lowercase(), p)
-        } else if ext.is_empty() {
+        if !OWN_ICON.contains(&ext.as_str()) {
             return None;
-        } else {
-            (format!(".{ext}"), PathBuf::from(format!("file.{ext}")))
-        };
+        }
+        let path = rec.path();
+        let key = path.to_string_lossy().to_lowercase();
         match self.slots.get(&key) {
             Some(Slot::Ready(t)) => Some(t.id()),
             Some(_) => None,
             None => {
                 self.slots.insert(key.clone(), Slot::Loading);
-                let _ = self.requests.send((key, path, !own));
+                let _ = self.requests.send((key, path, false));
                 None
             }
         }

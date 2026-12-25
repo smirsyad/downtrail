@@ -63,14 +63,14 @@ async function handoff(urls, { name, referrer, tabId, unchecked, clicked } = {})
     const s = await BR.settings();
     if (s.openApp) {
       tried = true;
-      flashBadge("…", "#5B7CFF");
+      flashBadge("…", "#2F6590");
       if (await BR.openApp(s.port)) res = await BR.send(job);
     }
   }
   if (res.ok) {
-    flashBadge("✓", "#5B7CFF");
+    flashBadge("✓", "#2F6590");
   } else {
-    flashBadge("!", "#EF4444");
+    flashBadge("!", "#B4453D");
     const text = res.error !== BR.NOT_RUNNING ? BR.errorText(res.error) : BR.t(tried ? "notifyDidntOpen" : "notifyStartApp");
     notify("Downtrail", text);
   }

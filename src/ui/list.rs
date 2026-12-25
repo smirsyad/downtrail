@@ -452,6 +452,25 @@ impl App {
                 let list_run = ui.painter().add(Shape::Noop);
                 let list_victory = ui.painter().add(Shape::Noop);
 
+                // A download just added takes its place only as far as what is below it has
+                // moved down, so it never sits on top of the next row or heading.
+                let opening = anim::enabled() && !folding && heights.is_none() && !self.arrived.is_empty();
+                let window = f64::from(anim::MOVE / anim::speed().max(0.05)) + 0.1;
+                let new_row = |app: &App, k: usize| app.arrived.get(&cache.rows[cache.visible[k]].id).is_some_and(|&t0| now - t0 < window);
+                let row_y = |k: usize| ys.as_ref().map_or(k as f32 * row_h, |ys| ys[k]);
+                let first_under = |y: f32| ys.as_ref().map_or(n, |ys| ys.partition_point(|v| *v <= y));
+                let new_head = |app: &App, y: f32, count: usize| {
+                    let first = first_under(y);
+                    (first..(first + count).min(n)).all(|k| new_row(app, k))
+                };
+                // The nearest row or heading below `own` that was already there, as drawn now.
+                let below_at = |ctx: &egui::Context, app: &App, own: f32, from: usize| {
+                    let row = (from..n).find(|&k| !new_row(app, k)).map(|k| (row_y(k), Id::new(("row_y", cache.rows[cache.visible[k]].id))));
+                    let head = group_heads.iter().find(|h| h.0 > own && !new_head(app, h.0, h.2)).map(|h| (h.0, Id::new(("group_y", h.1))));
+                    let next = row.into_iter().chain(head).min_by(|a, b| a.0.total_cmp(&b.0))?;
+                    anim::glide_now(ctx, next.1)
+                };
+
                 let draw = |k: usize, target: f32, h: f32, app: &mut App, ui: &mut Ui| {
                     let row = &cache.rows[cache.visible[k]];
                     // Rows glide to their new position when sorting, filtering or removing.
@@ -461,19 +480,33 @@ impl App {
                     let band = drawer.map(|(top, bottom, _)| Rect::from_x_y_ranges(clip.x_range(), (area.top() + top)..=(area.top() + bottom)));
                     if rect.height() >= 0.5 && clip.intersects(rect) && band.is_none_or(|b| b.intersects(rect)) {
                         let icon_dx = cols.iter().find(|c| c.title == "col.name").map_or(trail::INSET, |c| c.x + ICON_DX);
-                        let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
-                        match (drawer, band) {
-                            (Some((_, _, o)), Some(band)) => {
+                        let room = (opening && new_row(app, k)).then(|| below_at(&ctx, app, target, k + 1)).flatten();
+                        match (drawer, band, room) {
+                            (Some((_, _, o)), Some(band), _) => {
+                                let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
                                 // In a folding group: shown only inside its band, fading with it.
                                 ui.scope(|ui| {
                                     ui.set_clip_rect(band.intersect(clip));
                                     ui.multiply_opacity(o);
-                                    app.row(ui, pal, row, rect, &cols, now, &cache.visible_ids);
+                                    app.row(ui, pal, row, rect, &cols, now, cache);
+                                });
+                                app.finish_flourish(ui, pal, row.id, rect, now);
+                            }
+                            (_, _, Some(bottom)) => {
+                                // Still making room: the highlight and the row stop at what is below.
+                                ui.scope(|ui| {
+                                    let above = Rect::from_x_y_ranges(clip.x_range(), clip.top()..=(area.top() + bottom).max(clip.top()));
+                                    ui.set_clip_rect(above.intersect(clip));
+                                    let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
+                                    app.row(ui, pal, row, rect, &cols, now, cache);
                                 });
                             }
-                            _ => app.row(ui, pal, row, rect, &cols, now, &cache.visible_ids),
+                            _ => {
+                                let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
+                                app.row(ui, pal, row, rect, &cols, now, cache);
+                                app.finish_flourish(ui, pal, row.id, rect, now);
+                            }
                         }
-                        app.finish_flourish(ui, pal, row.id, rect, now);
                     }
                 };
                 match (&ys, &heights) {
@@ -512,13 +545,24 @@ impl App {
                         }
                     }
                 }
-                for &(y, grp, count) in &group_heads {
+                for &(target, grp, count) in &group_heads {
                     // Headings glide with the rows (folding a group, removing rows) instead of
                     // jumping ahead of them.
-                    let y = anim::glide(&ctx, Id::new(("group_y", grp)), y, anim::MOVE, jump);
+                    let y = anim::glide(&ctx, Id::new(("group_y", grp)), target, anim::MOVE, jump);
                     let rect = Rect::from_min_size(area.min + vec2(0.0, y), vec2(width, GROUP_H));
                     if clip.intersects(rect) {
-                        self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]);
+                        // A heading that came with a new download opens with it.
+                        let room = (opening && new_head(self, target, count)).then(|| below_at(&ctx, self, target, first_under(target))).flatten();
+                        match room {
+                            Some(bottom) => {
+                                ui.scope(|ui| {
+                                    let above = Rect::from_x_y_ranges(clip.x_range(), clip.top()..=(area.top() + bottom).max(clip.top()));
+                                    ui.set_clip_rect(above.intersect(clip));
+                                    self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]);
+                                });
+                            }
+                            None => self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]),
+                        }
                     }
                 }
                 ui.painter().set(fills, Shape::Vec(std::mem::take(&mut self.row_fills)));
@@ -603,9 +647,9 @@ impl App {
         let g = p.layout_no_wrap(label, FontId::proportional(12.5), pal.text);
         let w = g.size().x.min(260.0) + 20.0;
         let card = Rect::from_min_size(pos + vec2(14.0, 10.0), vec2(w, 26.0));
-        p.rect_filled(card.translate(vec2(0.0, 3.0)), 8.0, fade(pal.shadow, 0.35));
-        p.rect_filled(card, 8.0, pal.surface2);
-        p.rect_stroke(card, 8.0, Stroke::new(1.0f32, if self.drop_queue.is_some() { pal.accent } else { pal.border }), StrokeKind::Inside);
+        p.rect_filled(card.translate(vec2(0.0, 3.0)), super::widgets::RADIUS,fade(pal.shadow, 0.35));
+        p.rect_filled(card, super::widgets::RADIUS, pal.surface2);
+        p.rect_stroke(card, super::widgets::RADIUS,Stroke::new(1.0f32, if self.drop_queue.is_some() { pal.accent } else { pal.border }), StrokeKind::Inside);
         let clip = p.with_clip_rect(card.shrink(4.0));
         clip.galley(pos2(card.left() + 10.0, card.center().y - g.size().y / 2.0), g, pal.text);
         ctx.request_repaint();
@@ -621,7 +665,7 @@ impl App {
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
         let ctx = ui.ctx();
         let hover = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
-        self.row_fill(ui, rect.shrink2(vec2(8.0, 2.0)), 6.0, fade(pal.row_hover, hover));
+        self.row_fill(ui, rect.shrink2(vec2(8.0, 2.0)), super::widgets::RADIUS, fade(pal.row_hover, hover));
         let p = ui.painter();
         // A marker on the line; "Now" in the accent.
         let now = grp == GROUP_NOW;
@@ -675,9 +719,9 @@ impl App {
             vec2(w, 46.0),
         );
         let painter = ui.painter().clone();
-        painter.rect_filled(rect.translate(vec2(0.0, 4.0)), 14.0, fade(pal.shadow, 0.3 * t));
-        painter.rect_filled(rect, 12.0, fade(pal.surface2, t));
-        painter.rect_stroke(rect, 12.0, Stroke::new(1.0f32, fade(pal.border, t)), StrokeKind::Inside);
+        painter.rect_filled(rect.translate(vec2(0.0, 4.0)), super::widgets::RADIUS,fade(pal.shadow, 0.3 * t));
+        painter.rect_filled(rect, super::widgets::RADIUS, fade(pal.surface2, t));
+        painter.rect_stroke(rect, super::widgets::RADIUS,Stroke::new(1.0f32, fade(pal.border, t)), StrokeKind::Inside);
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect.shrink2(vec2(14.0, 4.0)))
@@ -761,7 +805,7 @@ impl App {
             released |= resp.drag_stopped();
             let hover = anim::bool_anim(&ctx, id.with("h"), resp.hovered() || resp.dragged(), 16.0);
             if resp.dragged() {
-                ui.painter().rect_filled(r.shrink2(vec2(2.0, 4.0)), 6.0, fade(pal.row_hover, 1.4));
+                ui.painter().rect_filled(r.shrink2(vec2(2.0, 4.0)), super::widgets::RADIUS,fade(pal.row_hover, 1.4));
             }
             let Some(key) = c.key else {
                 paint_text(ui.painter(), pos2(r.left() + 6.0, r.center().y), Align2::LEFT_CENTER, tr(c.title), 12.0, lerp_color(pal.text_faint, pal.text, hover), c.w);
@@ -866,7 +910,8 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn row(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData, rect: Rect, cols: &[Col], now: f64, visible_ids: &[u64]) {
+    fn row(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData, rect: Rect, cols: &[Col], now: f64, cache: &RowCache) {
+        let visible_ids = &cache.visible_ids;
         let ctx = ui.ctx().clone();
         let id = Id::new(("row", row.id));
         self.row_rects.insert(row.id, rect);
@@ -906,7 +951,7 @@ impl App {
         // Columns are measured from here.
         let ox = rect.left() + slide;
         let bg = lerp_color(fade(pal.row_hover, hover), pal.row_sel, sel);
-        self.row_fill(ui, r, 10.0, fade(bg, alpha));
+        self.row_fill(ui, r, super::widgets::RADIUS, fade(bg, alpha));
         // What lies behind the mark, so the line doesn't show through a hollow one.
         let behind = over(fade(bg, alpha), pal.bg);
         if self.victory.is_some_and(|v| v.0 == row.id) {
@@ -924,7 +969,14 @@ impl App {
                 };
                 Stop::Busy(turn)
             }
-            Stop::Waiting => row.start_wait(&self.queues, chrono::Local::now()).map_or(Stop::Waiting, Stop::Scheduled),
+            Stop::Waiting => row.start_wait(&self.queues, chrono::Local::now()).map_or_else(
+                // Waiting in a named queue: a station on that queue's line.
+                || match row.rec.queue_id.filter(|q| *q != crate::model::MAIN_QUEUE) {
+                    Some(q) => Stop::Line(super::theme::queue_color(pal, q), false),
+                    None => Stop::Waiting,
+                },
+                Stop::Scheduled,
+            ),
             other => other,
         };
         let dot_at = pos2(rect.left() + trail::X, r.center().y);
@@ -937,7 +989,7 @@ impl App {
             .on_hover_text(row.busy.map_or_else(|| row.status_label(&self.queues), |key| tr(key).to_string()));
         // The keyboard cursor's row gets a focus outline while navigating by keyboard.
         if widgets::keyboard_nav() && self.cursor == Some(row.id) {
-            painter.rect_stroke(r, 10.0, Stroke::new(2.0f32, fade(pal.accent, alpha)), StrokeKind::Inside);
+            painter.rect_stroke(r, super::widgets::RADIUS,Stroke::new(2.0f32, fade(pal.accent, alpha)), StrokeKind::Inside);
         }
 
         let cy = r.center().y;
@@ -963,11 +1015,11 @@ impl App {
                     let ic = pos2(x(c) + ICON_DX, cy);
                     let grow = 1.0 + hover * 0.06;
                     let radius = if compact { 11.0 } else { 14.0 } * grow;
-                    // Finished files show Windows' own icon for them; the rest their category.
+                    // A finished program shows its own icon; everything else its type's sign.
                     let own = (row.rec.status == Status::Completed).then(|| self.file_icons.get(&row.rec)).flatten();
                     match own {
                         Some(tex) => widgets::icon_tile(&painter, ic, radius, tex, quiet, alpha),
-                        None => widgets::icon_disc(&painter, ic, radius, cat.icon(), quiet, alpha),
+                        None => widgets::icon_disc(&painter, ic, radius, super::sidebar::cat_icon(cat), quiet, alpha),
                     }
                     let tx = x(c) + 38.0;
                     if compact {
@@ -1011,6 +1063,21 @@ impl App {
                         Stop::Running(_) if row.rec.status != Status::Downloading => Some((row.status_label(&self.queues), pal.text_dim)),
                         _ => None,
                     };
+                    // A queued one adds when it should start and be done.
+                    let note = note.map(|(mut text, col)| {
+                        if let Some(e) = cache.expected.get(&row.id) {
+                            let now = util::now_unix();
+                            // "Starts 01:30" doesn't say which day when it is days away.
+                            if !row.waiting && e.start - now >= 86_400 {
+                                text = trf("q.sub_starts", &[("time", &super::expect::when_text(e.start, now))]);
+                            }
+                            if row.waiting && e.start > now + 60 {
+                                text = format!("{text}, {}", trf("exp.start", &[("time", &super::expect::when_text(e.start, now))]));
+                            }
+                            text = format!("{text}, {}", trf("exp.done", &[("time", &super::expect::when_text(e.finish, now))]));
+                        }
+                        (text, col)
+                    });
                     if let Some((note, col)) = note {
                         let dot = paint_text(&painter, pos2(sr.right() + 5.0, cy + 10.0), Align2::LEFT_CENTER, "·", 11.5, faint, 10.0);
                         let room = tx + c.w - 46.0 - (dot.right() + 5.0);
@@ -1146,23 +1213,13 @@ impl App {
             let pill = Rect::from_min_max(pos2(right - inner - 5.0, cy - size / 2.0 - pad), pos2(right + 5.0, cy + size / 2.0 + pad))
                 .translate(vec2((1.0 - act) * 10.0, 0.0));
             let a = act * alpha;
-            // Under the pill, a fade to the row's own background hides whichever column is there.
+            // Under the plate, the row's own background hides whichever column is there.
             let row_bg = over(fade(bg, alpha), pal.bg);
             let solid = Rect::from_min_max(pos2(pill.left() - 4.0, r.top()), r.max);
-            let ramp = Rect::from_min_max(pos2(solid.left() - 32.0, r.top()), pos2(solid.left(), r.bottom()));
-            let mut mesh = egui::Mesh::default();
-            let (clear, full) = (fade(row_bg, 0.0), fade(row_bg, act));
-            mesh.colored_vertex(ramp.left_top(), clear);
-            mesh.colored_vertex(ramp.right_top(), full);
-            mesh.colored_vertex(ramp.right_bottom(), full);
-            mesh.colored_vertex(ramp.left_bottom(), clear);
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(0, 2, 3);
-            painter.add(Shape::mesh(mesh));
-            painter.rect_filled(solid, egui::CornerRadius { nw: 0, sw: 0, ne: 10, se: 10 }, full);
-            painter.rect_filled(pill.translate(vec2(0.0, 2.0)), 11.0, fade(pal.shadow, 0.3 * a));
-            painter.rect_filled(pill, 11.0, fade(pal.surface2, a));
-            painter.rect_stroke(pill, 11.0, Stroke::new(1.0f32, fade(pal.border, a)), StrokeKind::Inside);
+            painter.rect_filled(solid, egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, fade(row_bg, act));
+            painter.rect_filled(pill.translate(vec2(0.0, 2.0)), super::widgets::RADIUS, fade(pal.shadow, 0.3 * a));
+            painter.rect_filled(pill, super::widgets::RADIUS, fade(pal.surface2, a));
+            painter.rect_stroke(pill, super::widgets::RADIUS, Stroke::new(1.0f32, fade(pal.border, a)), StrokeKind::Inside);
             for (k, (icon, tip, action, on)) in buttons.into_iter().enumerate() {
                 let br = Rect::from_min_size(pos2(pill.left() + 5.0 + k as f32 * (size + gap), cy - size / 2.0), vec2(size, size));
                 let bid = id.with(("quick", k));
@@ -1170,7 +1227,7 @@ impl App {
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
                 let bh = anim::bool_anim(&ctx, bid.with("h"), b.hovered(), 20.0);
                 if bh > 0.01 {
-                    painter.rect_filled(br, 8.0, fade(pal.accent_soft, bh * a));
+                    painter.rect_filled(br, super::widgets::RADIUS, fade(pal.accent_soft, bh * a));
                 }
                 widgets::paint_icon_anim(&painter, br.center(), 15.0, icon, fade(lerp_color(pal.text_dim, pal.text, bh), a), bh, on);
                 if act > 0.5 {
@@ -1246,10 +1303,11 @@ impl App {
         let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, 22.0)), Id::new(("offscreen", up)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
         let p = ui.painter();
-        p.circle_filled(c, 8.0, pal.bg);
-        p.circle_filled(c, 7.0, if resp.hovered() { pal.accent_fill_hover() } else { pal.accent_fill });
+        let plate = Rect::from_center_size(c, vec2(16.0, 16.0));
+        p.rect_filled(plate.expand(1.0), super::widgets::RADIUS, pal.bg);
+        p.rect_filled(plate, super::widgets::RADIUS, if resp.hovered() { pal.accent_fill_hover() } else { pal.accent_fill });
         if resp.has_focus() {
-            p.circle_stroke(c, 8.0, Stroke::new(2.0f32, pal.accent));
+            p.rect_stroke(plate, super::widgets::RADIUS, Stroke::new(2.0f32, pal.accent), StrokeKind::Outside);
         }
         let d = if up { -1.0 } else { 1.0 };
         p.add(Shape::line(vec![c + vec2(-3.0, -1.5 * d), c + vec2(0.0, 1.5 * d), c + vec2(3.0, -1.5 * d)], Stroke::new(1.6f32, pal.on_accent)));
@@ -1384,7 +1442,7 @@ impl App {
             return rect;
         }
         let e = anim::ease_out_cubic(t);
-        self.row_fill(ui, rect.shrink2(vec2(8.0, 2.0)), 10.0, fade(pal.accent_soft, 1.4 * (1.0 - t)));
+        self.row_fill(ui, rect.shrink2(vec2(8.0, 2.0)), super::widgets::RADIUS, fade(pal.accent_soft, 1.4 * (1.0 - t)));
         ui.ctx().request_repaint();
         let slide = if self.flown.contains(&id) { 0.0 } else { -28.0 * (1.0 - e) };
         rect.translate(vec2(slide, 0.0))
@@ -1401,7 +1459,7 @@ impl App {
         }
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         let x = rect.left() - 140.0 + (rect.width() + 280.0) * anim::ease_in_out(t);
-        soft_band(&p, Rect::from_min_max(pos2(x - 140.0, rect.top()), pos2(x + 140.0, rect.bottom())), fade(pal.success, 0.22 * (1.0 - t)));
+        p.rect_filled(Rect::from_min_max(pos2(x - 140.0, rect.top()), pos2(x + 140.0, rect.bottom())), 0.0, fade(pal.success, 0.12 * (1.0 - t)));
         // A ring spreads from the mark, which has just turned into a check.
         let e = anim::ease_out_cubic((t / 0.6).min(1.0));
         let r = if self.settings.compact_rows { 10.0 } else { trail::STOP_R };
@@ -1653,9 +1711,9 @@ impl App {
         let area = ui.available_rect_before_wrap();
         let card = Rect::from_center_size(area.center(), vec2(540.0f32.min(area.width() - 32.0), 404.0));
         let painter = ui.painter().clone();
-        painter.rect_filled(card.translate(vec2(0.0, 6.0)), 18.0, fade(pal.shadow, 0.35));
-        painter.rect_filled(card, 16.0, pal.surface);
-        painter.rect_stroke(card, 16.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
+        painter.rect_filled(card.translate(vec2(0.0, 6.0)), 6.0,fade(pal.shadow, 0.35));
+        painter.rect_filled(card, 6.0, pal.surface);
+        painter.rect_stroke(card, 6.0,Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
         let t = if anim::enabled() { now } else { 0.0 };
         widgets::paint_logo(&painter, Rect::from_center_size(pos2(card.center().x, card.top() + 50.0), vec2(52.0, 52.0)), t, 0.0);
         painter.text(pos2(card.center().x, card.top() + 96.0), Align2::CENTER_CENTER, tr("ob.title"), FontId::proportional(20.0), pal.text);
@@ -1667,7 +1725,7 @@ impl App {
         let (rows_top, row_h) = (card.top() + 148.0, 62.0);
         for k in 0..3 {
             let r = Rect::from_min_size(pos2(card.left() + 20.0, rows_top + k as f32 * row_h), vec2(card.width() - 40.0, row_h - 8.0));
-            painter.rect_filled(r, 10.0, pal.surface2);
+            painter.rect_filled(r, super::widgets::RADIUS, pal.surface2);
             let done = match k {
                 0 => ext,
                 1 => false,
@@ -1675,8 +1733,11 @@ impl App {
             };
             let mc = pos2(r.left() + 24.0, r.center().y);
             widgets::dot(&painter, mc, 12.0, if done { fade(pal.success, 0.2) } else { pal.accent_soft });
-            let mark = if done { "✔".to_string() } else { (k + 1).to_string() };
-            painter.text(mc, Align2::CENTER_CENTER, mark, FontId::proportional(12.0), if done { pal.success } else { pal.accent });
+            if done {
+                widgets::paint_tick(&painter, mc, 12.0, pal.success);
+            } else {
+                painter.text(mc, Align2::CENTER_CENTER, (k + 1).to_string(), FontId::proportional(12.0), pal.accent);
+            }
             let (title, sub) = match k {
                 0 => (tr("ob.ext"), tr("ob.ext_sub").to_string()),
                 1 => (tr("ob.folder"), s.download_dir.display().to_string()),
@@ -1741,19 +1802,21 @@ impl App {
         }
         ui.multiply_opacity(appear);
         let rect = ui.available_rect_before_wrap();
-        let ctx = ui.ctx().clone();
         let c = rect.center() - vec2(0.0, 50.0 - (1.0 - appear) * 14.0);
         let painter = ui.painter();
-        let anim_on = anim::enabled();
-        let t = if anim_on { now } else { 0.0 };
-        for k in 0..2 {
-            let ph = ((t * 0.55 + k as f64 * 0.5) % 1.0) as f32;
-            if anim_on {
-                widgets::dot_stroke(painter, c, 40.0 + ph * 46.0, Stroke::new(2.0f32, fade(pal.accent, 0.35 * (1.0 - ph))));
-            }
+        let t = if anim::enabled() { now } else { 0.0 };
+        // The line comes down and ends at the icon, as the trail does.
+        let logo = Rect::from_center_size(c, vec2(76.0, 76.0));
+        let top = (logo.top() - 90.0).max(rect.top());
+        painter.rect_filled(Rect::from_min_max(pos2(c.x - 3.0, top), pos2(c.x + 3.0, logo.top() + 4.0)), 0.0, pal.accent);
+        // A stop rides down the line into the icon, fading in and out so the loop has no seam.
+        if anim::enabled() {
+            let ph = ((now * 0.45) % 1.0) as f32;
+            let y = egui::lerp(top..=logo.top(), anim::ease_in_out(ph));
+            let a = (ph * std::f32::consts::PI).sin();
+            painter.circle_filled(pos2(c.x, y), 7.0, fade(pal.accent, a));
+            painter.circle_filled(pos2(c.x, y), 3.5, fade(egui::Color32::WHITE, a));
         }
-        let bob = (t * 2.2).sin() as f32 * 4.0;
-        let logo = Rect::from_center_size(c + vec2(0.0, bob), vec2(76.0, 76.0));
         widgets::paint_logo(painter, logo, t, 0.0);
         // Each view says what would be there, and offers the one useful next step.
         let searching = !self.search.trim().is_empty();
@@ -1791,11 +1854,9 @@ impl App {
                 self.actions.push(Action::OpenAdd);
             }
         }
-        if anim_on && anim::awake() {
+        if anim::enabled() && anim::awake() {
             // 30 fps is plenty for this gentle loop and keeps an empty, idle app cheap.
-            // (anim::request_after compensates egui's shortening; a plain 33 ms request ran
-            // at about 60 fps.)
-            anim::request_after(&ctx, 1.0 / 30.0);
+            anim::request_after(&ui.ctx().clone(), 1.0 / 30.0);
         }
         let _: Pos2 = c;
     }
@@ -1818,23 +1879,6 @@ fn unless_sliver(ui: &Ui, rect: Rect) -> Rect {
         rect
     }
 }
-
-/// A horizontal band of `color` that fades out towards both ends.
-fn soft_band(p: &egui::Painter, r: Rect, color: egui::Color32) {
-    let clear = egui::Color32::TRANSPARENT;
-    let mut mesh = egui::Mesh::default();
-    for (i, (x, c)) in [(r.left(), clear), (r.center().x, color), (r.right(), clear)].into_iter().enumerate() {
-        mesh.colored_vertex(pos2(x, r.top()), c);
-        mesh.colored_vertex(pos2(x, r.bottom()), c);
-        if i > 0 {
-            let k = (i * 2) as u32;
-            mesh.add_triangle(k - 2, k - 1, k);
-            mesh.add_triangle(k - 1, k + 1, k);
-        }
-    }
-    p.add(egui::Shape::mesh(mesh));
-}
-
 
 impl App {
     /// Size, date added and site filters, and saving the whole view under a name.
@@ -1890,8 +1934,8 @@ impl App {
         );
         child.set_clip_rect(outer.intersect(ui.clip_rect()));
         child.multiply_opacity(t);
-        child.painter().rect_filled(card, 10.0, pal.surface);
-        child.painter().rect_stroke(card, 10.0, Stroke::new(1.0f32, fade(pal.border, 0.7)), egui::StrokeKind::Inside);
+        child.painter().rect_filled(card, super::widgets::RADIUS, pal.surface);
+        child.painter().rect_stroke(card, super::widgets::RADIUS,Stroke::new(1.0f32, fade(pal.border, 0.7)), egui::StrokeKind::Inside);
 
         child.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;

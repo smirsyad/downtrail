@@ -159,20 +159,37 @@ fn map_font(path: &std::path::Path) -> Option<&'static [u8]> {
     Some(bytes)
 }
 
+/// Family name of the heavier interface weight (buttons, headings).
+pub const SEMIBOLD_FONT: &str = "semibold";
+/// Overpass sits high in its line box; this moves it down to the common line (fraction of size).
+const OVERPASS_NUDGE: f32 = 0.08;
+
 pub fn install_fonts(ctx: &egui::Context, lang: Language) {
     use egui::{FontData, FontDefinitions, FontFamily, FontTweak};
     let mut fonts = FontDefinitions::default();
     let dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
-    // Windows' own UI font first, so the app looks native: Segoe UI Variable (Windows 11),
-    // else Segoe UI (Windows 10). egui's bundled fonts stay as fallbacks (symbols, emoji).
-    let ui_font = [("SegUIVar.ttf", 0.0f32), ("segoeui.ttf", 0.0)]
+    // Overpass (bundled, OFL) is the interface font; Segoe UI follows it for glyphs it lacks
+    // egui's bundled fonts stay as fallbacks (symbols, emoji).
+    // egui has no font weights, so the heavier one is a family of its own.
+    let segoe = ["SegUIVar.ttf", "segoeui.ttf"]
         .iter()
-        .find_map(|(file, offset)| map_font(&std::path::Path::new(&dir).join("Fonts").join(file)).map(|bytes| (bytes, *offset)));
-    if let Some((bytes, offset)) = ui_font {
-        let tweak = FontTweak { y_offset_factor: offset, ..Default::default() };
-        fonts.font_data.insert("segoe".into(), std::sync::Arc::new(FontData::from_static(bytes).tweak(tweak)));
+        .find_map(|file| map_font(&std::path::Path::new(&dir).join("Fonts").join(file)));
+    let overpass: [(&str, &'static [u8]); 2] = [
+        ("overpass", include_bytes!("../assets/fonts/Overpass-Regular.ttf")),
+        ("overpass-semibold", include_bytes!("../assets/fonts/Overpass-SemiBold.ttf")),
+    ];
+    for (name, bytes) in overpass {
+        let tweak = FontTweak { y_offset_factor: OVERPASS_NUDGE, ..Default::default() };
+        fonts.font_data.insert(name.into(), std::sync::Arc::new(FontData::from_static(bytes).tweak(tweak)));
+    }
+    if let Some(bytes) = segoe {
+        fonts.font_data.insert("segoe".into(), std::sync::Arc::new(FontData::from_static(bytes)));
         fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
     }
+    fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "overpass".into());
+    let mut semi = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    semi[0] = "overpass-semibold".into();
+    fonts.families.insert(FontFamily::Name(SEMIBOLD_FONT.into()), semi);
     // (file, downward nudge as a fraction of the font size). Each font's vertical metrics
     // differ from egui's Latin font, so each gets its own offset to share the same line.
     let chinese: &[(&str, f32)] = &[("msyh.ttc", -0.06), ("Deng.ttf", -0.06), ("simsun.ttc", 0.12)];
@@ -188,7 +205,11 @@ pub fn install_fonts(ctx: &egui::Context, lang: Language) {
             fonts
                 .font_data
                 .insert(name.clone(), std::sync::Arc::new(FontData::from_static(bytes).tweak(tweak)));
-            for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            for family in [
+                FontFamily::Proportional,
+                FontFamily::Monospace,
+                FontFamily::Name(SEMIBOLD_FONT.into()),
+            ] {
                 fonts.families.entry(family).or_default().push(name.clone());
             }
         }

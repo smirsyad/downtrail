@@ -1,6 +1,9 @@
 {
   "brand.tagline": "ダウンロードマネージャー",
 
+  "sw.on": "オン",
+  "sw.off": "オフ",
+
   "tb.add": "追加",
   "tb.add_tip": "新規ダウンロード (Ctrl+N)",
   "tb.resume_tip": "選択項目を再開または再試行 (Space)",
@@ -512,7 +515,7 @@
   "ck.from": "{source}の {algo}",
   "ck.typed": "入力した {algo}",
   "ck.server": "サーバー",
-  "add.checksum_found": "✔ 見つかりました：{what}",
+  "add.checksum_found": "見つかりました：{what}",
   "add.checksum_looking": "公開されているチェックサムを探しています…",
   "det.checksum": "チェックサム",
   "det.ck_checking": "{what}と照合中…",
@@ -692,6 +695,12 @@
   "set.timed_sub": "たとえば仕事中。上の制限もオンなら、低い方が適用されます",
   "set.timed_from": "開始",
   "set.timed_to": "終了",
+  "set.timed_add": "時間帯を追加",
+  "set.timed_remove": "この時間帯を削除",
+  "exp.start": "{time} ごろ開始",
+  "exp.done": "{time} ごろ完了",
+  "det.exp": "{time} ごろ完了する見込みです。",
+  "accent.indigo": "インディゴ",
   "sb.limit_until": "{time} まで {speed} に制限",
   "about.portable": "ポータブルモード：データは {folder} に保存されます",
   "set.folder_names": "フォルダー名（空欄は既定）",

@@ -1,12 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 512 512" role="img" aria-label="Downtrail">
   <!-- The logo from assets/icon.svg in one flat colour, for the READMEs. -->
-  <rect x="16" y="16" width="480" height="480" rx="116" fill="#424a53"/>
-  <g fill="#fff" transform="translate(0 -14)">
-    <rect x="132" y="112" width="34" height="132" rx="17" opacity="0.45"/>
-    <rect x="346" y="150" width="34" height="104" rx="17" opacity="0.45"/>
-    <rect x="86" y="176" width="24" height="70" rx="12" opacity="0.25"/>
-    <rect x="402" y="96" width="24" height="84" rx="12" opacity="0.25"/>
-    <path d="M222 92 h68 a10 10 0 0 1 10 10 v178 h52 a10 10 0 0 1 7.5 16.6 l-96 110 a10 10 0 0 1 -15 0 l-96 -110 a10 10 0 0 1 7.5 -16.6 h52 v-178 a10 10 0 0 1 10 -10 z"/>
-    <rect x="140" y="434" width="232" height="28" rx="14"/>
-  </g>
+  <rect x="16" y="16" width="480" height="480" rx="80" fill="#424a53"/>
+  <rect x="44" y="44" width="424" height="424" rx="56" fill="none" stroke="#FFFFFF" stroke-width="16"/>
+  <rect x="224" y="92" width="64" height="198" fill="#FFFFFF"/>
+  <path d="M172.6 179.4L256 262.7L339.4 179.4L384.6 224.6L256 353.3L127.4 224.6Z" fill="#FFFFFF"/>
+  <rect x="128" y="376" width="256" height="48" fill="#FFFFFF"/>
 </svg>

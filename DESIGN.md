@@ -4,8 +4,9 @@ What Downtrail looks like and why. Read this before changing the UI, the README 
 Every look decision has a one-line reason here; if a change can't give one, it doesn't go in.
 
 Reading this as: a Windows desktop download manager for people who download big files often and
-leave it open beside their work, in a calm native-Windows style with one brand moment (the
-streaks behind the logo).
+leave it open beside their work. The design language is transit wayfinding, because the app is
+built around a line with a stop for each download: signs, stations and route colours say where
+things are and where they are going. One brand moment (the streaks behind the logo).
 
 Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
 
@@ -23,9 +24,11 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
   the whole logo area and behind the name; more parts, more streaks; faster speed, longer
   streaks. It's the one place the app is decorative, and
   it shows state (activity and speed) rather than filling space.
-- **Brand gradient** (violet #8B5CFF, blue #5B7CFF, cyan #17C3F2): the logo's own colours.
-  Used only for the logo, the wordmark's "trail" and the streaks. It's never a background, a
-  button or a progress bar: everything that is downloading wears the accent.
+- **App icon:** a station exit sign: white arrow and platform bar on line blue (#2F7DBF, a step
+  brighter than the accent so it stands out on a taskbar), with an inset white border. At 32 px
+  and below (`assets/icon-small.svg`) the border is dropped and the arrow is larger.
+- **No gradients.** The logo, the wordmark and the streaks are flat colour, the way signs are
+  printed. The wordmark is Overpass, with "trail" in the accent.
 - **Name and voice:** plain words, sentence case, no hype. Errors say what happened and what
   to do ("The file isn't on the server any more (404)", then "Refresh link…").
 
@@ -34,8 +37,12 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
 - **Neutrals:** each of the 8 themes has its own neutral set (bg, sidebar, surface, surface2,
   border, text, secondary text, faint text). Themes exist so people can match Windows and their
   taste; they change only neutrals.
-- **One accent** (ByteRush blue by default, 5 more presets, or the Windows accent): selection,
-  focus, primary buttons, links. Zero accents reads sterile; more than one competes.
+- **One accent** (quiet line blue #2F6590 by default, 6 more presets including the old indigo, or
+  the Windows accent): selection, focus, primary buttons, links, the route stripe. It is the colour
+  of a station sign, muted so it can sit open all day.
+- **Queue line colours:** the main queue wears the accent; other queues take one of five muted
+  line colours, in the sidebar, on waiting rows and in the Queues window, so a queue is
+  recognisable as a line. The name is always beside the colour.
 - **Status colours** (green done, amber paused, red failed): state only, always with a word
   or icon beside them, never colour alone.
 - **Default theme Graphite (dark):** the app sits open for hours next to other windows, and the
@@ -54,17 +61,27 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
 
 ## Type
 
-- **Segoe UI Variable** (Segoe UI on Windows 10), with Microsoft YaHei, Yu Gothic and the rest for
-  CJK. The app should feel like part of Windows, and these fonts are already on every PC.
-- Sizes: 14 body, 12 to 12.5 secondary and pills, 20 dialog titles. No monospace except for
-  hashes and links in the log.
-- Section labels in the sidebar are small uppercase (LIBRARY, QUEUES) with normal tracking.
-  That's the Windows convention for nav groups.
+- **Overpass** (built in, OFL), a typeface drawn from highway signs, with Segoe UI and the Windows
+  CJK fonts behind it. Semibold for button labels, titles, the chosen item and the wordmark.
+- Sizes: 14 body, 12 to 12.5 secondary and pills, 16 dialog titles (on the dark sign header), 13
+  group titles. No monospace except for hashes and links in the log.
+- Section labels are sentence case, never uppercase. A group title in a dialog has a 4 px line
+  running on from it.
 
 ## Shape and depth
 
-- **Radius:** 6 to 8 for controls (buttons, inputs, pills), 10 for the Add pill and cards, 12 for
-  toasts, 16 for dialogs. Larger means further from the page.
+- **Radius:** 4 for controls, menus, cards, rows and toasts; 6 for dialogs. Signs have nearly
+  square corners. Stations are round.
+- **Borders:** 2 px on controls.
+- **Buttons** are sign plates. Main actions (add, resume, pause, start queue, delete) carry their
+  pictogram in a divided cell. Hover runs a route stripe along the bottom; pressed darkens.
+- **Switches** are a line with two stops, with the word On or Off beside it. A choice of two to four
+  is a line map with a station for each.
+- **Dialogs** have a dark station-sign header in every theme: pictogram cell, title, close cell and
+  a 3 px route stripe. Settings pages are stops down a rail at the left; the footer is pinned under
+  a 2 px rule.
+- **Sidebar:** the app's name sits on the same dark sign with a route stripe; headings have a line
+  running on from them; the selected item has the stripe along its foot.
 - **Shadows** mark elevation only: dialogs, menus, toasts, and something being dragged or
   flying. Nothing flat on the page gets one.
 - **Glow** in two places only: the nearest streaks (depth) and the live point on the speed graph
@@ -72,8 +89,11 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
 
 ## Icons
 
-- Drawn as vector shapes in `widgets.rs`, one set, 1.6 px strokes. No icon library, no
+- Drawn as vector shapes in `widgets.rs`, one set on a 24 grid: 2 px strokes with square ends
+  (1.6 below 13 px), solid transport symbols, like sign pictograms. No icon library, no
   sparkles, stars, lightning or robots. Every icon names a real thing (folder, link, queue).
+- A file type is the same pictogram as its category in the sidebar, on a small square sign. Only
+  programs and shortcuts keep their own Windows icon.
 - Icon-only buttons always have a name (hover text and the screen reader label).
 
 ## The trail

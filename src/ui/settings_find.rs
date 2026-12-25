@@ -196,8 +196,8 @@ pub(super) fn show_target(ui: &mut Ui, pal: &Palette, find: &mut Find, settled: 
     // Fades out at the end; with Reduce motion it is simply there, then gone.
     let strength = if anim::enabled() { ((HOLD - age) / 0.6).min(1.0) as f32 } else { 1.0 };
     let around = rect.expand2(vec2(7.0, 2.0));
-    ui.painter().rect_filled(around, 8.0, anim::fade(pal.accent, 0.14 * strength));
-    ui.painter().rect_stroke(around, 8.0, egui::Stroke::new(1.0f32, anim::fade(pal.accent, strength)), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(around, super::widgets::RADIUS,anim::fade(pal.accent, 0.14 * strength));
+    ui.painter().rect_stroke(around, super::widgets::RADIUS,egui::Stroke::new(1.0f32, anim::fade(pal.accent, strength)), egui::StrokeKind::Inside);
     ui.ctx().request_repaint();
 }
 
@@ -255,10 +255,10 @@ pub(super) fn results(ui: &mut Ui, pal: &Palette, find: &mut Find, found: &[usiz
         }
         let p = ui.painter();
         if on {
-            p.rect_filled(rect, 8.0, pal.row_hover);
+            p.rect_filled(rect, super::widgets::RADIUS, pal.row_hover);
         }
         if resp.has_focus() {
-            widgets::focus_ring(p, rect, 8.0, pal);
+            widgets::focus_ring(p, rect, widgets::RADIUS, pal);
         }
         let top = if sub.is_empty() { rect.center().y } else { rect.top() + 15.0 };
         let name = paint_text(p, pos2(rect.right() - 10.0, top), Align2::RIGHT_CENTER, tab, 12.0, pal.text_dim, 160.0);

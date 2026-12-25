@@ -288,6 +288,11 @@ impl Glide {
     }
 }
 
+/// Where a gliding position was last drawn, without moving it on. None before its first frame.
+pub fn glide_now(ctx: &Context, id: Id) -> Option<f32> {
+    ctx.data(|d| d.get_temp::<Glide>(id)).map(|g| g.value())
+}
+
 /// Moves a position to `target` over `secs`. A position more than `max_jump` away is taken
 /// at once: a row that was far off-screen appears in place instead of flying in.
 #[track_caller]

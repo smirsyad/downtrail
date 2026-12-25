@@ -1,6 +1,9 @@
 {
   "brand.tagline": "Gestionnaire de téléchargements",
 
+  "sw.on": "Oui",
+  "sw.off": "Non",
+
   "tb.add": "Ajouter",
   "tb.add_tip": "Nouveau téléchargement (Ctrl+N)",
   "tb.resume_tip": "Reprendre ou réessayer la sélection (Espace)",
@@ -512,7 +515,7 @@
   "ck.from": "{algo} de {source}",
   "ck.typed": "{algo} saisie par vous",
   "ck.server": "le serveur",
-  "add.checksum_found": "✔ Trouvée : {what}",
+  "add.checksum_found": "Trouvée : {what}",
   "add.checksum_looking": "Recherche d’une somme de contrôle publiée…",
   "det.checksum": "Somme de contrôle",
   "det.ck_checking": "Vérification avec {what}…",
@@ -692,6 +695,12 @@
   "set.timed_sub": "Par exemple pendant le travail. Si la limite ci-dessus est aussi active, la plus basse s’applique",
   "set.timed_from": "De",
   "set.timed_to": "à",
+  "set.timed_add": "Ajouter une plage",
+  "set.timed_remove": "Supprimer cette plage",
+  "exp.start": "début vers {time}",
+  "exp.done": "fini vers {time}",
+  "det.exp": "Devrait se terminer vers {time}.",
+  "accent.indigo": "Indigo",
   "sb.limit_until": "limite {speed} jusqu’à {time}",
   "about.portable": "Mode portable : les données sont dans {folder}",
   "set.folder_names": "Noms des dossiers (vide : par défaut)",

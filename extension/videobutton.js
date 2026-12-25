@@ -110,7 +110,7 @@
     host.style.cssText = "all:initial;position:fixed;z-index:2147483646;display:none;";
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>
-      .bar { display: flex; height: ${HEIGHT}px; border: 1px solid var(--edge); border-radius: 8px;
+      .bar { display: flex; height: ${HEIGHT}px; border: 1px solid var(--edge); border-radius: 4px;
              background: var(--bg); color: var(--text); overflow: hidden; box-sizing: border-box; }
       button { all: unset; display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 0 11px;
                font: 500 13px/1 var(--font); white-space: nowrap; }

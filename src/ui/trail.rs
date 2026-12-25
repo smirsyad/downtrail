@@ -59,6 +59,8 @@ pub enum Stop {
     Retrying(f32),
     /// Waiting for a set time: the part of the wait that has passed.
     Scheduled(f32),
+    /// A station of a queue's line, in its colour: solid while the queue runs.
+    Line(Color32, bool),
 }
 
 impl Stop {
@@ -109,6 +111,12 @@ pub fn mark(p: &Painter, pal: &Palette, c: Pos2, r: f32, stop: Stop, back: Color
     };
     match stop {
         Stop::Waiting => hollow(pal.text_faint),
+        Stop::Line(col, running) => {
+            hollow(col);
+            if running {
+                p.circle_filled(c, r - ring - 1.2 * k, fade(col, alpha));
+            }
+        }
         Stop::Idle => {
             hollow(pal.text_faint);
             let s = sym(pal.text_dim);

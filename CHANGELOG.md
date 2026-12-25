@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- A new look based on transit signs: the Overpass typeface, sign-style buttons, switches and choices drawn as stops on a line, redrawn icons and squarer corners.
+- Every window now has a dark sign header with its own icon and a close button, and Settings lists its pages as stops down the left side.
+- Calmer colors: a quieter blue by default, with softer dark, light and status colors. The previous indigo is still in Settings.
+- A new app icon, and the name in the top corner is now set in Overpass without the color fade. Clicking it no longer does anything.
+- Each queue has its own line color, and the scheduler shows its hours on a 24-hour line.
+- The browser extension has the same new look.
+- A new finish sound: three rising notes, like a station chime.
+- File types now use the same icons as the categories in the sidebar.
+- You can now limit speed at up to four different times, shown on a line for today.
+- Waiting and running downloads now say about when they will start and finish.
+- Fixed: changing the theme or accent color no longer jumps at the end of the fade.
+- Fixed: a newly added download no longer overlaps the row or date heading below it while the list makes room.
+
 ## 0.4.3 (2026-12-24)
 
 The line down the list now says more about each download, finished ones show how they went, and the right-click menu is shorter.

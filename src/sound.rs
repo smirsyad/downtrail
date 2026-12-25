@@ -1,9 +1,8 @@
-//! The finish sound: two soft notes, made here, so there's no file to ship.
+//! The finish sound: three rising notes, like a station chime.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const RATE: u32 = 44_100;
 /// Downloads finishing one after another get one chime, not a row of them.
 const QUIET: Duration = Duration::from_secs(5);
 
@@ -24,43 +23,12 @@ pub fn chime_for_event() {
     }
 }
 
-/// The two notes (A5 then D6) as a 16-bit mono WAV file.
-fn chime() -> Vec<u8> {
-    let mut samples: Vec<i16> = Vec::new();
-    for (hz, seconds) in [(880.0_f32, 0.09_f32), (1174.66, 0.22)] {
-        let n = (RATE as f32 * seconds) as usize;
-        for i in 0..n {
-            let t = i as f32 / RATE as f32;
-            // A 6 ms rise, then a decay that reaches silence at the end: no clicks.
-            let envelope = (t / 0.006).min(1.0) * (1.0 - i as f32 / n as f32).powi(2);
-            samples.push(((std::f32::consts::TAU * hz * t).sin() * envelope * 0.16 * i16::MAX as f32) as i16);
-        }
-    }
-    let data = samples.len() as u32 * 2;
-    let mut wav = Vec::with_capacity(44 + data as usize);
-    wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data).to_le_bytes());
-    wav.extend_from_slice(b"WAVEfmt ");
-    wav.extend_from_slice(&16u32.to_le_bytes());
-    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
-    wav.extend_from_slice(&RATE.to_le_bytes());
-    wav.extend_from_slice(&(RATE * 2).to_le_bytes());
-    wav.extend_from_slice(&2u16.to_le_bytes());
-    wav.extend_from_slice(&16u16.to_le_bytes());
-    wav.extend_from_slice(b"data");
-    wav.extend_from_slice(&data.to_le_bytes());
-    for s in samples {
-        wav.extend_from_slice(&s.to_le_bytes());
-    }
-    wav
-}
+/// Three notes (F4, A4, C5), made in SoundCraft: a mono 16-bit WAV file, built into the program.
+const CHIME: &[u8] = include_bytes!("../assets/sounds/finish.wav");
 
 /// Plays the finish sound without waiting for it.
 pub fn play_finish() {
-    // Kept for the program's life: Windows reads it while it plays.
-    static WAV: OnceLock<Vec<u8>> = OnceLock::new();
-    let wav = WAV.get_or_init(chime);
+    let wav = CHIME;
     #[cfg(windows)]
     {
         const SND_ASYNC: u32 = 0x0001;
@@ -90,11 +58,13 @@ mod tests {
 
     #[test]
     fn the_chime_is_a_short_quiet_wav_that_ends_in_silence() {
-        let w = super::chime();
+        let w = super::CHIME;
         assert_eq!(&w[..4], b"RIFF");
+        let (channels, rate) = (u16::from_le_bytes([w[22], w[23]]), u32::from_le_bytes(w[24..28].try_into().unwrap()));
+        assert_eq!(&w[36..40], b"data");
         assert_eq!(u32::from_le_bytes(w[40..44].try_into().unwrap()) as usize, w.len() - 44);
         let samples: Vec<i16> = w[44..].chunks(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
-        assert!(samples.len() < super::RATE as usize / 2, "under half a second");
+        assert!(samples.len() <= rate as usize * channels as usize * 12 / 10, "about a second");
         assert!(samples.iter().all(|s| s.unsigned_abs() < i16::MAX as u16 / 5));
         assert!(samples.last().unwrap().unsigned_abs() < 10);
     }

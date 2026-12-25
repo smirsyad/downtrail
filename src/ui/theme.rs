@@ -37,20 +37,46 @@ pub struct Palette {
     pub shadow: Color32,
 }
 
-/// Logo gradient stops (violet -> blue -> cyan), matching assets/icon.svg.
-pub const BRAND_A: Color32 = Color32::from_rgb(139, 92, 255);
-pub const BRAND_MID: Color32 = Color32::from_rgb(91, 124, 255);
-pub const BRAND_B: Color32 = Color32::from_rgb(23, 195, 242);
-
-/// (translation key, colour)
-pub const ACCENTS: [(&str, Color32); 6] = [
-    ("accent.byterush", Color32::from_rgb(98, 112, 255)),
+/// (translation key, colour). Settings store the index, so new ones go at the end. The first is
+/// the default: a quiet line blue, the colour of a wayfinding sign that has weathered a little.
+pub const ACCENTS: [(&str, Color32); 7] = [
+    ("accent.byterush", Color32::from_rgb(47, 101, 144)),
     ("accent.violet", Color32::from_rgb(139, 92, 246)),
     ("accent.emerald", Color32::from_rgb(16, 185, 129)),
     ("accent.sunset", Color32::from_rgb(249, 115, 22)),
     ("accent.rose", Color32::from_rgb(236, 72, 153)),
     ("accent.cyan", Color32::from_rgb(6, 182, 212)),
+    ("accent.indigo", Color32::from_rgb(98, 112, 255)),
 ];
+
+/// The line colour of a queue, as routes have on a transit map: the main queue is the accent
+/// line, the others take muted colours by id (always shown with the queue's name).
+/// The station-sign band behind dialog headers and the app's name: dark in every theme.
+pub const SIGN_BAND: Color32 = Color32::from_rgb(18, 22, 29);
+
+/// The palette for what is written on the sign band, whatever the theme.
+pub fn on_sign(pal: &Palette) -> Palette {
+    let mut sign = *pal;
+    sign.sidebar = SIGN_BAND;
+    sign.text = Color32::WHITE;
+    sign.text_dim = Color32::from_rgb(170, 178, 191);
+    sign.danger = Color32::from_rgb(230, 130, 121);
+    let light = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * 0.5) as u8;
+    sign.accent_text = Color32::from_rgb(light(pal.accent.r()), light(pal.accent.g()), light(pal.accent.b()));
+    sign
+}
+
+pub fn queue_color(pal: &Palette, id: u64) -> Color32 {
+    if id == crate::model::MAIN_QUEUE {
+        return pal.accent_text;
+    }
+    let lines: [u32; 5] = if pal.is_dark() {
+        [0x5FAAA0, 0xC9A05A, 0xA587BE, 0xC8826E, 0x8CAA64]
+    } else {
+        [0x2A7A70, 0x8A621E, 0x71528C, 0x9B4D39, 0x54702D]
+    };
+    rgb(lines[(id % lines.len() as u64) as usize])
+}
 
 /// Text colour for content on an accent fill: white, or near-black on light accents (a
 /// Windows accent can be any colour), whichever has the higher WCAG contrast.
@@ -167,7 +193,7 @@ fn base(id: ThemeId) -> Base {
     };
     match id {
         ThemeId::System | ThemeId::Graphite =>
-            b(true, 0x101217, 0x181B23, 0x181B22, 0x20242D, 0x0D0F13, 0x2A2E3A, 0xE7EAF1, 0x989EAE, 0x626878, 0x262A36),
+            b(true, 0x14171C, 0x1A1E24, 0x1B1F26, 0x222730, 0x101318, 0x2D333D, 0xDEE2E8, 0x969DA9, 0x656D7A, 0x2A303A),
         ThemeId::Midnight =>
             b(true, 0x000000, 0x060709, 0x0B0C0F, 0x14161B, 0x000000, 0x1E2128, 0xECEEF3, 0x9AA0AD, 0x5D6370, 0x191C22),
         ThemeId::Abyss =>
@@ -177,7 +203,7 @@ fn base(id: ThemeId) -> Base {
         ThemeId::Contrast =>
             b(true, 0x000000, 0x000000, 0x0A0A0A, 0x161616, 0x000000, 0x8A8A8A, 0xFFFFFF, 0xE6E6E6, 0xB8B8B8, 0x3A3A3A),
         ThemeId::Daylight =>
-            b(false, 0xF5F6F9, 0xEDEFF4, 0xFFFFFF, 0xF1F3F7, 0xFFFFFF, 0xDCE0E8, 0x181B22, 0x5E6574, 0x969CAA, 0xE1E5ED),
+            b(false, 0xF3F4F5, 0xEBEDEF, 0xFCFCFC, 0xEFF1F3, 0xFCFCFC, 0xD7DBE0, 0x20262E, 0x59626E, 0x929AA4, 0xDFE3E7),
         ThemeId::Paper =>
             b(false, 0xF6F1E7, 0xEFE8DB, 0xFFFDF8, 0xF3ECDF, 0xFFFDF8, 0xE2D7C4, 0x2B2520, 0x6E6255, 0xA3968A, 0xE8DFCF),
         ThemeId::Frost =>
@@ -223,10 +249,13 @@ impl Palette {
             }
             x
         };
-        let (success, warning, danger) = if b.dark {
+        // Route colours, muted: clear apart from each other without shouting.
+        let (success, warning, danger) = if contrast {
             (rgb(0x22C55E), rgb(0xEAB308), rgb(0xEF4444))
+        } else if b.dark {
+            (rgb(0x5BA97C), rgb(0xCBA24C), rgb(0xD86C63))
         } else {
-            (rgb(0x16A34A), rgb(0xCA8A04), rgb(0xDC2626))
+            (rgb(0x2E7D58), rgb(0x9A7418), rgb(0xB4453D))
         };
         let bar = |c: Color32| ensure_contrast(c, &[rgb(b.track), bg, surface, row_hover, row_sel], 3.0, b.dark);
         Self {
@@ -303,21 +332,42 @@ impl Palette {
         for_fields!(go)
     }
 
-    /// Largest per-channel difference to `other`, used to detect when a transition is done.
-    pub fn distance(&self, other: &Self) -> u8 {
-        let mut d = 0u8;
-        macro_rules! go {
-            ($($f:ident),*) => {
-                $(
-                    let (x, y) = (self.$f.to_array(), other.$f.to_array());
-                    for i in 0..4 {
-                        d = d.max(x[i].abs_diff(y[i]));
-                    }
-                )*
-            };
+}
+
+/// Seconds a theme or accent change takes at normal animation speed.
+pub const THEME_FADE: f32 = 0.5;
+
+/// A change of colours in progress. Timed, so it ends where the curve ends at any frame rate:
+/// easing a fraction of the remaining distance each frame stalls on 8-bit colours while there
+/// are still steps to go, and finishing from there showed as a snap.
+#[derive(Clone, Copy)]
+pub struct ThemeFade {
+    from: Palette,
+    to: Palette,
+    p: f32,
+}
+
+impl ThemeFade {
+    pub fn new(from: Palette, to: Palette) -> Self {
+        Self { from, to, p: 0.0 }
+    }
+
+    pub fn target(&self) -> Palette {
+        self.to
+    }
+
+    /// Advances by `step` (a fraction of the fade) and returns the colours to show.
+    pub fn advance(&mut self, step: f32) -> Palette {
+        self.p = (self.p + step).min(1.0);
+        if self.done() {
+            self.to
+        } else {
+            Palette::lerp(&self.from, &self.to, crate::ui::anim::ease_out_cubic(self.p))
         }
-        for_fields!(go);
-        d
+    }
+
+    pub fn done(&self) -> bool {
+        self.p >= 1.0
     }
 }
 
@@ -330,17 +380,20 @@ pub fn apply(ctx: &Context, p: &Palette) {
     v.extreme_bg_color = p.input;
     v.faint_bg_color = p.surface2;
     v.code_bg_color = p.surface2;
-    v.window_stroke = Stroke::new(1.0f32, p.border);
-    v.window_corner_radius = CornerRadius::same(12);
-    v.menu_corner_radius = CornerRadius::same(10);
+    v.window_stroke = Stroke::new(2.0f32, p.border);
+    v.window_corner_radius = CornerRadius::same(6);
+    v.menu_corner_radius = CornerRadius::same(super::widgets::RADIUS as u8);
     v.window_shadow = Shadow { offset: [0, 10], blur: 28, spread: 0, color: p.shadow };
     v.popup_shadow = Shadow { offset: [0, 6], blur: 18, spread: 0, color: p.shadow };
     v.selection.bg_fill = lerp_color(p.input, p.accent, 0.45);
     v.selection.stroke = Stroke::new(1.0f32, p.text);
     v.hyperlink_color = p.accent;
+    // Menu items that delete, and egui's own error text: the theme's red, not egui's.
+    v.error_fg_color = p.danger;
+    v.warn_fg_color = p.warning;
     v.text_cursor.stroke = Stroke::new(2.0f32, p.accent);
 
-    let r = CornerRadius::same(6);
+    let r = CornerRadius::same(super::widgets::RADIUS as u8);
     // Upright rounded slider handles: a grip to drag, not a box to tick (see
     // `widgets::named_slider`).
     v.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: super::widgets::SLIDER_HANDLE_ASPECT };
@@ -353,19 +406,19 @@ pub fn apply(ctx: &Context, p: &Palette) {
 
     w.inactive.bg_fill = p.surface2;
     w.inactive.weak_bg_fill = p.surface2;
-    w.inactive.bg_stroke = Stroke::new(1.0f32, p.border);
+    w.inactive.bg_stroke = Stroke::new(2.0f32, p.border);
     w.inactive.fg_stroke = Stroke::new(1.0f32, p.text);
     w.inactive.corner_radius = r;
 
     w.hovered.bg_fill = lerp_color(p.surface2, p.accent, 0.2);
     w.hovered.weak_bg_fill = lerp_color(p.surface2, p.accent, 0.14);
-    w.hovered.bg_stroke = Stroke::new(1.0f32, lerp_color(p.border, p.accent, 0.6));
+    w.hovered.bg_stroke = Stroke::new(2.0f32, lerp_color(p.border, p.accent, 0.6));
     w.hovered.fg_stroke = Stroke::new(1.5f32, p.text);
     w.hovered.corner_radius = r;
 
     w.active.bg_fill = lerp_color(p.surface2, p.accent, 0.35);
     w.active.weak_bg_fill = lerp_color(p.surface2, p.accent, 0.25);
-    w.active.bg_stroke = Stroke::new(1.0f32, p.accent);
+    w.active.bg_stroke = Stroke::new(2.0f32, p.accent);
     w.active.fg_stroke = Stroke::new(2.0f32, p.text);
     w.active.corner_radius = r;
 
@@ -441,11 +494,41 @@ mod contrast_tests {
                 let danger_fill = fill_under(p.danger, Color32::WHITE);
                 check("white on danger button".into(), Color32::WHITE, danger_fill, 4.5);
                 check("white on hovered danger button".into(), Color32::WHITE, fill_hover(danger_fill, Color32::WHITE), 4.5);
+                // Queue lines and their stations are graphics: 3:1 where they are drawn.
+                for q in 1..=5 {
+                    for (bn, b) in [("bg", p.bg), ("sidebar", p.sidebar), ("surface", p.surface)] {
+                        check(format!("queue {q} line on {bn}"), queue_color(&p, q + 1), b, 3.0);
+                    }
+                }
                 check("focus ring (accent_text) on bg".into(), p.accent_text, p.bg, 3.0);
                 check("on_accent on accent_fill".into(), p.on_accent, p.accent_fill, 4.5);
                 check("on_accent on hovered accent_fill".into(), p.on_accent, p.accent_fill_hover(), 4.5);
             }
         }
         assert!(fails.is_empty(), "{} pairs below WCAG AA:\n{}", fails.len(), fails.join("\n"));
+    }
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::*;
+
+    /// However fast the frames come, the last step is as small as the ones before it.
+    #[test]
+    fn a_theme_fade_ends_without_a_snap() {
+        let dark = Palette::for_theme(ThemeId::Graphite, ACCENTS[0].1, true);
+        let light = Palette::for_theme(ThemeId::Daylight, ACCENTS[0].1, true);
+        for hz in [30.0, 60.0, 144.0, 240.0, 1000.0] {
+            let mut fade = ThemeFade::new(dark, light);
+            let mut seen = vec![dark.bg.r()];
+            while !fade.done() {
+                seen.push(fade.advance(1.0 / hz / THEME_FADE).bg.r());
+            }
+            assert_eq!(seen.last(), Some(&light.bg.r()));
+            let steps: Vec<i32> = seen.windows(2).map(|w| i32::from(w[1]) - i32::from(w[0])).collect();
+            assert!(steps.iter().all(|s| *s >= 0), "{hz} Hz: went back");
+            let last = steps.iter().rev().find(|s| **s != 0).copied().unwrap_or(0);
+            assert!(last <= 2, "{hz} Hz: ended on a step of {last}");
+        }
     }
 }
