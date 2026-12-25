@@ -71,3 +71,18 @@
 | Bilah judul ringkas | Aktif secara bawaan: bilah judul sistem diganti bilah milik aplikasi dengan minimalkan/maksimalkan/tutup, seret untuk memindahkan, klik ganda untuk memaksimalkan dan tepi untuk mengubah ukuran |
 
 Animasi dipakai untuk menunjukkan sebab dan akibat: bintang mengalir di belakang logo saat mengunduh, dialog membesar dari titik yang diklik, kartu melayang dari **Unduh** ke baris baru, baris yang dihapus terbang ke tempat sampah, tombol putar dan jeda saling berubah bentuk, hasil checksum muncul seperti stempel, kecepatan tertinggi baru mendapat kilau "Rekor baru", dan ikon sedikit bereaksi terhadap kursor dan klik. Semua animasi melewati [src/ui/anim.rs](../src/ui/anim.rs), sehingga **Pengaturan → Tampilan → Kecepatan animasi / Kurangi gerakan** mengatur semuanya. Jika efek animasi dimatikan di Windows, Kurangi gerakan aktif dengan sendirinya.
+
+## Ekstensi peramban
+
+Fungsinya:
+
+- **Menangkap unduhan.** Saat Anda mengklik tautan unduhan yang jenisnya ada di daftar (zip, exe, mp4, pdf…) atau berukuran lebih dari 25 MB, unduhan peramban dibatalkan dan tautan terbuka di dialog *Unduhan baru* Downtrail, beserta cookie halaman. Jika aplikasi tidak berjalan, peramban tetap mengunduhnya.
+- **Menu konteks.** *Unduh tautan dengan Downtrail*, *Unduh media dengan Downtrail* (gambar, video, audio) dan *Unduh semua tautan di halaman ini…*
+- **Popup.** Menunjukkan status koneksi, sakelar penangkapan, kotak untuk mengirim tautan, dan tombol untuk mengirim semua tautan yang dapat diunduh di halaman saat ini.
+- **Video dan aliran di halaman ini.** Popup menampilkan berkas video yang diputar halaman (termasuk di pemutar tersemat) dan aliran yang dimuat per potongan (HLS dan DASH), masing-masing dengan tombol Unduh; Downtrail mengambil aliran sendiri. Saat paket video menyala, **Kirim video halaman ini** mengirim tautan halaman agar Downtrail mencari videonya. Peramban Chromium menyembunyikan tombol itu di YouTube; Firefox menampilkannya.
+- **Tombol Unduh video.** Di samping setiap pemutar video di halaman, tidak pernah menutupinya, dengan warna halaman itu; × menyembunyikannya, dan halaman opsi bisa mematikannya. Peramban Chromium tidak menampilkannya di YouTube.
+- **Tautan dalam pilihan.** Pilih teks yang berisi tautan, klik kanan dan pilih *Unduh tautan dalam pilihan*.
+- **Checksum dari halaman.** Saat mengirim tautan, atau semua tautan di halaman, ekstensi mencari checksum yang ditampilkan di samping setiap tautan atau di baris yang menyebut nama berkasnya, dan hanya meneruskan hash tersebut agar Downtrail dapat memeriksa berkas yang selesai. Jika tidak jelas hash mana milik suatu berkas (beberapa hash di sampingnya, atau satu hash untuk dua tautan), berkas itu tidak mendapat checksum.
+- **Halaman opsi.** Port aplikasi, jenis berkas, ambang ukuran, situs yang dikecualikan dan berbagi cookie.
+
+<a id="install-unpacked"></a>

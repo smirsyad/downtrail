@@ -71,3 +71,18 @@
 | Barra de título compacta | Activada de forma predeterminada: la barra de título del sistema se sustituye por una propia con minimizar/maximizar/cerrar, arrastrar para mover, doble clic para maximizar y bordes para cambiar el tamaño |
 
 El movimiento sirve para mostrar causa y efecto: las estrellas fluyen tras el logotipo mientras descargas, los diálogos crecen desde donde hiciste clic, una tarjeta vuela de **Descargar** a la fila nueva, las filas eliminadas vuelan a la papelera, reproducir y pausar se transforman entre sí, el resultado de la suma aparece como un sello, una nueva velocidad máxima recibe un destello "Nuevo récord" y los iconos reaccionan un poco al cursor y a los clics. Todas las animaciones pasan por [src/ui/anim.rs](../src/ui/anim.rs), así que **Configuración → Apariencia → Velocidad de animación / Reducir movimiento** las controla todas. Si los efectos de animación están desactivados en Windows, Reducir movimiento se activa solo.
+
+## Extensión de navegador
+
+Qué hace:
+
+- **Captura descargas.** Al hacer clic en un enlace de descarga cuyo tipo está en la lista (zip, exe, mp4, pdf…) o que pesa más de 25 MB, se cancela la descarga del navegador y el enlace se abre en el diálogo *Nueva descarga* de Downtrail, con las cookies de la página. Si la aplicación no está abierta, el navegador descarga como siempre.
+- **Menú contextual.** *Descargar enlace con Downtrail*, *Descargar contenido multimedia con Downtrail* (imágenes, vídeo, audio) y *Descargar todos los enlaces de esta página…*
+- **Ventana emergente.** Muestra el estado de la conexión, un interruptor de captura, un cuadro para enviar un enlace y un botón para enviar todos los enlaces descargables de la página actual.
+- **Vídeos y flujos de esta página.** La ventana emergente lista los archivos de vídeo que reproduce la página (también en reproductores incrustados) y los flujos que carga por fragmentos (HLS y DASH), cada uno con un botón Descargar; Downtrail descarga los flujos por sí mismo. Con el paquete de vídeo activado, **Enviar el vídeo de esta página** manda el enlace de la página para que Downtrail busque el vídeo. Los navegadores Chromium ocultan ese botón en YouTube; Firefox lo muestra.
+- **Botón Descargar vídeo.** Junto a cada reproductor de vídeo de la página, nunca encima, con los colores de la página; × lo oculta y en las opciones se puede desactivar. Los navegadores Chromium no lo muestran en YouTube.
+- **Enlaces de la selección.** Selecciona texto que contenga enlaces, haz clic derecho y elige *Descargar enlaces de la selección*.
+- **Sumas de comprobación de la página.** Al enviar un enlace, o todos los de una página, busca en esa página la suma que aparece junto a cada enlace o en una línea con el nombre del archivo, y solo envía esos hashes para que Downtrail compruebe los archivos terminados. Si no puede saber qué hash corresponde a un archivo (varios junto a él, o uno compartido por dos enlaces), ese archivo se queda sin suma.
+- **Página de opciones.** Puerto de la aplicación, tipos de archivo, tamaño mínimo, sitios excluidos y uso compartido de cookies.
+
+<a id="install-unpacked"></a>

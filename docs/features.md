@@ -74,3 +74,18 @@
 | Compact title bar | On by default: the OS title bar is replaced by the app’s own bar with minimize/maximize/close, drag to move, double-click to maximize and resize edges |
 
 Motion is there to show cause and effect: stars stream behind the logo while you download, dialogs grow from where you clicked, a card flies from **Download** into the new row, removed rows fly into the bin, play and pause morph into each other, a checksum result stamps in, a new top speed gets a "New best" glint, and icons react a little to hover and clicks. Every animation goes through [src/ui/anim.rs](../src/ui/anim.rs), so **Settings → Appearance → Animation speed / Reduce motion** controls all of them. Reduce motion is on by itself when animation effects are off in Windows.
+
+## Browser extension
+
+What it does:
+
+- **Captures downloads.** When you click a download link whose type is in the list (zip, exe, mp4, pdf…) or that is larger than 25 MB, the browser download is cancelled and the link opens in Downtrail's *New download* dialog, together with the page's cookies. If the app isn't running, the browser keeps the download.
+- **Context menu.** *Download link with Downtrail*, *Download media with Downtrail* (images, video, audio) and *Download all links on this page…*, which sends every file link on the page to a list in Downtrail; links of types not in your list come unticked.
+- **Opens the app.** Sending a link from the menu or the popup while Downtrail isn't running opens it first (the browser asks once), then hands the link over. Captured downloads never open it. Switchable in the options.
+- **Start without asking.** With Settings → Integration → "Start downloads from the browser without asking" on in the app, a single link from the extension starts right away, with Undo. Off by default.
+- **Popup.** Shows the connection status (with an Open Downtrail button when the app isn't running), a capture on/off switch, a button that lets just the next download stay in the browser, a box to send a link, and a button to send every downloadable link on the current page.
+- **Download video button.** A button beside each video player on a page, never over it, in the page's own colours; × hides it, and the options page turns it off. Chromium browsers leave it off YouTube.
+- **Videos and streams on this page.** The popup lists the video files the page plays (also inside embedded players) and the streams it loads in pieces (HLS and DASH), with a Download button each; Downtrail fetches streams itself. With the video pack on, **Send this page's video** sends the page's link for Downtrail to find the video. Chromium browsers hide that button on YouTube; Firefox shows it.
+- **Links in a selection.** Select text that contains links, right-click and choose *Download links in selection*.
+- **Checksums from the page.** When it sends a link, or all links on a page, it looks on that page for the checksum shown next to each link or on a line naming its file, and passes just those hashes along, so Downtrail can check the finished files. If it can't tell which hash belongs to a file (several next to it, or one shared by two links), that file gets none.
+- **Options page.** App port, opening the app when it isn't running, file types, size threshold, a size below which files stay in the browser, excluded sites and cookie sharing.

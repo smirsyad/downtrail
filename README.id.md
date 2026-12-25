@@ -1,39 +1,44 @@
 <p align="center"><a href="README.md">English</a> · <b>Bahasa Indonesia</b> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
-<p align="center"><img src="assets/readme/logo.svg" width="112" alt="Logo Downtrail"></p>
-
-<h1 align="center">Downtrail</h1>
+<h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">Pengelola unduhan multi-koneksi yang cepat untuk desktop, dengan antarmuka beranimasi dan ekstensi peramban pendamping.</p>
 
 Downtrail ditulis dengan Rust. Fiturnya mengikuti [AB Download Manager](https://github.com/amir1376/ab-download-manager), dengan desain sendiri. Dibangun dengan **egui/eframe** (antarmuka) serta **tokio** + **reqwest** (jaringan, TLS rustls).
 
 Sebelum versi 0.3.0, Downtrail bernama **ByteRush**; pembaruan tetap mempertahankan daftar unduhan dan pengaturan Anda.
 
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Unduh
 
-Downtrail 0.4.3 untuk Windows 10 dan 11 (x64).
+Downtrail 0.5.0 untuk Windows 10 dan 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe">Penginstal</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-setup-x64.exe">Penginstal</a></b><br>
       <sub>8,2 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip">Zip portabel</a></b><br>
-      <sub>8,8 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-windows-x64.zip">Zip portabel</a></b><br>
+      <sub>9,0 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Add-on Firefox</a></b><br>
-      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
+      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/downtrail-extension-chrome-0.1.13.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
     </td>
   </tr>
 </table>
 
 Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi terbaru di tempat yang sama. Versi lama dan checksum ada di [halaman rilis](https://github.com/smirsyad/downtrail/releases).
+
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail 48 detik yang digambar seperti peta transit: menambahkan tautan, hingga 32 koneksi, daftar unduhan, antrean, kualitas video, dan ekstensi peramban." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 48 dtk)</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Sorotan fitur
 
@@ -42,17 +47,11 @@ Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi
 - **Ekstensi peramban.** Chrome, Edge, dan Firefox mengirim unduhan beserta cookie halaman, menampilkan video dan aliran yang diputar halaman, dan mengirim tautan dalam teks yang dipilih.
 - **Antrean dan penjadwal.** Antrean sebanyak yang Anda mau dengan jam masing-masing, batas kecepatan per antrean atau per unduhan, batas untuk jam tertentu, dan waktu mulai untuk satu unduhan.
 - **Memeriksa hasil unduhan.** Menemukan checksum yang dipublikasikan situs dan memverifikasi berkas. Pemindaian Microsoft Defender opsional, serta Mark of the Web agar SmartScreen tetap memeriksanya.
-- **Tambah apa saja.** Tempel banyak tautan, tulis rentang (`photo[001-120].jpg`), pakai FTP, atau tautan berbagi Google Drive, Dropbox dan SharePoint. Centang yang Anda mau dari daftar yang memuat ukuran dan kotak filter.
-- **Rapi setelahnya.** Mengekstrak `.zip`, `.7z`, `.rar` dan `.tar`. Kategori, tag, tampilan tersimpan, aksi "Saat selesai" per unduhan, dan `Ctrl+K` untuk menemukan perintah apa pun.
-- **Privat.** Tanpa akun, tanpa analitik. Statistik pemakaian tetap di PC Anda, kata sandi situs disimpan di Windows Credential Manager, dan paket video tetap mati sampai Anda menyalakannya.
-- **Ringan.** Sekitar 200 MB saat jendela terbuka, 2 sampai 20 MB di baki, dan tetap gesit dengan 30.000 unduhan dalam daftar ([angkanya](docs/development.id.md#performance)).
-- **Dibuat untuk dipakai tiap hari.** 8 tema, gerak yang menjelaskan apa yang terjadi (dan berhenti dengan Kurangi gerakan), 7 bahasa, dukungan pembaca layar, dan mode portabel.
 - **Terbaca sekilas.** Garis di sisi daftar menunjukkan apa yang sedang dilakukan tiap unduhan: memeriksa atau mengekstrak, menunggu untuk mencoba lagi, menghitung mundur ke waktu mulai, atau berjalan di luar tampilan. Yang selesai menampilkan lama waktu dan kecepatan rata-rata, dengan suara opsional.
 
 Semua fitur tercantum di [Fitur](docs/features.id.md).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail selama 60 detik: satu koneksi dibanding delapan, daftar pada garis jejaknya, panel detail, memilih kualitas video, semua berkas di satu halaman, antrean dan penjadwal, pemakaian unduhan, serta beralih antara tema gelap dan terang. Teks di video berbahasa Inggris." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 60 dtk)</a></p>
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Tangkapan layar
 
@@ -69,7 +68,7 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Halaman penggunaan unduhan 30 hari terakhir: total, rata-rata harian, grafik per hari, situs teratas, jenis berkas dan jam tersibuk."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Pengaturan dengan kotak pencarian dan tab Umum, Jaringan, Tampilan, Integrasi, Aturan, Video dan Tentang; tab Umum dikelompokkan dengan judul: Aplikasi (bahasa, perilaku saat ditutup, mulai bersama Windows, tautan yang disalin), lalu Penyimpanan berkas."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Pengaturan dengan kotak pencarian dan halaman-halamannya sebagai halte di sisi kiri; halaman Umum terbuka."></td>
   </tr>
   <tr>
     <td align="center">Berapa banyak yang diunduh, dari mana, apa saja, dan kapan</td>
@@ -84,28 +83,21 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
 </table>
 
 <a id="browser-extension"></a>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Ekstensi peramban
 
 Folder [extension/](extension) berisi ekstensi Manifest V3 untuk Chrome, Edge, Brave, Opera dan peramban Chromium lainnya. Firefox (140 atau lebih baru) memakai paket dengan background script alih-alih service worker (lihat di bawah).
 
-Fungsinya:
+Semua fitur tercantum di [Fitur](docs/features.id.md).
 
-- **Menangkap unduhan.** Saat Anda mengklik tautan unduhan yang jenisnya ada di daftar (zip, exe, mp4, pdf…) atau berukuran lebih dari 25 MB, unduhan peramban dibatalkan dan tautan terbuka di dialog *Unduhan baru* Downtrail, beserta cookie halaman. Jika aplikasi tidak berjalan, peramban tetap mengunduhnya.
-- **Menu konteks.** *Unduh tautan dengan Downtrail*, *Unduh media dengan Downtrail* (gambar, video, audio) dan *Unduh semua tautan di halaman ini…*
-- **Popup.** Menunjukkan status koneksi, sakelar penangkapan, kotak untuk mengirim tautan, dan tombol untuk mengirim semua tautan yang dapat diunduh di halaman saat ini.
-- **Video dan aliran di halaman ini.** Popup menampilkan berkas video yang diputar halaman (termasuk di pemutar tersemat) dan aliran yang dimuat per potongan (HLS dan DASH), masing-masing dengan tombol Unduh; Downtrail mengambil aliran sendiri. Saat paket video menyala, **Kirim video halaman ini** mengirim tautan halaman agar Downtrail mencari videonya. Peramban Chromium menyembunyikan tombol itu di YouTube; Firefox menampilkannya.
-- **Tombol Unduh video.** Di samping setiap pemutar video di halaman, tidak pernah menutupinya, dengan warna halaman itu; × menyembunyikannya, dan halaman opsi bisa mematikannya. Peramban Chromium tidak menampilkannya di YouTube.
-- **Tautan dalam pilihan.** Pilih teks yang berisi tautan, klik kanan dan pilih *Unduh tautan dalam pilihan*.
-- **Checksum dari halaman.** Saat mengirim tautan, atau semua tautan di halaman, ekstensi mencari checksum yang ditampilkan di samping setiap tautan atau di baris yang menyebut nama berkasnya, dan hanya meneruskan hash tersebut agar Downtrail dapat memeriksa berkas yang selesai. Jika tidak jelas hash mana milik suatu berkas (beberapa hash di sampingnya, atau satu hash untuk dua tautan), berkas itu tidak mendapat checksum.
-- **Halaman opsi.** Port aplikasi, jenis berkas, ambang ukuran, situs yang dikecualikan dan berbagi cookie.
-
-<a id="install-unpacked"></a>
 ### Pasang (tanpa paket)
 
 **Chrome / Edge / Brave**
 1. Buka `chrome://extensions` (atau `edge://extensions`).
 2. Aktifkan **Mode pengembang**.
-3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip) dari rilis, atau pakai folder `extension` dari repositori.
+3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.5.0/downtrail-extension-chrome-0.1.13.zip) dari rilis, atau pakai folder `extension` dari repositori.
 4. Sematkan ikon Downtrail di bilah alat.
 
 **Firefox**
@@ -126,6 +118,9 @@ Ekstensi berkomunikasi dengan aplikasi di `http://127.0.0.1:15160`. Jika Anda me
 - Tidak ada yang diunduh tanpa konfirmasi Anda di aplikasi.
 
 <a id="using-the-app"></a>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Menggunakan aplikasi
 
 - **Tambah**: `Ctrl+N`, tombol **Tambah**, tempel tautan di mana saja di jendela (`Ctrl+V`), atau seret tautan atau berkas tautan ke jendela
@@ -149,10 +144,14 @@ curl -X POST http://127.0.0.1:15160/add -d '{"url":"https://example.com/file.zip
 
 Jika Downtrail sudah berjalan, tautan dikirim ke sana; jika belum, aplikasi dimulai dengan tautan di dialog Unduhan baru. Penginstal juga menambahkan Downtrail ke menu **Kirim ke** di Explorer (pilih pintasan `.url` atau daftar tautan → Kirim ke → Downtrail).
 
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Selengkapnya
 
 - [Fitur](docs/features.id.md): semua yang bisa dilakukan Downtrail, per bidang
 - [Pengembangan](docs/development.id.md): membangun dari kode sumber, penginstal, struktur kode, pengemasan ekstensi, angka performa, menambah bahasa, merek
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Lisensi
 

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Downtrail Download Manager",
   "short_name": "Downtrail",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "icons": {

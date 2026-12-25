@@ -71,3 +71,18 @@
 | Kompakte Titelleiste | Standardmäßig an: Die Titelleiste des Systems wird durch eine eigene mit Minimieren/Maximieren/Schließen ersetzt, Ziehen zum Verschieben, Doppelklick zum Maximieren und Ränder zum Ändern der Größe |
 
 Bewegung zeigt Ursache und Wirkung: Sterne strömen hinter dem Logo, während du lädst, Dialoge wachsen aus der Stelle, an der du geklickt hast, eine Karte fliegt von **Herunterladen** in die neue Zeile, entfernte Zeilen fliegen in den Papierkorb, Abspielen und Pause gehen ineinander über, ein Prüfsummenergebnis erscheint wie ein Stempel, ein neues Höchsttempo bekommt ein „Neuer Rekord“-Glitzern, und Symbole reagieren leicht auf Zeiger und Klicks. Jede Animation läuft über [src/ui/anim.rs](../src/ui/anim.rs), daher steuert **Einstellungen → Darstellung → Animationstempo / Bewegung reduzieren** alle. Sind die Animationseffekte in Windows ausgeschaltet, ist „Bewegung reduzieren“ von selbst an.
+
+## Browser-Erweiterung
+
+Was sie tut:
+
+- **Fängt Downloads ab.** Klickst du einen Downloadlink, dessen Typ in der Liste steht (zip, exe, mp4, pdf …) oder der größer als 25 MB ist, wird der Browser-Download abgebrochen und der Link im Dialog *Neuer Download* von Downtrail geöffnet, samt Cookies der Seite. Läuft die App nicht, lädt der Browser wie gewohnt.
+- **Kontextmenü.** *Link mit Downtrail herunterladen*, *Medien mit Downtrail herunterladen* (Bilder, Video, Audio) und *Alle Links dieser Seite herunterladen …*
+- **Popup.** Zeigt den Verbindungsstatus, einen Schalter fürs Abfangen, ein Feld zum Senden eines Links und eine Schaltfläche, die alle herunterladbaren Links der aktuellen Seite sendet.
+- **Videos und Streams auf dieser Seite.** Das Popup listet die Videodateien, die die Seite abspielt (auch in eingebetteten Playern), und die Streams, die sie in Stücken lädt (HLS und DASH), jeweils mit einer Download-Schaltfläche; Downtrail holt Streams selbst. Bei eingeschaltetem Videopaket schickt **Video dieser Seite senden** den Link der Seite, damit Downtrail das Video findet. Chromium-Browser blenden diese Schaltfläche auf YouTube aus; Firefox zeigt sie.
+- **Schaltfläche „Video herunterladen“.** Neben jedem Videoplayer einer Seite, nie darüber, in den Farben der Seite; × blendet sie aus, in den Optionen lässt sie sich abschalten. Chromium-Browser zeigen sie auf YouTube nicht.
+- **Links in der Auswahl.** Text mit Links markieren, rechtsklicken und *Links in der Auswahl herunterladen* wählen.
+- **Prüfsummen von der Seite.** Beim Senden eines Links oder aller Links einer Seite sucht sie auf der Seite nach der Prüfsumme neben jedem Link oder in einer Zeile mit dem Dateinamen und gibt nur diese Hashes weiter, damit Downtrail die fertigen Dateien prüfen kann. Ist unklar, welcher Hash zu einer Datei gehört (mehrere daneben oder einer für zwei Links), bekommt die Datei keinen.
+- **Optionsseite.** Port der App, Dateitypen, Größenschwelle, ausgenommene Seiten und Cookie-Weitergabe.
+
+<a id="install-unpacked"></a>

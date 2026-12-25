@@ -71,3 +71,18 @@
 | Barre de titre compacte | Activée par défaut : la barre de titre du système est remplacée par celle de l'application, avec réduire/agrandir/fermer, glisser pour déplacer, double-clic pour agrandir et bords pour redimensionner |
 
 Le mouvement sert à montrer la cause et l'effet : des étoiles défilent derrière le logo pendant un téléchargement, les fenêtres s'ouvrent depuis l'endroit cliqué, une carte vole de **Télécharger** vers la nouvelle ligne, les lignes retirées s'envolent vers la corbeille, lecture et pause se transforment l'une en l'autre, le résultat d'une somme apparaît comme un tampon, une nouvelle vitesse record reçoit un éclat « Nouveau record », et les icônes réagissent légèrement au survol et aux clics. Toutes les animations passent par [src/ui/anim.rs](../src/ui/anim.rs), donc **Paramètres → Apparence → Vitesse des animations / Réduire les animations** les règle toutes. Si les effets d'animation sont désactivés dans Windows, Réduire les animations s'active tout seul.
+
+## Extension de navigateur
+
+Ce qu'elle fait :
+
+- **Capture les téléchargements.** Quand vous cliquez sur un lien dont le type est dans la liste (zip, exe, mp4, pdf…) ou qui dépasse 25 Mo, le téléchargement du navigateur est annulé et le lien s'ouvre dans la fenêtre *Nouveau téléchargement* de Downtrail, avec les cookies de la page. Si l'application n'est pas lancée, le navigateur télécharge comme d'habitude.
+- **Menu contextuel.** *Télécharger le lien avec Downtrail*, *Télécharger le média avec Downtrail* (images, vidéo, audio) et *Télécharger tous les liens de cette page…*
+- **Fenêtre de l'extension.** Montre l'état de la connexion, un interrupteur de capture, un champ pour envoyer un lien et un bouton pour envoyer tous les liens téléchargeables de la page.
+- **Vidéos et flux de cette page.** La fenêtre liste les fichiers vidéo lus par la page (y compris dans des lecteurs intégrés) et les flux qu'elle charge par morceaux (HLS et DASH), chacun avec un bouton Télécharger ; Downtrail récupère les flux lui-même. Avec le pack vidéo activé, **Envoyer la vidéo de cette page** envoie le lien de la page pour que Downtrail trouve la vidéo. Les navigateurs Chromium masquent ce bouton sur YouTube ; Firefox l'affiche.
+- **Bouton Télécharger la vidéo.** À côté de chaque lecteur vidéo de la page, jamais dessus, aux couleurs de la page ; × le masque et les options permettent de le désactiver. Les navigateurs Chromium ne l'affichent pas sur YouTube.
+- **Liens de la sélection.** Sélectionnez du texte contenant des liens, faites un clic droit et choisissez *Télécharger les liens de la sélection*.
+- **Sommes de contrôle de la page.** En envoyant un lien, ou tous les liens d'une page, elle cherche sur la page la somme affichée à côté de chaque lien ou sur une ligne qui nomme son fichier, et ne transmet que ces hashes, pour que Downtrail vérifie les fichiers terminés. S'il est impossible de savoir quel hash correspond à un fichier (plusieurs à côté, ou un seul pour deux liens), ce fichier n'en reçoit pas.
+- **Page d'options.** Port de l'application, types de fichiers, seuil de taille, sites exclus et partage des cookies.
+
+<a id="install-unpacked"></a>

@@ -1,39 +1,44 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <b>Deutsch</b> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
-<p align="center"><img src="assets/readme/logo.svg" width="112" alt="Downtrail-Logo"></p>
-
-<h1 align="center">Downtrail</h1>
+<h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">Ein schneller Download-Manager mit mehreren Verbindungen für den Desktop, mit animierter Oberfläche und passender Browser-Erweiterung.</p>
 
 Downtrail ist in Rust geschrieben. Der Funktionsumfang orientiert sich am [AB Download Manager](https://github.com/amir1376/ab-download-manager), mit eigenem Design. Gebaut mit **egui/eframe** (Oberfläche) sowie **tokio** + **reqwest** (Netzwerk, TLS mit rustls).
 
 Bis Version 0.3.0 hieß Downtrail **ByteRush**; beim Aktualisieren bleiben Downloadliste und Einstellungen erhalten.
 
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Download
 
-Downtrail 0.4.3 für Windows 10 und 11 (x64).
+Downtrail 0.5.0 für Windows 10 und 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-setup-x64.exe">Installer</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-setup-x64.exe">Installer</a></b><br>
       <sub>8,2 MB. Trägt Downtrail ins Startmenü und in „Senden an“ ein. Aktualisiert sich über Einstellungen → Über.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/Downtrail-0.4.3-windows-x64.zip">Portables ZIP</a></b><br>
-      <sub>8,8 MB. Ohne Installation: entpacken und Downtrail.exe starten. Für einen USB-Stick eine leere Datei namens <code>portable</code> daneben anlegen.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-windows-x64.zip">Portables ZIP</a></b><br>
+      <sub>9,0 MB. Ohne Installation: entpacken und Downtrail.exe starten. Für einen USB-Stick eine leere Datei namens <code>portable</code> daneben anlegen.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox-Add-on</a></b><br>
-      <sub>Aus Firefox Add-ons. Für Chrome, Edge und andere Chromium-Browser gibt es das <a href="https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip">Erweiterungs-ZIP</a> (<a href="#install-unpacked">Installation</a>).</sub>
+      <sub>Aus Firefox Add-ons. Für Chrome, Edge und andere Chromium-Browser gibt es das <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/downtrail-extension-chrome-0.1.13.zip">Erweiterungs-ZIP</a> (<a href="#install-unpacked">Installation</a>).</sub>
     </td>
   </tr>
 </table>
 
 Schon installiert? Einstellungen → Über → **Jetzt aktualisieren** installiert die neueste Version an derselben Stelle. Ältere Versionen und Prüfsummen stehen auf der [Release-Seite](https://github.com/smirsyad/downtrail/releases).
+
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Ein 48-sekündiger Rundgang durch Downtrail, gezeichnet wie ein Liniennetzplan: Link hinzufügen, bis zu 32 Verbindungen, die Liste, Warteschlangen, Videoqualität und die Browser-Erweiterung." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Mit Ton ansehen (MP4, 48 s)</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Highlights
 
@@ -42,17 +47,11 @@ Schon installiert? Einstellungen → Über → **Jetzt aktualisieren** installie
 - **Browser-Erweiterung.** Chrome, Edge und Firefox senden Downloads mit den Cookies der Seite, zeigen die Videos und Streams einer Seite und senden die Links aus markiertem Text.
 - **Warteschlangen und Zeitplan.** Beliebig viele Warteschlangen mit eigenen Zeiten, Tempolimits pro Warteschlange oder pro Download, ein Limit für bestimmte Stunden und eine Startzeit für einen einzelnen Download.
 - **Prüft, was es speichert.** Findet die Prüfsumme, die eine Seite veröffentlicht, und prüft die Datei. Optional ein Scan mit Microsoft Defender und die Mark of the Web, damit SmartScreen sie weiter prüft.
-- **Alles hinzufügen.** Viele Links einfügen, einen Bereich angeben (`photo[001-120].jpg`), FTP nutzen oder Freigabelinks von Google Drive, Dropbox und SharePoint. In einer Liste mit Größen und Filterfeld hakst du ab, was du willst.
-- **Aufgeräumt danach.** Entpackt `.zip`, `.7z`, `.rar` und `.tar`. Kategorien, Tags, gespeicherte Ansichten, pro Download eine Aktion für „Wenn fertig“ und `Strg+K`, um jeden Befehl zu finden.
-- **Privat.** Kein Konto, keine Analyse. Nutzungsstatistiken bleiben auf deinem PC, Passwörter für Seiten landen in der Windows-Anmeldeinformationsverwaltung, und das Videopaket bleibt aus, bis du es einschaltest.
-- **Leicht.** Etwa 200 MB bei offenem Fenster, 2 bis 20 MB im Infobereich, und mit 30.000 Downloads in der Liste immer noch flott ([die Zahlen](docs/development.de.md#performance)).
-- **Für den Alltag gemacht.** 8 Designs, Bewegung, die erklärt, was passiert ist (und mit „Bewegung reduzieren“ aufhört), 7 Sprachen, Unterstützung für Screenreader und ein portabler Modus.
 - **Auf einen Blick.** Die Linie neben der Liste zeigt, was jeder Download gerade tut: prüfen oder entpacken, auf den nächsten Versuch warten, auf die Startzeit herunterzählen oder außerhalb der Ansicht laufen. Fertige zeigen die Dauer und das Durchschnittstempo, auf Wunsch mit Ton.
 
 Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="60-sekündiger Rundgang durch Downtrail: eine Verbindung gegen acht, die Liste an ihrer Spur, der Detailbereich, die Wahl der Videoqualität, alle Dateien einer Seite, Warteschlangen und Zeitplaner, Datenverbrauch und der Wechsel zwischen dunkel und hell. Die Texte im Video sind auf Englisch." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">Mit Ton ansehen (MP4, 60 s)</a></p>
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Screenshots
 
@@ -69,7 +68,7 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/usage.png" alt="Download-Verbrauch der letzten 30 Tage: Summen, Tagesdurchschnitt, ein Balken pro Tag, die wichtigsten Seiten, Dateitypen und aktivste Stunden."></td>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="Einstellungen mit Suchfeld und den Reitern Allgemein, Netzwerk, Darstellung, Integration, Regeln, Video und Über; der Reiter Allgemein ist in Gruppen mit Überschriften geteilt: App (Sprache, Verhalten beim Schließen, Start mit Windows, kopierte Links), dann Dateien speichern."></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Einstellungen mit Suchfeld; die Seiten stehen als Haltestellen links, die Seite „Allgemein“ ist geöffnet."></td>
   </tr>
   <tr>
     <td align="center">Wie viel du heruntergeladen hast, woher, was und wann</td>
@@ -84,28 +83,21 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 </table>
 
 <a id="browser-extension"></a>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Browser-Erweiterung
 
 Der Ordner [extension/](extension) enthält eine Manifest-V3-Erweiterung für Chrome, Edge, Brave, Opera und andere Chromium-Browser. Firefox (ab 140) nutzt ein Paket mit Hintergrundskripten statt eines Service Workers (siehe unten).
 
-Was sie tut:
+Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
-- **Fängt Downloads ab.** Klickst du einen Downloadlink, dessen Typ in der Liste steht (zip, exe, mp4, pdf …) oder der größer als 25 MB ist, wird der Browser-Download abgebrochen und der Link im Dialog *Neuer Download* von Downtrail geöffnet, samt Cookies der Seite. Läuft die App nicht, lädt der Browser wie gewohnt.
-- **Kontextmenü.** *Link mit Downtrail herunterladen*, *Medien mit Downtrail herunterladen* (Bilder, Video, Audio) und *Alle Links dieser Seite herunterladen …*
-- **Popup.** Zeigt den Verbindungsstatus, einen Schalter fürs Abfangen, ein Feld zum Senden eines Links und eine Schaltfläche, die alle herunterladbaren Links der aktuellen Seite sendet.
-- **Videos und Streams auf dieser Seite.** Das Popup listet die Videodateien, die die Seite abspielt (auch in eingebetteten Playern), und die Streams, die sie in Stücken lädt (HLS und DASH), jeweils mit einer Download-Schaltfläche; Downtrail holt Streams selbst. Bei eingeschaltetem Videopaket schickt **Video dieser Seite senden** den Link der Seite, damit Downtrail das Video findet. Chromium-Browser blenden diese Schaltfläche auf YouTube aus; Firefox zeigt sie.
-- **Schaltfläche „Video herunterladen“.** Neben jedem Videoplayer einer Seite, nie darüber, in den Farben der Seite; × blendet sie aus, in den Optionen lässt sie sich abschalten. Chromium-Browser zeigen sie auf YouTube nicht.
-- **Links in der Auswahl.** Text mit Links markieren, rechtsklicken und *Links in der Auswahl herunterladen* wählen.
-- **Prüfsummen von der Seite.** Beim Senden eines Links oder aller Links einer Seite sucht sie auf der Seite nach der Prüfsumme neben jedem Link oder in einer Zeile mit dem Dateinamen und gibt nur diese Hashes weiter, damit Downtrail die fertigen Dateien prüfen kann. Ist unklar, welcher Hash zu einer Datei gehört (mehrere daneben oder einer für zwei Links), bekommt die Datei keinen.
-- **Optionsseite.** Port der App, Dateitypen, Größenschwelle, ausgenommene Seiten und Cookie-Weitergabe.
-
-<a id="install-unpacked"></a>
 ### Installieren (entpackt)
 
 **Chrome / Edge / Brave**
 1. `chrome://extensions` (oder `edge://extensions`) öffnen.
 2. Den **Entwicklermodus** einschalten.
-3. **Entpackte Erweiterung laden** klicken und den Ordner wählen: vorher das [Erweiterungs-ZIP](https://github.com/smirsyad/downtrail/releases/download/v0.4.3/downtrail-extension-chrome-0.1.12.zip) aus dem Release entpacken, oder den Ordner `extension` des Repositorys nehmen.
+3. **Entpackte Erweiterung laden** klicken und den Ordner wählen: vorher das [Erweiterungs-ZIP](https://github.com/smirsyad/downtrail/releases/download/v0.5.0/downtrail-extension-chrome-0.1.13.zip) aus dem Release entpacken, oder den Ordner `extension` des Repositorys nehmen.
 4. Das Downtrail-Symbol an die Symbolleiste anheften.
 
 **Firefox**
@@ -126,6 +118,9 @@ Die Erweiterung spricht mit der App über `http://127.0.0.1:15160`. Wenn du den 
 - Nichts wird ohne deine Bestätigung in der App heruntergeladen.
 
 <a id="using-the-app"></a>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Die App benutzen
 
 - **Hinzufügen**: `Strg+N`, die Schaltfläche **Hinzufügen**, einen Link irgendwo im Fenster einfügen (`Strg+V`) oder Links bzw. Linkdateien aufs Fenster ziehen
@@ -149,10 +144,14 @@ curl -X POST http://127.0.0.1:15160/add -d '{"url":"https://example.com/file.zip
 
 Läuft Downtrail schon, gehen die Links dorthin; sonst startet es mit ihnen im Dialog „Neuer Download“. Der Installer fügt Downtrail außerdem dem Explorer-Menü **Senden an** hinzu (`.url`-Verknüpfungen oder Linklisten markieren → Senden an → Downtrail).
 
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Mehr
 
 - [Funktionen](docs/features.de.md): alles, was Downtrail kann, nach Bereichen
 - [Entwicklung](docs/development.de.md): aus dem Quellcode bauen, der Installer, Code-Aufbau, die Erweiterung verpacken, Leistungszahlen, eine Sprache hinzufügen, die Marke
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Lizenz
 
