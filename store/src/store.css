@@ -1,16 +1,28 @@
-/* Shared look for the Downtrail store images (rendered at exact pixel sizes). The app's own
-   colours (Graphite theme, one accent); the brand gradient is only the logo and the wordmark. */
+/* Shared look for the Downtrail store images (rendered at exact pixel sizes), in the app's transit
+   design: Overpass, the dark palette, one blue accent, a route line with stations, square corners.
+   No gradients or glows. */
+@font-face {
+  font-family: "Overpass";
+  font-weight: 400;
+  src: url("../../extension/fonts/Overpass-Regular.ttf");
+}
+
+@font-face {
+  font-family: "Overpass";
+  font-weight: 600 700;
+  src: url("../../extension/fonts/Overpass-SemiBold.ttf");
+}
+
 :root {
-  --accent: #6270ff;
-  --accent-text: #8c97ff;
-  --brand-mid: #5b7cff;
-  --brand-b: #17c3f2;
-  --bg: #101217;
-  --surface: #181b22;
-  --surface2: #20242d;
-  --border: #2a2e3a;
-  --text: #e7eaf1;
-  --dim: #989eae;
+  --accent: #2f6590;
+  --accent-text: #74a9d0;
+  --bg: #14171c;
+  --band: #12161d;
+  --surface: #1b1f26;
+  --surface2: #222730;
+  --border: #333a46;
+  --text: #dee2e8;
+  --dim: #a0a7b3;
 }
 
 * {
@@ -29,7 +41,7 @@ body {
   position: relative;
   background: var(--bg);
   color: var(--text);
-  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-family: "Overpass", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -37,9 +49,8 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
 
 .brand img {
@@ -48,17 +59,14 @@ body {
 }
 
 .wordmark {
-  background: linear-gradient(90deg, var(--brand-mid), var(--brand-b));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent-text);
 }
 
 h1 {
-  font-size: 46px;
-  line-height: 1.08;
+  font-size: 45px;
+  line-height: 1.12;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.015em;
 }
 
 h1 span {
@@ -71,7 +79,7 @@ h1 span {
   color: var(--dim);
 }
 
-/* The app's trail: one line, a mark for each point. */
+/* The app's trail: one line, a station for each point. */
 .points {
   list-style: none;
   padding: 0;
@@ -90,11 +98,11 @@ h1 span {
 .points li::before {
   content: "";
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 4px var(--bg);
+  border: 3px solid var(--accent-text);
+  background: var(--bg);
   z-index: 1;
 }
 
@@ -104,14 +112,14 @@ h1 span {
   left: 6px;
   top: 50%;
   height: 100%;
-  width: 2px;
-  background: var(--border);
+  width: 4px;
+  background: var(--accent);
 }
 
 .shot {
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  border-radius: 6px;
+  border: 2px solid var(--border);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   background: var(--surface);
 }
