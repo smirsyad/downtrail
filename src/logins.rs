@@ -38,7 +38,22 @@ fn target(site: &str) -> String {
     format!("Downtrail:site:{}", crate::model::site_key(site))
 }
 
-fn base64(data: &[u8]) -> String {
+/// Where the proxy's password is kept.
+const PROXY: &str = "Downtrail:proxy";
+
+pub fn save_proxy(user: &str, pass: &str) -> std::io::Result<()> {
+    imp::save(PROXY, user, pass)
+}
+
+pub fn load_proxy() -> Option<String> {
+    imp::load(PROXY)
+}
+
+pub fn delete_proxy() {
+    imp::delete(PROXY)
+}
+
+pub(crate) fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {

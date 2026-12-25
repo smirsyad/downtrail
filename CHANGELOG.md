@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-25)
+
+### New
+- Proxy support: follow the Windows proxy, connect directly, or set an HTTP or SOCKS5 proxy with a login and a list of sites that skip it. A site rule can skip it too.
+- Sorting rules: send files with a matching name (such as `*.iso` or `report*`) to their own folder.
+- History: downloads you remove are remembered on your PC, so you can find them and download them again (Ctrl+H). It can be turned off or cleared.
+
+### Changed
+- Lines with stops are thinner everywhere (page list, choices, switches, timetables and queue list), with smaller stops. The chosen stop shows an icon or a check instead of a white fill.
+- Checkboxes, number fields and dropdowns are redrawn as sign plates: a square box with a tick, a value between minus and plus cells, and a list whose choices are stops on a line.
+- The link list in New download has one checkbox to pick all or none.
+- Sliders are lines with a stop to drag, blue up to the value, with a mark for each step where there are only a few.
+
+### Fixed
+- Downtrail now uses the proxy set in Windows; before, it only read the proxy environment variables.
+- With "Sort into folders by type" on, a site rule's folder is no longer replaced by the type folder.
+- The toolbar's icon buttons (details panel, filters and the rest), status highlights and focus outlines have the same square corners as other buttons.
+- Status dots and accent color swatches are round, like the stops on the trail.
+- Settings: the corners of the theme previews are clean.
+- Settings: switches keep clear space from the text beside them.
+- Settings: the page text stands further from the line beside the page list.
+- Settings: long program paths on the Video page no longer run under their buttons or widen the window, and the program names line up with those buttons.
+- Settings: site rules no longer run past the edge of the window in German.
+- Settings: the theme previews reach the right edge, "Max speed" is no longer indented, and the search box hint fits in German and French.
 
 ## 0.5.0 (2026-12-25)
 

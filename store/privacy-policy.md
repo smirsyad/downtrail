@@ -1,12 +1,12 @@
 # Downtrail privacy policy
 
-**Effective date:** 23 December 2026
+**Effective date:** 25 December 2026
 
 This policy covers the Downtrail browser extension and the Downtrail desktop app.
 
 ## Summary
 
-Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads (you can turn both off), and, only if you turn on the optional video pack, to download its programs from GitHub. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
+Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads (you can turn both off), and, only if you turn on the optional video pack, to download its programs from GitHub. If you use a proxy, the app’s web requests go through it. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
 
 ## What the extension handles
 
@@ -28,6 +28,8 @@ The app uses the link, referrer, user agent and cookies only to download the fil
 The app also keeps, on your computer only:
 
 - a count of how much you downloaded per day, shown on its usage page;
+- the downloads you removed from the list (their link, file name, folder, size and date, up to 2,000), so you can find and download them again. Settings → General can turn this off or clear it;
+- if you set your own proxy with a login, its password is kept in Windows Credential Manager and sent only to that proxy. The proxy sees the requests that pass through it, as any proxy does. With “Same as Windows”, the app reads the proxy set in Windows;
 - on each finished file, a note that it came from the internet with the link it came from and the page that link was on, as browsers do (Windows’ “Mark of the Web”), so Windows can check the file before it runs. It stays with the file; the file’s Properties → Unblock removes it;
 - if you turn on “Offer to download copied links”, a look at text you copy in other apps, to offer the links in it. The text is checked on your computer and not stored or sent anywhere.
 

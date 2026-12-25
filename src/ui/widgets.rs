@@ -84,27 +84,49 @@ pub fn text_center_dy(ctx: &egui::Context, size: f32) -> f32 {
 /// Corner radius of controls, menus, cards and toasts.
 pub const RADIUS: f32 = 4.0;
 
-/// Width of a slider handle against its height (see `theme::apply`): upright, so it reads as a
-/// grip to drag and not as a box to tick.
-pub const SLIDER_HANDLE_ASPECT: f32 = 0.55;
+/// egui's slider with nothing of its own showing: it keeps the dragging, the arrow keys and the
+/// screen reader support, and `paint_slider` draws it. A round handle, so that egui places the
+/// value where the painted stop is.
+fn bare_slider(ui: &mut Ui, slider: egui::Slider) -> Response {
+    let old = ui.style().clone();
+    let v = ui.visuals_mut();
+    v.handle_shape = egui::style::HandleShape::Circle;
+    v.slider_trailing_fill = false;
+    v.selection.stroke = Stroke::NONE;
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        w.bg_fill = Color32::TRANSPARENT;
+        w.bg_stroke = Stroke::NONE;
+        w.fg_stroke = Stroke::NONE;
+        w.expansion = 0.0;
+    }
+    let s = ui.add(slider);
+    ui.set_style(old);
+    s
+}
 
-/// A solid upright handle painted over egui's own, whose pale fill and white outline read as an
-/// empty checkbox. Placed as egui places a rectangular handle on a horizontal slider.
-fn slider_handle(ui: &Ui, s: &Response, value: f64, min: f64, max: f64) {
-    // The accent is the visuals' link colour (see `theme::apply`).
-    let (accent, text) = (ui.visuals().hyperlink_color, ui.visuals().text_color());
-    let half_h = s.rect.height() / 2.5;
-    let half_w = half_h * SLIDER_HANDLE_ASPECT;
-    let t = ((value - min) / (max - min)).clamp(0.0, 1.0) as f32;
-    let x = egui::lerp(s.rect.left() + half_w..=s.rect.right() - half_w, t);
-    let c = pos2(x, s.rect.center().y);
+/// A line with a stop to drag, like the switches: blue from its first end up to the value. With
+/// few steps (`stops` of them) each has its mark on the line.
+fn paint_slider(ui: &Ui, pal: &Palette, s: &Response, t: f32, stops: usize) {
+    // As egui measures a round handle: the value runs from one radius in to one radius short.
+    let inset = s.rect.height() / 2.5;
+    let y = s.rect.center().y;
+    let (a, b) = (s.rect.left() + inset, s.rect.right() - inset);
+    let x = mix(a, b, t.clamp(0.0, 1.0));
     let hover = anim::bool_anim(ui.ctx(), s.id.with("handle"), s.hovered() || s.dragged(), 16.0);
+    let rest = lerp_color(pal.track, pal.text_faint, 0.45);
     let p = ui.painter();
-    // A little larger than egui's, to cover its outline; it grows a touch under the pointer.
-    let handle = Rect::from_center_size(c, 2.0 * vec2(half_w + 1.0 + 0.5 * hover, half_h + 1.5 + 0.5 * hover));
-    p.rect_filled(handle, 3.5, lerp_color(accent, text, 0.2 * hover));
+    p.rect_filled(Rect::from_min_max(pos2(a, y - 1.5), pos2(b, y + 1.5)), 0.0, rest);
+    p.rect_filled(Rect::from_min_max(pos2(a, y - 1.5), pos2(x, y + 1.5)), 0.0, pal.accent_text);
+    p.circle_filled(pos2(a, y), 3.0, pal.accent_text);
+    p.circle_filled(pos2(b, y), 3.0, if t >= 1.0 { pal.accent_text } else { rest });
+    for i in 1..stops {
+        let sx = mix(a, b, i as f32 / stops as f32);
+        p.circle_filled(pos2(sx, y), 2.5, if sx <= x { pal.accent_text } else { rest });
+    }
+    let r = 7.5 + hover * 0.8;
+    p.circle(pos2(x, y), r, pal.surface, Stroke::new(2.0f32, pal.accent_text));
     if s.has_focus() {
-        p.rect_stroke(handle.expand(3.0), 6.0, Stroke::new(1.5f32, accent), StrokeKind::Middle);
+        p.circle_stroke(pos2(x, y), r + 3.0, Stroke::new(1.5f32, pal.accent_text));
     }
 }
 
@@ -126,17 +148,21 @@ pub fn named(resp: Response, name: &str) -> Response {
 /// only be named through a text label after the slider, which would repeat the label beside it.)
 pub fn named_slider<N: egui::emath::Numeric>(
     ui: &mut Ui,
+    pal: &Palette,
     value: &mut N,
     range: std::ops::RangeInclusive<N>,
     name: &str,
     slider: impl FnOnce(egui::Slider) -> egui::Slider,
     number: impl FnOnce(egui::DragValue) -> egui::DragValue,
 ) -> Response {
-    let s = ui.add(slider(egui::Slider::new(value, range.clone()).show_value(false)));
+    let s = bare_slider(ui, slider(egui::Slider::new(value, range.clone()).show_value(false)));
     let s = named(s, name);
-    slider_handle(ui, &s, value.to_f64(), range.start().to_f64(), range.end().to_f64());
-    let v = ui.add(number(egui::DragValue::new(value).range(range)));
-    let v = named(v, name);
+    let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
+    let span = hi - lo;
+    let step = if span <= 5.0 { 0.05 } else if lo >= 50.0 { 10.0 } else { 1.0 };
+    let steps = (span / step).round() as usize;
+    paint_slider(ui, pal, &s, ((value.to_f64() - lo) / span) as f32, if steps <= 10 { steps } else { 0 });
+    let v = number_field(ui, pal, value, range, step, 48.0, name, number);
     s.union(v)
 }
 
@@ -445,13 +471,23 @@ pub fn menu_icon(ui: &Ui, resp: &Response, icon: Icon, col: Option<Color32>) {
     paint_icon_anim(ui.painter(), pos2(resp.rect.left() + pad + 8.0, resp.rect.center().y), size, icon, col, hover, 0.0);
 }
 
+/// The length of a switch's line.
+const TRACK_W: f32 = 52.0;
+
+/// The room a switch takes: the longer of "On" and "Off" in the current language, and its line.
+/// A row with text beside a switch leaves this much, plus a gap, so the two never meet.
+pub fn toggle_width(ui: &Ui) -> f32 {
+    let font = FontId::proportional(12.0);
+    let word_w = [crate::i18n::tr("sw.off"), crate::i18n::tr("sw.on")].iter().map(|w| text_width(ui, w, &font)).fold(0.0, f32::max);
+    word_w + 10.0 + TRACK_W
+}
+
 /// Animated on/off switch: a two-stop line with a round marker, and the state in words.
 pub fn toggle(ui: &mut Ui, pal: &Palette, on: &mut bool) -> Response {
-    const TRACK_W: f32 = 52.0;
     let font = FontId::proportional(12.0);
     let words = [crate::i18n::tr("sw.off"), crate::i18n::tr("sw.on")];
     let word_w = words.iter().map(|w| text_width(ui, w, &font)).fold(0.0, f32::max);
-    let (all, mut resp) = ui.allocate_exact_size(vec2(word_w + 10.0 + TRACK_W, 24.0), Sense::click());
+    let (all, mut resp) = ui.allocate_exact_size(vec2(toggle_width(ui), 24.0), Sense::click());
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
@@ -463,14 +499,18 @@ pub fn toggle(ui: &mut Ui, pal: &Palette, on: &mut bool) -> Response {
     let painter = ui.painter();
     let line = lerp_color(lerp_color(pal.track, pal.text_faint, 0.45), pal.accent_text, t);
     let y = rect.center().y;
-    painter.rect_filled(Rect::from_min_max(pos2(rect.left() + 5.0, y - 3.0), pos2(rect.right() - 5.0, y + 3.0)), 0.0, line);
-    for x in [rect.left() + 5.0, rect.right() - 5.0] {
-        painter.circle_filled(pos2(x, y), 5.0, line);
+    painter.rect_filled(Rect::from_min_max(pos2(rect.left() + 4.0, y - 1.5), pos2(rect.right() - 4.0, y + 1.5)), 0.0, line);
+    for x in [rect.left() + 4.0, rect.right() - 4.0] {
+        painter.circle_filled(pos2(x, y), 3.0, line);
     }
-    let x = mix(rect.left() + 10.0, rect.right() - 10.0, anim::ease_in_out(t));
+    let x = mix(rect.left() + 9.0, rect.right() - 9.0, anim::ease_in_out(t));
     let ring = lerp_color(pal.text_faint, pal.accent_text, t);
-    let r = 8.0 + hover * 0.8;
-    painter.circle(pos2(x, y), r, lerp_color(pal.surface, Color32::WHITE, t), Stroke::new(4.0f32, ring));
+    let r = 7.5 + hover * 0.8;
+    painter.circle(pos2(x, y), r, pal.surface, Stroke::new(2.0f32, ring));
+    // On: a check inside, arriving with the knob.
+    if t > 0.01 {
+        paint_mark(painter, pos2(x, y), 9.0, true, pal.text.gamma_multiply(t));
+    }
     painter.text(
         pos2(all.left() + word_w, y + text_center_dy(ui.ctx(), 12.0)),
         Align2::RIGHT_CENTER,
@@ -479,19 +519,19 @@ pub fn toggle(ui: &mut Ui, pal: &Palette, on: &mut bool) -> Response {
         pal.text_dim,
     );
     if resp.has_focus() {
-        focus_ring(painter, rect, 6.0, pal);
+        focus_ring(painter, rect, RADIUS, pal);
     }
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Rounded-square counterpart of `circle_filled`: side `2r`, corners about 28% of the side.
+/// A dot: round, like every station on the trail.
 pub fn dot(painter: &Painter, center: Pos2, r: f32, color: Color32) {
-    painter.rect_filled(Rect::from_center_size(center, vec2(2.0 * r, 2.0 * r)), r * 0.56, color);
+    painter.circle_filled(center, r, color);
 }
 
-/// Rounded-square counterpart of `circle_stroke`.
+/// The ring around a dot.
 pub fn dot_stroke(painter: &Painter, center: Pos2, r: f32, stroke: Stroke) {
-    painter.rect_stroke(Rect::from_center_size(center, vec2(2.0 * r, 2.0 * r)), r * 0.56, stroke, StrokeKind::Middle);
+    painter.circle_stroke(center, r, stroke);
 }
 
 /// Segmented control with a sliding highlight. Returns true when the selection changed.
@@ -545,12 +585,15 @@ fn line_map(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected: &mut
     let pos = anim::smooth(ui.ctx(), id.with("pos"), *selected as f32, 14.0);
     let painter = ui.painter();
     let off = lerp_color(pal.track, pal.text_faint, 0.45);
-    painter.rect_filled(Rect::from_min_max(pos2(x(0.0), y - 3.0), pos2(x((n - 1) as f32), y + 3.0)), 0.0, off);
+    painter.rect_filled(Rect::from_min_max(pos2(x(0.0), y - 1.5), pos2(x((n - 1) as f32), y + 1.5)), 0.0, off);
     for i in 0..n {
-        painter.circle(pos2(x(i as f32), y), 5.5, pal.surface, Stroke::new(3.0f32, pal.text_faint));
+        painter.circle(pos2(x(i as f32), y), 4.5, pal.surface, Stroke::new(2.5f32, pal.text_faint));
     }
-    // The interchange slides along the line to the chosen station.
-    painter.circle(pos2(x(pos), y), 9.5, Color32::WHITE, Stroke::new(5.0f32, pal.accent_text));
+    // The interchange slides along the line to the chosen station, its check fading out on
+    // the way and in on arrival.
+    painter.circle(pos2(x(pos), y), 10.0, pal.surface, Stroke::new(2.0f32, pal.accent_text));
+    let shown = 1.0 - ((pos - pos.round()).abs() * 2.0).min(1.0);
+    paint_mark(painter, pos2(x(pos), y), 11.0, true, pal.text.gamma_multiply(shown));
     let mut changed = false;
     for (i, opt) in options.iter().enumerate() {
         let r = Rect::from_min_size(pos2(rect.left() + step * i as f32, rect.top()), vec2(step, rect.height()));
@@ -574,8 +617,8 @@ fn line_map(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected: &mut
 }
 
 /// Pages as stops down one line (a dialog's side rail); the open one is larger, like an
-/// interchange. Returns true when the choice changed.
-pub fn line_rail(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected: &mut usize) -> bool {
+/// interchange, and holds its page's icon. Returns true when the choice changed.
+pub fn line_rail(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], icons: &[Icon], selected: &mut usize) -> bool {
     const STOP: f32 = 40.0;
     let n = options.len();
     let width = ui.available_width();
@@ -585,11 +628,17 @@ pub fn line_rail(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected:
     let pos = anim::smooth(ui.ctx(), id.with("pos"), *selected as f32, 14.0);
     let off = lerp_color(pal.track, pal.text_faint, 0.45);
     let painter = ui.painter();
-    painter.rect_filled(Rect::from_min_max(pos2(x - 3.0, y(0.0)), pos2(x + 3.0, y(n.saturating_sub(1) as f32))), 0.0, off);
+    painter.rect_filled(Rect::from_min_max(pos2(x - 1.5, y(0.0)), pos2(x + 1.5, y(n.saturating_sub(1) as f32))), 0.0, off);
     for i in 0..n {
-        painter.circle(pos2(x, y(i as f32)), 5.5, pal.surface, Stroke::new(3.0f32, pal.text_faint));
+        painter.circle(pos2(x, y(i as f32)), 4.5, pal.surface, Stroke::new(2.5f32, pal.text_faint));
     }
-    painter.circle(pos2(x, y(pos)), 9.5, Color32::WHITE, Stroke::new(5.0f32, pal.accent_text));
+    painter.circle(pos2(x, y(pos)), 10.0, pal.surface, Stroke::new(2.0f32, pal.accent_text));
+    // On the way between stops the icon fades out, and the next one in on arrival.
+    let near = pos.round();
+    if let Some(&icon) = icons.get(near as usize) {
+        let shown = 1.0 - ((pos - near).abs() * 2.0).min(1.0);
+        paint_icon(painter, pos2(x, y(pos)), 11.0, icon, pal.text.gamma_multiply(shown));
+    }
     let mut changed = false;
     for (i, opt) in options.iter().enumerate() {
         let r = Rect::from_min_size(pos2(rect.left(), rect.top() + STOP * i as f32), vec2(width, STOP));
@@ -823,9 +872,9 @@ pub const KEYCAP_H: f32 = 26.0;
 /// `left_top` is the cap's top-left corner; returns the cap's rect (without the lip).
 pub fn paint_keycap(ui: &Ui, p: &Painter, left_top: Pos2, key: &str, pal: &Palette) -> Rect {
     let rect = Rect::from_min_size(left_top, vec2(keycap_width(ui, key), KEYCAP_H - 2.0));
-    p.rect_filled(rect.translate(vec2(0.0, 2.0)), 5.0, lerp_color(pal.border, pal.bg, 0.25));
-    p.rect_filled(rect, 5.0, pal.surface2);
-    p.rect_stroke(rect, 5.0, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
+    p.rect_filled(rect.translate(vec2(0.0, 2.0)), RADIUS, lerp_color(pal.border, pal.bg, 0.25));
+    p.rect_filled(rect, RADIUS, pal.surface2);
+    p.rect_stroke(rect, RADIUS, Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
     p.text(rect.center() + vec2(0.0, text_center_dy(ui.ctx(), 12.0)), Align2::CENTER_CENTER, key, FontId::proportional(12.0), pal.text);
     rect
 }
@@ -841,7 +890,7 @@ pub fn last_some<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, v: Opt
     }
 }
 
-const PILL_R: f32 = 8.0;
+const PILL_R: f32 = RADIUS;
 
 /// The width `pill_select` takes: sized for its longest option, so it doesn't jump as the
 /// choice changes.
@@ -850,61 +899,245 @@ pub fn pill_select_width(ui: &Ui, label: &str, options: &[&str]) -> f32 {
     12.0 + text_width(ui, label, &FontId::proportional(12.5)) + 7.0 + value_w + 30.0
 }
 
-/// A compact dropdown: "Label  Value ⌄" in one pill, tinted while set to anything but its first
-/// option ("Any"). The chevron turns over while the list is open. True when the choice changed.
+/// A compact dropdown for the filter bar: "Label  Value" on a plate, tinted while set to
+/// anything but its first option ("Any"). True when the choice changed.
 pub fn pill_select(ui: &mut Ui, pal: &Palette, id: Id, label: &str, options: &[&str], selected: &mut u8) -> bool {
     let w = pill_select_width(ui, label, options);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, PILL_H), Sense::click());
-    let cur = options.get(*selected as usize).or(options.first()).copied().unwrap_or("");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, format!("{label}: {cur}")));
+    let cur = (*selected as usize).min(options.len().saturating_sub(1));
+    let set = *selected != 0;
+    match dropdown(ui, pal, id, label, label, options, cur, vec2(w, PILL_H), set) {
+        Some(i) => {
+            *selected = i as u8;
+            true
+        }
+        None => false,
+    }
+}
+
+/// The width a `dropdown` needs for its longest option, so it doesn't jump as the choice changes.
+pub fn dropdown_width(ui: &Ui, options: &[&str]) -> f32 {
+    let widest = options.iter().map(|o| text_width(ui, o, &semi(13.0))).fold(0.0, f32::max);
+    widest + 12.0 + DROP_CELL + 14.0
+}
+
+/// The divided cell at the right of a dropdown, with its chevron.
+const DROP_CELL: f32 = 30.0;
+/// The height of one choice in an open dropdown.
+const DROP_ROW: f32 = 34.0;
+
+/// A dropdown: a sign plate with the chevron in its own cell, and when open the choices as
+/// stops on a short line. `name` is what a screen reader calls it, `prefix` is written before
+/// the value ("" for none). Returns the newly picked choice.
+#[allow(clippy::too_many_arguments)]
+pub fn dropdown(ui: &mut Ui, pal: &Palette, id: Id, name: &str, prefix: &str, options: &[&str], selected: usize, size: Vec2, tinted: bool) -> Option<usize> {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let cur = options.get(selected).copied().unwrap_or("");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, format!("{name}: {cur}")));
     let popup = id.with("popup");
     if resp.clicked() {
         ui.memory_mut(|m| m.toggle_popup(popup));
     }
     let open = ui.memory(|m| m.is_popup_open(popup));
-    let ctx = ui.ctx();
-    let h = anim::bool_anim(ctx, id.with("h"), resp.hovered() || open, 16.0);
-    let set = anim::bool_anim(ctx, id.with("s"), *selected != 0, 12.0);
-    let o = anim::ease_in_out(anim::bool_anim(ctx, id.with("o"), open, 16.0));
+    let ctx = ui.ctx().clone();
+    let lit = anim::bool_anim(&ctx, id.with("h"), resp.hovered() || open, 16.0);
+    let set = anim::bool_anim(&ctx, id.with("s"), tinted, 12.0);
+    let o = anim::ease_in_out(anim::bool_anim(&ctx, id.with("o"), open, 16.0));
     let p = ui.painter();
-    p.rect_filled(rect, PILL_R, lerp_color(lerp_color(pal.input, pal.row_hover, h), pal.accent_soft, set));
-    let edge = lerp_color(lerp_color(pal.border, pal.accent, h * 0.45), pal.accent, (set * 0.7).max(o));
-    p.rect_stroke(rect, PILL_R, Stroke::new(1.0f32, edge), StrokeKind::Inside);
-    if resp.has_focus() {
-        focus_ring(p, rect, PILL_R, pal);
+    p.rect_filled(rect, RADIUS, lerp_color(pal.surface2, pal.accent_soft, set));
+    let cell = rect.right() - DROP_CELL;
+    if lit > 0.01 {
+        // The route stripe along the foot, as on the buttons.
+        let foot = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0 - 3.0 * lit), pos2(cell, rect.bottom() - 2.0));
+        p.rect_filled(foot, 0.0, fade(pal.accent_fill, lit));
     }
-    let lf = FontId::proportional(12.5);
-    let label_w = text_width(ui, label, &lf);
-    let x = rect.left() + 12.0;
-    p.text(pos2(x, rect.center().y + text_center_dy(ctx, 12.5)), Align2::LEFT_CENTER, label, lf, pal.text_dim);
-    p.text(
-        pos2(x + label_w + 7.0, rect.center().y + text_center_dy(ctx, 13.0)),
-        Align2::LEFT_CENTER,
-        cur,
-        FontId::proportional(13.0),
-        lerp_color(pal.text, pal.accent, set),
-    );
+    let edge = lerp_color(pal.border, pal.accent_text, lit.max(set * 0.7));
+    p.rect_stroke(rect, RADIUS, Stroke::new(2.0f32, edge), StrokeKind::Inside);
+    p.vline(cell, rect.y_range(), Stroke::new(2.0f32, edge));
+    let mut x = rect.left() + 12.0;
+    let y = rect.center().y;
+    let clip = p.with_clip_rect(Rect::from_min_max(rect.min, pos2(cell - 4.0, rect.bottom())).intersect(p.clip_rect()));
+    if !prefix.is_empty() {
+        let font = FontId::proportional(12.5);
+        clip.text(pos2(x, y + text_center_dy(&ctx, 12.5)), Align2::LEFT_CENTER, prefix, font.clone(), pal.text_dim);
+        x += text_width(ui, prefix, &font) + 7.0;
+    }
+    clip.text(pos2(x, y + text_center_dy(&ctx, 13.0)), Align2::LEFT_CENTER, cur, semi(13.0), pal.text);
     // Chevron: points down, turns to point up while open.
-    let c = pos2(rect.right() - 14.0, rect.center().y);
-    let s = 1.0 - 2.0 * o;
-    let col = lerp_color(pal.text_faint, pal.text, h.max(set * 0.6));
-    p.add(egui::Shape::line(
-        vec![pos2(c.x - 3.5, c.y - 1.8 * s), pos2(c.x, c.y + 1.8 * s), pos2(c.x + 3.5, c.y - 1.8 * s)],
-        Stroke::new(1.4f32, col),
+    let c = pos2(cell + DROP_CELL / 2.0, y);
+    let k = 1.0 - 2.0 * o;
+    p.add(Shape::line(
+        vec![pos2(c.x - 4.5, c.y - 2.2 * k), pos2(c.x, c.y + 2.2 * k), pos2(c.x + 4.5, c.y - 2.2 * k)],
+        Stroke::new(2.0f32, pal.text),
     ));
-    let mut changed = false;
+    if resp.has_focus() {
+        focus_ring(p, rect, RADIUS, pal);
+    }
+    let mut picked = None;
+    let widest = options.iter().map(|o| text_width(ui, o, &semi(13.0))).fold(0.0, f32::max);
+    let menu_w = (widest + 46.0).max(size.x - 12.0);
     #[allow(deprecated)]
     egui::popup_below_widget(ui, popup, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-        ui.set_min_width(w - 12.0);
-        for (i, o) in options.iter().enumerate() {
-            if ui.selectable_label(*selected as usize == i, *o).clicked() && *selected as usize != i {
-                *selected = i as u8;
-                changed = true;
+        ui.set_min_width(menu_w);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (i, label) in options.iter().enumerate() {
+            let chosen = i == selected;
+            let (row, r) = ui.allocate_exact_size(vec2(menu_w, DROP_ROW), Sense::click());
+            r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, chosen, *label));
+            let p = ui.painter();
+            if r.hovered() || r.has_focus() {
+                p.rect_filled(row, RADIUS, pal.row_hover);
+            }
+            let at = pos2(row.left() + 13.0, row.center().y);
+            // The line runs from the first stop to the last.
+            let top = if i == 0 { at.y } else { row.top() };
+            let bottom = if i + 1 == options.len() { at.y } else { row.bottom() };
+            p.rect_filled(Rect::from_min_max(pos2(at.x - 1.5, top), pos2(at.x + 1.5, bottom)), 0.0, pal.border);
+            if chosen {
+                p.circle(at, 8.0, pal.surface, Stroke::new(2.0f32, pal.accent_text));
+                paint_tick(p, at, 9.0, pal.accent_text);
+            } else {
+                p.circle(at, 4.5, pal.surface, Stroke::new(2.5f32, pal.text_faint));
+            }
+            let font = if chosen { semi(13.0) } else { FontId::proportional(13.0) };
+            p.text(pos2(row.left() + 32.0, at.y + text_center_dy(ui.ctx(), 13.0)), Align2::LEFT_CENTER, *label, font, pal.text);
+            if r.on_hover_cursor(CursorIcon::PointingHand).clicked() && !chosen {
+                picked = Some(i);
             }
         }
     });
     resp.on_hover_cursor(CursorIcon::PointingHand);
-    changed
+    picked
+}
+
+/// The box of a checkbox: a square sign, solid with a tick when on, a bar when only some are.
+fn paint_checkbox(p: &Painter, rect: Rect, pal: &Palette, on: f32, mixed: bool, hover: f32) {
+    let filled = if mixed { 1.0 } else { on };
+    p.rect_filled(rect, RADIUS, lerp_color(pal.input, pal.accent_fill, filled));
+    let edge = lerp_color(lerp_color(pal.border, pal.text_faint, 0.5), pal.accent_text, hover);
+    p.rect_stroke(rect, RADIUS, Stroke::new(2.0f32, lerp_color(edge, pal.accent_fill, filled)), StrokeKind::Inside);
+    let c = rect.center();
+    if mixed {
+        p.rect_filled(Rect::from_center_size(c, vec2(10.0, 3.0)), 0.0, pal.on_accent);
+    } else if on > 0.01 {
+        let k = 0.6 + 0.4 * on;
+        let pts = vec![c + k * vec2(-5.0, 0.2), c + k * vec2(-1.6, 3.6), c + k * vec2(5.2, -3.4)];
+        p.add(Shape::line(pts, Stroke::new(2.4f32, fade(pal.on_accent, on))));
+    }
+}
+
+/// A checkbox and its words (`text` "" for the box alone). `name` is what a screen reader
+/// calls it. `mixed` shows the bar for "some of them".
+pub fn checkbox(ui: &mut Ui, pal: &Palette, on: &mut bool, mixed: bool, name: &str, text: &str) -> Response {
+    const BOX: f32 = 18.0;
+    const GAP: f32 = 8.0;
+    let galley = (!text.is_empty()).then(|| {
+        let wrap = (ui.available_width() - BOX - GAP).max(40.0);
+        ui.painter().layout(text.to_owned(), egui::TextStyle::Body.resolve(ui.style()), pal.text, wrap)
+    });
+    let w = BOX + galley.as_ref().map_or(0.0, |g| GAP + g.size().x);
+    let h = galley.as_ref().map_or(BOX, |g| g.size().y.max(BOX)).max(ui.spacing().interact_size.y);
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let enabled = ui.is_enabled();
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *on, name));
+    let ctx = ui.ctx();
+    let t = anim::bool_anim(ctx, resp.id.with("on"), *on, 16.0);
+    let hover = anim::bool_anim(ctx, resp.id.with("h"), resp.hovered(), 18.0);
+    let line = galley.as_ref().and_then(|g| g.rows.first().map(|r| r.rect.height())).unwrap_or(0.0);
+    let text_top = rect.center().y - galley.as_ref().map_or(0.0, |g| g.size().y) / 2.0;
+    let mid = if galley.is_some() { text_top + line / 2.0 } else { rect.center().y };
+    let sq = Rect::from_center_size(pos2(rect.left() + BOX / 2.0, mid.round()), vec2(BOX, BOX));
+    let p = ui.painter();
+    paint_checkbox(p, sq, pal, t, mixed, hover);
+    if let Some(g) = galley {
+        p.galley(pos2(sq.right() + GAP, text_top), g, pal.text);
+    }
+    if resp.has_focus() {
+        focus_ring(p, sq, RADIUS, pal);
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A number field on a plate with a minus cell and a plus cell. The value can still be
+/// dragged or typed. `value_w` is the width of the value's cell.
+#[allow(clippy::too_many_arguments)]
+pub fn number_field<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    pal: &Palette,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+    value_w: f32,
+    name: &str,
+    cfg: impl FnOnce(egui::DragValue) -> egui::DragValue,
+) -> Response {
+    const H: f32 = 30.0;
+    let cell = if value_w < 40.0 { 22.0 } else { 28.0 };
+    let (rect, place) = ui.allocate_exact_size(vec2(value_w + 2.0 * cell, H), Sense::hover());
+    let id = place.id.with("number");
+    let enabled = ui.is_enabled();
+    let dim = if enabled { 1.0 } else { 0.4 };
+    let inner = Rect::from_min_max(pos2(rect.left() + cell, rect.top()), pos2(rect.right() - cell, rect.bottom()));
+    ui.painter().rect_filled(rect, RADIUS, fade(pal.surface2, dim));
+    ui.painter().rect_filled(inner, 0.0, fade(pal.input, dim));
+    let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
+    let mut stepped = false;
+    for (k, x) in [(-1.0, rect.left()), (1.0, inner.right())] {
+        let r = Rect::from_min_size(pos2(x, rect.top()), vec2(cell, H));
+        let resp = ui.interact(r, id.with(k > 0.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, format!("{name} {}", if k > 0.0 { "+" } else { "\u{2212}" })));
+        let p = ui.painter();
+        if enabled && resp.hovered() {
+            p.rect_filled(r.shrink(2.0), 2.0, pal.row_hover);
+        }
+        let c = r.center();
+        let col = fade(pal.text, dim);
+        p.rect_filled(Rect::from_center_size(c, vec2(10.0, 2.0)), 0.0, col);
+        if k > 0.0 {
+            p.rect_filled(Rect::from_center_size(c, vec2(2.0, 10.0)), 0.0, col);
+        }
+        if resp.has_focus() {
+            focus_ring(p, r.shrink(3.0), 2.0, pal);
+        }
+        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            // To the next whole step: 1000 goes to 1024, not 1512.
+            let v = value.to_f64() / step;
+            let next = if k > 0.0 { (v + 1e-6).floor() + 1.0 } else { (v - 1e-6).ceil() - 1.0 };
+            *value = N::from_f64((next * step).clamp(lo, hi));
+            stepped = true;
+        }
+    }
+    // A child that leaves the parent's cursor alone: a scope would pull it back to the value's
+    // cell, and the next widget would sit on the plus cell.
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner.shrink(2.0)));
+    child.spacing_mut().interact_size = vec2(value_w - 4.0, H - 4.0);
+    child.spacing_mut().button_padding = vec2(2.0, 0.0);
+    let v = child.visuals_mut();
+    v.selection.stroke = Stroke::NONE;
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        w.weak_bg_fill = Color32::TRANSPARENT;
+        w.bg_fill = Color32::TRANSPARENT;
+        w.bg_stroke = Stroke::NONE;
+        w.expansion = 0.0;
+    }
+    let mut field = child.put(inner.shrink(2.0), cfg(egui::DragValue::new(value).range(range)));
+    let focused = field.has_focus();
+    let p = ui.painter();
+    if focused {
+        p.rect_filled(Rect::from_min_max(pos2(inner.left(), inner.bottom() - 5.0), pos2(inner.right(), inner.bottom() - 2.0)), 0.0, pal.accent_fill);
+    }
+    let lit = focused || (enabled && ui.rect_contains_pointer(rect));
+    let edge = fade(if lit { pal.accent_text } else { pal.border }, dim);
+    p.rect_stroke(rect, RADIUS, Stroke::new(2.0f32, edge), StrokeKind::Inside);
+    p.vline(inner.left(), rect.y_range(), Stroke::new(2.0f32, edge));
+    p.vline(inner.right(), rect.y_range(), Stroke::new(2.0f32, edge));
+    if stepped {
+        field.mark_changed();
+    }
+    named(field, name)
 }
 
 /// A one-line text field in the same pill as `pill_select`: an optional icon, a faint hint, and
@@ -1478,7 +1711,7 @@ pub fn paint_badge(
     let galley = painter.layout_no_wrap(text.to_owned(), font, fade(color, alpha));
     let size = vec2(galley.size().x + 30.0, 22.0);
     let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - 11.0), size);
-    painter.rect_filled(rect, 6.0, fade(color, 0.15 * alpha));
+    painter.rect_filled(rect, RADIUS, fade(color, 0.15 * alpha));
     let dc = pos2(rect.left() + 11.0, rect.center().y);
     if let Some(p) = pulse {
         dot(painter, dc, 3.0 + 4.0 * p, fade(color, 0.4 * (1.0 - p) * alpha));
@@ -2064,12 +2297,12 @@ pub fn icon_button_ex(ui: &mut Ui, pal: &Palette, id: Id, icon: Icon, tip: &str,
     let bg = rect.shrink(1.0 + press * 2.0);
     let fill = lerp_color(fade(pal.row_hover, hover * 1.6), pal.accent_soft, onf);
     if hover > 0.001 || onf > 0.001 {
-        painter.rect_filled(bg, 9.0, fill);
+        painter.rect_filled(bg, RADIUS, fill);
     }
     let col = lerp_color(lerp_color(pal.text_dim, pal.text, hover), pal.accent, onf);
     paint_icon_anim(painter, rect.center() - vec2(0.0, hover * 0.8), 16.0 - press * 1.5, icon, fade(col, mix(0.3, 1.0, en)), hover.max(gesture), onf);
     if resp.has_focus() {
-        focus_ring(painter, rect.shrink(1.0), 9.0, pal);
+        focus_ring(painter, rect.shrink(1.0), RADIUS, pal);
     }
     let resp = resp.on_hover_text(tip);
     if enabled {
@@ -2131,7 +2364,62 @@ mod logo_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::error_kind;
+    use super::{error_kind, named_slider, number_field, Palette};
+    use crate::model::ThemeId;
+    use eframe::egui::{self, pos2, Color32, Event, Modifiers, PointerButton, Pos2, Rect};
+
+    fn frame(ctx: &egui::Context, events: Vec<Event>, ui: impl FnMut(&mut egui::Ui)) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_max(Pos2::ZERO, pos2(600.0, 200.0))),
+            events,
+            ..Default::default()
+        };
+        let mut ui = ui;
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |u| ui(u));
+        });
+    }
+
+    fn press(pos: Pos2, pressed: bool) -> Vec<Event> {
+        vec![Event::PointerMoved(pos), Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]
+    }
+
+    #[test]
+    fn a_click_on_a_painted_stop_picks_that_value() {
+        let ctx = egui::Context::default();
+        let pal = Palette::for_theme(ThemeId::Graphite, Color32::BLUE, true);
+        let mut value = 1u32;
+        let mut rect = Rect::NOTHING;
+        let mut draw = |events: Vec<Event>, value: &mut u32, rect: &mut Rect| {
+            frame(&ctx, events, |ui| {
+                ui.horizontal(|ui| *rect = named_slider(ui, &pal, value, 1..=10, "test", |s| s, |d| d).rect);
+            });
+        };
+        draw(Vec::new(), &mut value, &mut rect);
+        // Where `paint_slider` draws the stop for 7: one inset in from each end.
+        let (width, height) = (ctx.style().spacing.slider_width, ctx.style().spacing.interact_size.y);
+        let inset = height / 2.5;
+        let at = pos2(rect.left() + inset + 6.0 / 9.0 * (width - 2.0 * inset), rect.center().y);
+        draw(press(at, true), &mut value, &mut rect);
+        draw(press(at, false), &mut value, &mut rect);
+        assert_eq!(value, 7);
+    }
+
+    #[test]
+    fn the_widget_after_a_number_field_clears_its_plus_cell() {
+        let ctx = egui::Context::default();
+        let pal = Palette::for_theme(ThemeId::Graphite, Color32::BLUE, true);
+        let mut value = 5u32;
+        let (mut start, mut next) = (0.0, 0.0);
+        frame(&ctx, Vec::new(), |ui| {
+            ui.horizontal(|ui| {
+                start = ui.cursor().left();
+                number_field(ui, &pal, &mut value, 0..=9, 1.0, 48.0, "test", |d| d);
+                next = ui.label("to").rect.left();
+            });
+        });
+        assert!(next >= start + 48.0 + 2.0 * 28.0, "next widget at {next}, field starts at {start}");
+    }
 
     #[test]
     fn what_the_video_engine_says_has_a_translation() {

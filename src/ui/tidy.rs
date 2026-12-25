@@ -85,8 +85,7 @@ fn sections(ui: &mut Ui, pal: &Palette, r: &TidyReport, picked: &mut HashSet<u64
     let row = |ui: &mut Ui, picked: &mut HashSet<u64>, f: &TidyFile, note: &str| {
         let mut on = picked.contains(&f.id);
         let label = format!("{}  ·  {}", f.name, util::format_size(f.size));
-        let resp = ui.checkbox(&mut on, RichText::new(&label).color(pal.text));
-        if widgets::named(resp, &label).changed() {
+        if widgets::checkbox(ui, pal, &mut on, false, &label, &label).changed() {
             if on {
                 picked.insert(f.id);
             } else {

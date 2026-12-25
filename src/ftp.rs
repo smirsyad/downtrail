@@ -65,7 +65,7 @@ pub fn parse(url: &str) -> Result<FtpUrl> {
 pub struct Control {
     reader: BufReader<OwnedReadHalf>,
     writer: OwnedWriteHalf,
-    peer: std::net::IpAddr,
+    peer: String,
 }
 
 impl Control {
@@ -132,11 +132,12 @@ fn refusal(code: u16, text: &str) -> anyhow::Error {
 
 /// Connects and logs in, in binary mode.
 pub async fn connect(u: &FtpUrl) -> Result<Control> {
-    let stream = tokio::time::timeout(TIMEOUT, TcpStream::connect((u.host.as_str(), u.port)))
+    let stream = tokio::time::timeout(TIMEOUT, crate::proxy::connect(&u.host, u.port))
         .await
-        .map_err(|_| anyhow!("connection failed: timed out"))?
-        .context("connection failed")?;
-    let peer = stream.peer_addr().context("connection failed")?.ip();
+        .map_err(|_| anyhow!("connection failed: timed out"))??;
+    // Where the data connection goes. Through a proxy the other end is the proxy, so the
+    // server is named again for it.
+    let peer = if crate::proxy::proxied(&u.host) { u.host.clone() } else { stream.peer_addr().context("connection failed")?.ip().to_string() };
     let (r, w) = stream.into_split();
     let mut c = Control { reader: BufReader::new(r), writer: w, peer };
     let (code, text) = c.reply().await?;
@@ -176,10 +177,9 @@ pub async fn open_at(u: &FtpUrl, offset: u64) -> Result<(Control, TcpStream)> {
         c.expect(&format!("REST {offset}"), &[350]).await?;
     }
     let port = passive_port(&mut c).await?;
-    let data = tokio::time::timeout(TIMEOUT, TcpStream::connect((c.peer, port)))
+    let data = tokio::time::timeout(TIMEOUT, crate::proxy::connect(&c.peer, port))
         .await
-        .map_err(|_| anyhow!("connection failed: timed out"))?
-        .context("connection failed")?;
+        .map_err(|_| anyhow!("connection failed: timed out"))??;
     c.expect(&format!("RETR {}", u.path), &[125, 150]).await?;
     Ok((c, data))
 }

@@ -428,7 +428,89 @@ pub struct SiteRule {
     pub queue: Option<u64>,
     /// Username for the site's login; the password is in Windows Credential Manager.
     pub login_user: String,
+    /// Connect to this site without the proxy set in Settings → Network.
+    pub direct: bool,
 }
+
+/// Where downloads with a matching name are saved (Settings → Rules).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileRule {
+    /// Names to match, separated by spaces or commas: "*.iso", ".iso", "iso", "report*".
+    pub pattern: String,
+    pub folder: String,
+}
+
+impl FileRule {
+    /// Whether `name` matches any of the patterns (case ignored). A plain word or ".ext" is an
+    /// extension; anything with `*` or `?` matches the whole name.
+    pub fn matches(&self, name: &str) -> bool {
+        let name: Vec<char> = name.to_lowercase().chars().collect();
+        self.pattern.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|p| !p.is_empty()).any(|p| {
+            let p = p.to_lowercase();
+            let p = if p.contains(['*', '?']) { p } else { format!("*.{}", p.trim_start_matches('.')) };
+            wildcard(&p.chars().collect::<Vec<_>>(), &name)
+        })
+    }
+}
+
+/// `wildcard` on strings (the proxy's exception list).
+pub fn wildcard_str(pattern: &str, text: &str) -> bool {
+    wildcard(&pattern.chars().collect::<Vec<_>>(), &text.chars().collect::<Vec<_>>())
+}
+
+/// `*` (any run) and `?` (one character) matching, without recursion.
+fn wildcard(pattern: &[char], text: &[char]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    // Where to go back to: just after the last `*`, and how much it has swallowed.
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if p < pattern.len() && pattern[p] == '*' {
+            star = Some((p + 1, t));
+            p += 1;
+        } else if p < pattern.len() && (pattern[p] == '?' || pattern[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if let Some((after, from)) = star {
+            p = after;
+            t = from + 1;
+            star = Some((after, from + 1));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
+}
+
+/// Which proxy downloads go through.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProxyMode {
+    /// What Windows (or the HTTP_PROXY variables) says.
+    #[default]
+    System,
+    /// None at all.
+    Direct,
+    /// The address in `proxy_url`.
+    Manual,
+}
+
+/// A download that was removed from the list, kept so it can be found and fetched again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistoryEntry {
+    /// The download's id, so that undoing the removal takes it out again.
+    pub id: u64,
+    pub url: String,
+    pub file_name: String,
+    pub save_dir: PathBuf,
+    pub size: Option<u64>,
+    /// None: it was removed before it finished.
+    pub completed_at: Option<i64>,
+    pub removed_at: i64,
+}
+
+/// The most removed downloads remembered; the oldest go first.
+pub const HISTORY_MAX: usize = 2000;
 
 /// The site part of a rule, lower-cased, without "*." or "www.".
 pub fn site_key(site: &str) -> String {
@@ -786,6 +868,17 @@ pub struct Settings {
     pub policy_min_mb: u32,
     /// yt-dlp was checked for a newer version on this day (days since 1970).
     pub ytdlp_checked: u32,
+    /// Sorting rules by file name; a site rule's folder wins over these.
+    pub file_rules: Vec<FileRule>,
+    pub proxy_mode: ProxyMode,
+    /// "http://host:port" or "socks5://host:port" (Manual).
+    pub proxy_url: String,
+    /// The proxy login's name; its password is in Windows Credential Manager.
+    pub proxy_user: String,
+    /// Sites reached without the manual proxy, separated by spaces or commas.
+    pub proxy_bypass: String,
+    /// Remember downloads removed from the list.
+    pub keep_history: bool,
 }
 
 /// A speed limit that applies at set hours on set days.
@@ -941,14 +1034,28 @@ impl Default for Settings {
             video_thumbs: true,
             policy_min_mb: 0,
             ytdlp_checked: 0,
+            file_rules: Vec::new(),
+            proxy_mode: ProxyMode::System,
+            proxy_url: String::new(),
+            proxy_user: String::new(),
+            proxy_bypass: String::new(),
+            keep_history: true,
         }
     }
 }
 
 impl Settings {
-    /// Where a new download named `file_name` goes by default: the download folder, or with
-    /// "sort by type" on, its type's subfolder.
+    /// The first sorting rule with a folder whose pattern matches `file_name`.
+    pub fn file_rule(&self, file_name: &str) -> Option<&FileRule> {
+        self.file_rules.iter().find(|r| !r.folder.trim().is_empty() && r.matches(file_name))
+    }
+
+    /// Where a new download named `file_name` goes by default: a sorting rule's folder, else
+    /// the download folder, or with "sort by type" on, its type's subfolder.
     pub fn folder_for(&self, file_name: &str) -> PathBuf {
+        if let Some(r) = self.file_rule(file_name) {
+            return PathBuf::from(r.folder.trim());
+        }
         match self.type_folder(Category::from_file_name(file_name)) {
             Some(sub) if self.sort_by_type => self.download_dir.join(sub),
             _ => self.download_dir.clone(),
@@ -982,6 +1089,28 @@ mod tests {
             r.add_active(std::time::Duration::from_millis(700));
         }
         assert!((r.active_time() - 2.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn file_rules_match_names() {
+        let rule = |p: &str| FileRule { pattern: p.into(), folder: "x".into() };
+        for (pattern, name, yes) in [
+            ("*.iso", "Ubuntu.ISO", true),
+            ("iso img", "disk.img", true),
+            (".tar.gz", "a.tar.gz", true),
+            ("iso", "isometric.png", false),
+            ("report*", "Report-2026.pdf", true),
+            ("report*", "annual-report.pdf", false),
+            ("*ubuntu*.iso", "xubuntu-24.iso", true),
+            ("part?.zip", "part1.zip", true),
+            ("part?.zip", "part12.zip", false),
+            ("  ,; ", "anything", false),
+        ] {
+            assert_eq!(rule(pattern).matches(name), yes, "{pattern} {name}");
+        }
+        let s = Settings { download_dir: PathBuf::from("dl"), sort_by_type: true, file_rules: vec![FileRule { pattern: "iso".into(), folder: "D:/ISOs".into() }], ..Settings::default() };
+        assert_eq!(s.folder_for("a.iso"), PathBuf::from("D:/ISOs"));
+        assert_eq!(s.folder_for("a.mp4"), PathBuf::from("dl").join("Video"));
     }
 
     #[test]

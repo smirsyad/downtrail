@@ -765,7 +765,7 @@ impl App {
         ui.painter()
             .hline((rect.left() + trail::INSET)..=(rect.right() - 8.0), rect.bottom() - 0.5, Stroke::new(1.0f32, pal.border));
         // Right-click the header: show or hide columns, or reset the layout.
-        bar.context_menu(|ui| self.column_menu(ui, prefs));
+        bar.context_menu(|ui| self.column_menu(ui, pal, prefs));
         let mut new_prefs: Option<Vec<ColumnPref>> = None;
         let mut released = false;
         let mut grips: Vec<(Rect, Col)> = Vec::new();
@@ -776,7 +776,7 @@ impl App {
             // Drag a header to reorder it; click it to sort.
             let resp = ui.interact(r, id, if movable { Sense::CLICK | Sense::DRAG } else { Sense::CLICK });
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(c.title)));
-            resp.context_menu(|ui| self.column_menu(ui, prefs));
+            resp.context_menu(|ui| self.column_menu(ui, pal, prefs));
             if let (Some(key), true) = (c.key, resp.clicked()) {
                 if self.sort.0 == key {
                     self.sort.1 = !self.sort.1;
@@ -868,12 +868,13 @@ impl App {
     }
 
     /// Right-click menu of the list header.
-    fn column_menu(&mut self, ui: &mut Ui, prefs: &[ColumnPref]) {
+    fn column_menu(&mut self, ui: &mut Ui, pal: &Palette, prefs: &[ColumnPref]) {
         ui.set_min_width(190.0);
         let mut changed = None;
         for (i, p) in prefs.iter().enumerate() {
             let mut on = p.visible;
-            if ui.checkbox(&mut on, tr(COLUMN_DEFS.iter().find(|d| d.0 == p.key).map(|d| d.0).unwrap_or("col.name"))).changed() {
+            let title = tr(COLUMN_DEFS.iter().find(|d| d.0 == p.key).map(|d| d.0).unwrap_or("col.name"));
+            if super::widgets::checkbox(ui, pal, &mut on, false, title, title).changed() {
                 let mut v = prefs.to_vec();
                 v[i].visible = on;
                 changed = Some(v);
@@ -1256,7 +1257,7 @@ impl App {
             self.selected = [row.id].into_iter().collect();
             self.anchor = Some(row.id);
         }
-        resp.context_menu(|ui| self.row_menu(ui, row));
+        resp.context_menu(|ui| self.row_menu(ui, pal, row));
     }
 
     fn click_row(&mut self, id: u64, m: Modifiers, visible: &[u64]) {
@@ -1467,7 +1468,7 @@ impl App {
         ui.ctx().request_repaint();
     }
 
-    fn row_menu(&mut self, ui: &mut Ui, row: &RowData) {
+    fn row_menu(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData) {
         // A long menu on a short window: closer rows first, and scrolling for what still
         // doesn't fit, so no entry ends up below the edge.
         let room = ui.ctx().screen_rect().height();
@@ -1480,10 +1481,10 @@ impl App {
         // The minimum as well as the maximum: otherwise the area takes only what is left below
         // the pointer, and egui never has a reason to move the menu up.
         let most = room - 24.0;
-        ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, |ui| self.row_menu_items(ui, row));
+        ScrollArea::vertical().max_height(most).min_scrolled_height(most).show(ui, |ui| self.row_menu_items(ui, pal, row));
     }
 
-    fn row_menu_items(&mut self, ui: &mut Ui, row: &RowData) {
+    fn row_menu_items(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData) {
         let ids: Vec<u64> = if self.selected.contains(&row.id) {
             self.selected.iter().copied().collect()
         } else {
@@ -1650,7 +1651,7 @@ impl App {
                 ui.horizontal(|ui| {
                     let id = egui::Id::new("finish_by_time");
                     let (mut h, mut m) = ui.ctx().data(|d| d.get_temp::<(u8, u8)>(id)).unwrap_or((18, 0));
-                    super::dialogs::time_edit(ui, &mut h, &mut m, tr("menu.finish_by"));
+                    super::dialogs::time_edit(ui, pal, &mut h, &mut m, tr("menu.finish_by"));
                     ui.ctx().data_mut(|d| d.insert_temp(id, (h, m)));
                     if ui.button(tr("pace.set")).clicked() {
                         picked = Some(Some(crate::engine::next_time_of_day(u16::from(h) * 60 + u16::from(m))));

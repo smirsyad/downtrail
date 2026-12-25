@@ -515,7 +515,7 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, title));
         lit = anim::bool_anim(ui.ctx(), id.with("h"), resp.hovered(), 16.0);
         if resp.has_focus() {
-            super::widgets::focus_ring(ui.painter(), hit, 6.0, pal);
+            super::widgets::focus_ring(ui.painter(), hit, super::widgets::RADIUS, pal);
         }
         toggled = resp.clicked();
     }
@@ -556,7 +556,7 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
         let painter = ui.painter();
         painter.rect_filled(br, super::widgets::RADIUS, fade(pal.row_hover, h * 1.6));
         if resp.has_focus() {
-            super::widgets::focus_ring(painter, br, 6.0, pal);
+            super::widgets::focus_ring(painter, br, super::widgets::RADIUS, pal);
         }
         draw(painter, br.center(), h, lerp_color(pal.text_faint, pal.accent, h));
         resp.on_hover_text(tip).clicked()

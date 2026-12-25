@@ -349,11 +349,11 @@ impl App {
             let resp = ui.interact(r, id.with("x"), Sense::click());
             let painter = ui.painter();
             if resp.hovered() {
-                painter.rect_filled(r.shrink(1.0), 5.0, fade(pal.row_hover, has * 2.0));
+                painter.rect_filled(r.shrink(1.0), widgets::RADIUS, fade(pal.row_hover, has * 2.0));
             }
             paint_icon(painter, c, 14.0 * (0.6 + 0.4 * has), Icon::Close, fade(pal.text_dim, has));
             if resp.has_focus() {
-                widgets::focus_ring(painter, r.shrink(1.0), 5.0, pal);
+                widgets::focus_ring(painter, r.shrink(1.0), widgets::RADIUS, pal);
             }
             if resp.clicked() {
                 self.search.clear();
@@ -618,7 +618,7 @@ impl App {
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
             let h = anim::bool_anim(ui.ctx(), Id::new(("sb_h", key)), resp.hovered(), 18.0);
             if h > 0.01 {
-                ui.painter().rect_filled(area, 6.0, fade(pal.row_hover, h * 1.8));
+                ui.painter().rect_filled(area, widgets::RADIUS, fade(pal.row_hover, h * 1.8));
             }
             resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip)
         };
@@ -773,7 +773,7 @@ impl App {
             if hit(ui, "after", r, tr("sb.after_tip")).clicked() {
                 super::tray::set_after_done(0);
             }
-            painter.rect_filled(r.expand2(vec2(6.0, 3.0)), 6.0, fade(pal.warning, 0.14 * a));
+            painter.rect_filled(r.expand2(vec2(6.0, 3.0)), widgets::RADIUS, fade(pal.warning, 0.14 * a));
             painter.galley(r.min, g, pal.warning);
             right_start = r.left();
         }
@@ -834,7 +834,7 @@ impl App {
             let g = galley(text, fade(pal.success, a));
             let r = Rect::from_min_size(pos2(x, top), g.size());
             let pill = r.expand2(vec2(6.0, 3.0));
-            painter.rect_filled(pill, 6.0, fade(pal.success, 0.14 * a));
+            painter.rect_filled(pill, widgets::RADIUS, fade(pal.success, 0.14 * a));
             // One glint sweeps across it.
             if let Some((at, _)) = self.record_shown {
                 let gt = anim::progress(now, at, 0.9);
@@ -867,7 +867,7 @@ impl App {
             if hit(ui, "limit", r, tr("sb.speed_tip")).clicked() {
                 ui.memory_mut(|m| m.toggle_popup(popup_id));
             }
-            painter.rect_filled(r.expand2(vec2(6.0, 3.0)), 6.0, fade(pal.accent_soft, a));
+            painter.rect_filled(r.expand2(vec2(6.0, 3.0)), widgets::RADIUS, fade(pal.accent_soft, a));
             let w = g.size().x;
             painter.galley(r.min, g, pal.accent_text);
             // The counts after it slide over as it fades in or out.
@@ -891,7 +891,7 @@ impl App {
             if hit(ui, "qlimit", r, tr("sb.queue_limit_tip")).clicked() {
                 self.actions.push(Action::OpenQueues);
             }
-            painter.rect_filled(r.expand2(vec2(6.0, 3.0)), 6.0, fade(pal.accent_soft, a));
+            painter.rect_filled(r.expand2(vec2(6.0, 3.0)), widgets::RADIUS, fade(pal.accent_soft, a));
             let w = g.size().x;
             painter.galley(r.min, g, pal.accent_text);
             x += w * a;
@@ -918,7 +918,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(tr("sb.limit_custom")).size(12.0).color(pal.text_dim));
                 let mut mbps = s.speed_limit_kbps as f64 / 1024.0;
-                if widgets::named(ui.add(egui::DragValue::new(&mut mbps).range(0.1..=1000.0).speed(0.1).max_decimals(1)), tr("sb.limit_custom")).changed() {
+                if widgets::number_field(ui, pal, &mut mbps, 0.1..=1000.0, 1.0, 48.0, tr("sb.limit_custom"), |d| d.speed(0.1).max_decimals(1)).changed() {
                     pick = Some(Some((mbps * 1024.0).round().max(1.0) as u64));
                 }
             });

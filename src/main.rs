@@ -11,6 +11,7 @@ mod logins;
 mod model;
 mod notify;
 mod perf;
+mod proxy;
 mod share_links;
 mod sound;
 mod tools;

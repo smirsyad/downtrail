@@ -283,6 +283,7 @@ pub struct App {
     /// The zoom last applied to egui (keyboard zoom changes it; Settings sets it).
     applied_zoom: f32,
     pub(crate) usage_dialog: Option<super::dialogs::UsageDialog>,
+    history_dialog: Option<super::dialogs::HistoryDialog>,
     tidy_dialog: Option<super::tidy::TidyDialog>,
     pub(crate) shortcuts_dialog: Option<super::dialogs::ShortcutsDialog>,
     /// Ctrl+F: focus the search box on the next frame.
@@ -497,6 +498,7 @@ impl App {
             star_seed: 0x9E37_79B9_7F4A_7C15,
             applied_zoom: zoom,
             usage_dialog: None,
+            history_dialog: None,
             tidy_dialog: None,
             shortcuts_dialog: None,
             focus_search: false,
@@ -970,6 +972,7 @@ impl App {
             || self.rename_dialog.as_ref().is_some_and(|d| d.open)
             || self.close_dialog.as_ref().is_some_and(|d| d.open)
             || self.usage_dialog.as_ref().is_some_and(|d| d.open)
+            || self.history_dialog.as_ref().is_some_and(|d| d.open)
             || self.tidy_dialog.as_ref().is_some_and(|d| d.open)
             || self.shortcuts_dialog.as_ref().is_some_and(|d| d.open)
             || (self.palette.is_some() && self.palette_closing.is_none())
@@ -997,6 +1000,9 @@ impl App {
         }
         if queues {
             self.actions.push(Action::OpenQueues);
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::H)) {
+            self.history_dialog = Some(super::dialogs::HistoryDialog::new());
         }
         let (help, settings, find, copy) = ctx.input(|i| {
             let question = i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == "?"));
@@ -1644,8 +1650,23 @@ impl App {
             if d.s != self.settings {
                 self.engine.update_settings(d.s.clone());
             }
+            // "Show history" in Settings: the history takes its place.
+            if std::mem::take(&mut d.want_history) {
+                d.open = false;
+                d.finish_rule_removal();
+                self.history_dialog = Some(super::dialogs::HistoryDialog::new());
+            }
             if !d.open && !d.visible {
                 self.settings_dialog = None;
+            }
+        }
+        if let Some(d) = &mut self.history_dialog {
+            let again = d.show(ctx, pal, &self.engine);
+            if !d.open && !d.visible {
+                self.history_dialog = None;
+            }
+            if let Some(url) = again {
+                self.open_add(url, None, Headers::new());
             }
         }
         if let Some(d) = &mut self.shortcuts_dialog {
@@ -2257,6 +2278,7 @@ enum PaletteCmd {
     Show(u64),
     Theme(crate::model::ThemeId),
     Usage,
+    History,
     Filters,
     ResumeAll,
     PauseAll,
@@ -2303,6 +2325,7 @@ impl App {
             (tr("pal.details").into(), "Ctrl+D", PaletteCmd::Details),
             (tr("pal.keys").into(), "F1", PaletteCmd::Keys),
             (tr("pal.usage").into(), "", PaletteCmd::Usage),
+            (tr("pal.history").into(), "Ctrl+H", PaletteCmd::History),
             (tr("pal.filters").into(), "", PaletteCmd::Filters),
             (tr("pal.resume_all").into(), "", PaletteCmd::ResumeAll),
             (tr("pal.pause_all").into(), "", PaletteCmd::PauseAll),
@@ -2473,6 +2496,7 @@ impl App {
                     self.settings = s;
                 }
                 PaletteCmd::Usage => self.usage_dialog = Some(super::dialogs::UsageDialog::new()),
+                PaletteCmd::History => self.history_dialog = Some(super::dialogs::HistoryDialog::new()),
                 PaletteCmd::Filters => self.filter_bar = !self.filter_bar,
                 // The same as the toolbar's and the tray's: paused downloads only. Failed ones
                 // have "Retry failed".

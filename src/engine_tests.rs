@@ -2871,5 +2871,52 @@ fn a_queue_with_a_finish_by_time_is_held_lifted_and_called_late() {
     println!("impossible time: Late, {} KB/s", rate(5));
 }
 
+#[test]
+fn removed_downloads_are_remembered() {
+    let e = env("history");
+    let add = |name: &str| {
+        e.engine.add(AddOptions {
+            after: 0,
+            checksum: None,
+            checksum_source: None,
+            find_checksum: false,
+            overwrite: false,
+            url: format!("http://127.0.0.1:9/{name}"),
+            file_name: None,
+            save_dir: e.dir.clone(),
+            connections: 1,
+            queue_id: None,
+            start: false,
+            size_hint: Some(10),
+            resumable_hint: false,
+            headers: Vec::new(),
+        })
+    };
+    let (a, b) = (add("a.bin"), add("b.bin"));
+    e.engine.remove(&[a], false);
+    let undo = e.engine.remove_for_undo(&[b]);
+    let names = || e.engine.history().into_iter().map(|h| h.file_name).collect::<Vec<_>>();
+    assert_eq!(names(), ["b.bin", "a.bin"]);
+    // Undone: back in the list, so not history.
+    e.engine.restore(undo);
+    assert_eq!(names(), ["a.bin"]);
+    // Kept across a restart, and left out of an export.
+    e.engine.shutdown();
+    let again = Engine::with_data_file(e.rt.handle().clone(), e.dir.join("state.json"));
+    assert_eq!(again.history().len(), 1);
+    let out = e.dir.join("export.json");
+    again.export(&out).unwrap();
+    assert!(!std::fs::read_to_string(&out).unwrap().contains("a.bin\",\"save_dir"));
+    assert!(!std::fs::read_to_string(&out).unwrap().contains("\"history\""));
+    // Switched off, removing records nothing; "clear" empties it.
+    let mut s = again.settings();
+    s.keep_history = false;
+    again.update_settings(s);
+    again.remove(&[b], false);
+    assert_eq!(again.history().len(), 1);
+    again.forget_history(None);
+    assert!(again.history().is_empty());
+}
+
 #[path = "engine_resilience_tests.rs"]
 mod resilience;

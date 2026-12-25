@@ -446,6 +446,7 @@ async fn lookup_json(inner: &Arc<Inner>, ytdlp: PathBuf, url: &str, headers: &He
         if let Some(c) = &cookies {
             cmd.arg("--cookies").arg(c);
         }
+        crate::proxy::apply_to(&mut cmd, &u2);
         cmd.arg("--").arg(&u2);
         let out = run_capture(cmd, Duration::from_secs(40 + (limit / PLAYLIST_STEP) as u64 * 20));
         if let Some(c) = cookies {
@@ -894,6 +895,7 @@ async fn attempt(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken
         "--print",
         "after_move:DTFILE|%(filepath)s",
     ]);
+    crate::proxy::apply_to(&mut cmd, &page);
     cmd.arg("--").arg(&page);
 
     let mut child = cmd.spawn().context("cannot start yt-dlp")?;

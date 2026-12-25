@@ -581,6 +581,9 @@ struct Persist {
     /// The last lines of each unfinished download's log (id → lines).
     #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
     logs: std::collections::HashMap<u64, Vec<(i64, LogEntry)>>,
+    /// Downloads removed from the list, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    history: Vec<HistoryEntry>,
 }
 
 pub struct Inner {
@@ -619,7 +622,8 @@ pub struct Inner {
     pub(crate) extensions: Mutex<std::collections::BTreeMap<String, (String, i64)>>,
     /// Bytes downloaded per local day ("YYYY-MM-DD"), about the last 13 months.
     usage: Mutex<std::collections::BTreeMap<String, u64>>,
-    update: Mutex<UpdateState>,
+    history: Mutex<Vec<HistoryEntry>>,
+    update:Mutex<UpdateState>,
     restriction: Mutex<Restriction>,
     /// A reconnection check is in flight.
     net_probe: AtomicBool,
@@ -762,6 +766,7 @@ impl Engine {
     pub fn new(rt: Handle) -> Self {
         let e = Self::with_data_file(rt, data_dir().join("state.json"));
         crate::logins::set_rules(&e.settings().site_rules);
+        crate::proxy::activate(crate::proxy::Config::of(&e.settings()));
         crate::model::set_custom_categories(&e.settings().custom_categories);
         e
     }
@@ -785,6 +790,7 @@ impl Engine {
         state_file::apply_progress(&data_file.with_file_name(PROGRESS_FILE), &mut persist.downloads);
 
         let usage = persist.usage;
+        let history = persist.history;
         let mut logs = persist.logs;
         let mut queues = persist.queues;
         if !queues.iter().any(|q| q.id == MAIN_QUEUE) {
@@ -834,14 +840,16 @@ impl Engine {
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(40))
             .pool_max_idle_per_host(32)
+            .proxy(crate::proxy::web())
             .build()
             .expect("failed to build HTTP client");
-        let parts = reqwest::Client::builder()
+        let parts =reqwest::Client::builder()
             .user_agent(concat!("Downtrail/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(40))
             .pool_max_idle_per_host(32)
             .http1_only()
+            .proxy(crate::proxy::web())
             .build()
             .expect("failed to build HTTP client");
 
@@ -855,6 +863,7 @@ impl Engine {
             items: RwLock::new(items),
             queues: RwLock::new(queues),
             usage: Mutex::new(usage),
+            history: Mutex::new(history),
             update: Mutex::new(UpdateState::Unknown),
             restriction: Mutex::new(Restriction::default()),
             net_probe: AtomicBool::new(false),
@@ -1008,6 +1017,8 @@ impl Engine {
             settings: inner.settings.read().clone(),
             usage: inner.usage.lock().clone(),
             logs: Default::default(),
+            // An export is often moved to another PC or shared; what was removed stays here.
+            history: Vec::new(),
         };
         std::fs::write(path, serde_json::to_vec_pretty(&persist)?).with_context(|| format!("cannot write {}", path.display()))
     }
@@ -1482,6 +1493,7 @@ impl Engine {
 
     pub fn update_settings(&self, s: Settings) {
         crate::logins::set_rules(&s.site_rules);
+        crate::proxy::activate(crate::proxy::Config::of(&s));
         let old = std::mem::replace(&mut *self.0.settings.write(), s.clone());
         if old.custom_categories != s.custom_categories {
             crate::model::set_custom_categories(&s.custom_categories);
@@ -1730,6 +1742,24 @@ impl Engine {
             rm
         };
         self.0.generation.fetch_add(1, Relaxed);
+        if self.0.settings.read().keep_history {
+            let now = util::now_unix();
+            let mut history = self.0.history.lock();
+            for item in &removed {
+                let r = item.rec.lock();
+                history.push(HistoryEntry {
+                    id: r.id,
+                    url: r.url.clone(),
+                    file_name: r.file_name.clone(),
+                    save_dir: r.save_dir.clone(),
+                    size: r.total_size,
+                    completed_at: r.completed_at.filter(|_| r.status == Status::Completed),
+                    removed_at: now,
+                });
+            }
+            let extra = history.len().saturating_sub(HISTORY_MAX);
+            history.drain(..extra);
+        }
         for item in removed {
             if let Some(t) = item.task.lock().as_ref() {
                 t.cancel();
@@ -1794,8 +1824,21 @@ impl Engine {
         snapshot
     }
 
+    /// Removed downloads, the newest first.
+    pub fn history(&self) -> Vec<HistoryEntry> {
+        self.0.history.lock().iter().rev().cloned().collect()
+    }
+
+    /// Forgets one entry of the history (by its download's id), or all of them.
+    pub fn forget_history(&self, id: Option<u64>) {
+        self.0.history.lock().retain(|h| id.is_some_and(|id| h.id != id));
+        self.0.mark_dirty();
+    }
+
     /// Puts back downloads removed with `remove_for_undo`, resuming those that were running.
     pub fn restore(&self, records: Vec<(DownloadRecord, bool)>) {
+        // Back in the list, so not history any more.
+        self.0.history.lock().retain(|h| !records.iter().any(|(r, _)| r.id == h.id));
         let mut resume = Vec::new();
         {
             let mut items = self.0.items.write();
@@ -2279,7 +2322,7 @@ impl Inner {
         let inner = self.clone();
         self.rt.spawn(async move {
             let ok = matches!(
-                tokio::time::timeout(Duration::from_secs(4), tokio::net::TcpStream::connect((host.as_str(), port))).await,
+                tokio::time::timeout(Duration::from_secs(4), crate::proxy::connect(&host, port)).await,
                 Ok(Ok(_))
             );
             if ok {
@@ -2784,6 +2827,7 @@ impl Inner {
                     (!log.is_empty()).then(|| (i.id, log.iter().skip(log.len().saturating_sub(LOG_KEEP)).cloned().collect()))
                 })
                 .collect(),
+            history: self.history.lock().clone(),
         };
         if let Some(dir) = self.data_file.parent() {
             let _ = std::fs::create_dir_all(dir);

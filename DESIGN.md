@@ -77,6 +77,10 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
   pictogram in a divided cell. Hover runs a route stripe along the bottom; pressed darkens.
 - **Switches** are a line with two stops, with the word On or Off beside it. A choice of two to four
   is a line map with a station for each.
+- **Checkboxes** are square signs with a tick, or a bar when only some are picked. **Number fields**
+  are plates with minus and plus cells around the value. **Dropdowns** are plates with the chevron in
+  a divided cell; their choices are stops on a line. **Sliders** are a line with a round stop to
+  drag, blue up to the value, with a mark for each step when there are ten or fewer.
 - **Dialogs** have a dark station-sign header in every theme: pictogram cell, title, close cell and
   a 3 px route stripe. Settings pages are stops down a rail at the left; the footer is pinned under
   a 2 px rule.

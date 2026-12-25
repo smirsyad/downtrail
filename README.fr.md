@@ -11,32 +11,32 @@ Jusqu'à la version 0.3.0, Downtrail s'appelait **ByteRush** ; la mise à jour c
 
 ## Téléchargement
 
-Downtrail 0.5.0 pour Windows 10 et 11 (x64).
+Downtrail 0.5.1 pour Windows 10 et 11 (x64).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-setup-x64.exe">Installateur</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.1/Downtrail-0.5.1-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.1/Downtrail-0.5.1-setup-x64.exe">Installateur</a></b><br>
       <sub>8,2 Mo. Ajoute Downtrail au menu Démarrer et à Envoyer vers. Se met à jour depuis Paramètres → À propos.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/Downtrail-0.5.0-windows-x64.zip">Zip portable</a></b><br>
-      <sub>9,0 Mo. Sans installation : décompressez et lancez Downtrail.exe. Pour une clé USB, ajoutez à côté un fichier vide nommé <code>portable</code>.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.1/Downtrail-0.5.1-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.1/Downtrail-0.5.1-windows-x64.zip">Zip portable</a></b><br>
+      <sub>9,1 Mo. Sans installation : décompressez et lancez Downtrail.exe. Pour une clé USB, ajoutez à côté un fichier vide nommé <code>portable</code>.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Module Firefox</a></b><br>
-      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.0/downtrail-extension-chrome-0.1.13.zip">zip de l'extension</a> (<a href="#install-unpacked">installation</a>).</sub>
+      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.1/downtrail-extension-chrome-0.1.13.zip">zip de l'extension</a> (<a href="#install-unpacked">installation</a>).</sub>
     </td>
   </tr>
 </table>
 
 Déjà installé ? Paramètres → À propos → **Mettre à jour** installe la dernière version au même endroit. Les versions précédentes et les sommes de contrôle sont sur la [page des versions](https://github.com/smirsyad/downtrail/releases).
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Une visite de Downtrail en 48 secondes, dessinée comme un plan de transport : ajouter un lien, jusqu'à 32 connexions, la liste, les files d'attente, la qualité vidéo et l'extension de navigateur." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">Voir avec le son (MP4, 48 s)</a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Une visite de Downtrail en 54 secondes, dessinée comme un plan de transport : ajouter un lien, jusqu'à 32 connexions, la liste, les files d'attente, la qualité vidéo et l'extension de navigateur. Elle se termine par le proxy, les règles de tri et l'historique." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Voir avec le son (MP4, 54 s)</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -48,6 +48,7 @@ Déjà installé ? Paramètres → À propos → **Mettre à jour** installe la 
 - **Files d'attente et planificateur.** Autant de files que vous voulez, chacune avec ses horaires, des limites de vitesse par file ou par téléchargement, une limite pour certaines heures et une heure de départ pour un seul téléchargement.
 - **Vérifie ce qu'il enregistre.** Trouve la somme de contrôle publiée par le site et vérifie le fichier. Analyse facultative avec Microsoft Defender, et Mark of the Web pour que SmartScreen le vérifie encore.
 - **Lisible d'un coup d'œil.** La ligne le long de la liste montre ce que fait chaque téléchargement : vérification ou décompression, attente avant un nouvel essai, compte à rebours avant le départ, ou activité hors de la vue. Les téléchargements terminés affichent leur durée et leur vitesse moyenne, avec un son en option.
+- **S'adapte à votre poste.** Les règles de tri rangent les fichiers selon leur nom, les téléchargements peuvent passer par un proxy HTTP ou SOCKS5, et l'historique permet de retrouver et relancer ce que vous avez retiré.
 
 Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.fr.md).
 
@@ -100,7 +101,7 @@ Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.
 **Chrome / Edge / Brave**
 1. Ouvrez `chrome://extensions` (ou `edge://extensions`).
 2. Activez le **Mode développeur**.
-3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.5.0/downtrail-extension-chrome-0.1.13.zip) de la version, ou prenez le dossier `extension` du dépôt.
+3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.5.1/downtrail-extension-chrome-0.1.13.zip) de la version, ou prenez le dossier `extension` du dépôt.
 4. Épinglez l'icône Downtrail dans la barre d'outils.
 
 **Firefox**

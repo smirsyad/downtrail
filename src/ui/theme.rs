@@ -394,9 +394,6 @@ pub fn apply(ctx: &Context, p: &Palette) {
     v.text_cursor.stroke = Stroke::new(2.0f32, p.accent);
 
     let r = CornerRadius::same(super::widgets::RADIUS as u8);
-    // Upright rounded slider handles: a grip to drag, not a box to tick (see
-    // `widgets::named_slider`).
-    v.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: super::widgets::SLIDER_HANDLE_ASPECT };
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = p.surface;
     w.noninteractive.weak_bg_fill = p.surface;
