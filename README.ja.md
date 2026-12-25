@@ -3,9 +3,7 @@
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">アニメーションするインターフェースと連携ブラウザー拡張機能を備えた、高速なマルチ接続ダウンロードマネージャー（デスクトップ向け）。</p>
 
-Downtrail は Rust で書かれています。機能は [AB Download Manager](https://github.com/amir1376/ab-download-manager) を参考にし、デザインは独自です。UI は **egui/eframe**、通信は **tokio** + **reqwest**（rustls による TLS）で作られています。
-
-バージョン 0.3.0 までは **ByteRush** という名前でした。更新してもダウンロード一覧と設定はそのまま引き継がれます。
+<p align="center"><a href="#ダウンロード"><b>ダウンロード</b></a> · <a href="#主な機能の紹介"><b>主な機能の紹介</b></a> · <a href="#スクリーンショット"><b>スクリーンショット</b></a> · <a href="#ブラウザー拡張機能"><b>ブラウザー拡張機能</b></a> · <a href="#アプリの使い方"><b>アプリの使い方</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -56,9 +54,6 @@ Windows 10 / 11（x64）向け Downtrail 0.5.1。
 
 ## スクリーンショット
 
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="ByteRush から Downtrail へ。新しい名前、新しいアイコン、路線図風のデザインを、変更前と変更後で紹介します。" width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4">名前とデザインの刷新、音声あり（MP4、48秒）</a></p>
-
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="ダークテーマ Graphite の Downtrail メイン画面：3 件のダウンロードがそれぞれ約 8.1 MB/s で進行中。一覧には失敗・一時停止・キュー待ち・完了のダウンロード、サイドバーにはライブラリ、カテゴリ、タグ、保存したビュー、使用量カード、詳細パネルには速度グラフと 8 本の接続が表示されている。" width="100%"></p>
 
 <table>
@@ -76,7 +71,7 @@ Windows 10 / 11（x64）向け Downtrail 0.5.1。
   </tr>
   <tr>
     <td align="center">どれだけ、どこから、何を、いつダウンロードしたか</td>
-    <td align="center">回線が切れても再開し、失敗したダウンロードを再試行。サイトのルールには専用のタブ</td>
+    <td align="center">設定の各ページは左側の停車駅。検索でどの項目も見つかります</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="ライトテーマ Daylight のメイン画面。3 件のダウンロードが進行中で、詳細パネルが開いている。"></td>
@@ -88,13 +83,14 @@ Windows 10 / 11（x64）向け Downtrail 0.5.1。
 
 <a id="browser-extension"></a>
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="ByteRush から Downtrail へ。新しい名前、新しいアイコン、路線図風のデザインを、変更前と変更後で紹介します。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">名前とデザインの刷新、音声あり（MP4、48秒）</a></p>
+
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## ブラウザー拡張機能
 
 [extension/](extension) フォルダーには、Chrome、Edge、Brave、Opera などの Chromium 系ブラウザー向けの Manifest V3 拡張機能があります。Firefox（140 以降）では、Service Worker の代わりにバックグラウンドスクリプトを使うパッケージを使います（後述）。
-
-すべての機能は[機能](docs/features.ja.md)にまとめています。
 
 ### インストール（パッケージ化せずに）
 
@@ -154,6 +150,10 @@ Downtrail が起動中ならリンクはそちらに送られ、起動してい�
 
 - [機能](docs/features.ja.md)：Downtrail ができることを分野別にすべて掲載
 - [開発](docs/development.ja.md)：ソースからのビルド、インストーラー、コードの構成、拡張機能のパッケージ化、パフォーマンスの数値、言語の追加、ブランド
+
+Downtrail は Rust で書かれています。機能は [AB Download Manager](https://github.com/amir1376/ab-download-manager) を参考にし、デザインは独自です。UI は **egui/eframe**、通信は **tokio** + **reqwest**（rustls による TLS）で作られています。
+
+バージョン 0.3.0 までは **ByteRush** という名前でした。更新してもダウンロード一覧と設定はそのまま引き継がれます。
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 

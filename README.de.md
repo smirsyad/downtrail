@@ -3,9 +3,7 @@
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">Ein schneller Download-Manager mit mehreren Verbindungen für den Desktop, mit animierter Oberfläche und passender Browser-Erweiterung.</p>
 
-Downtrail ist in Rust geschrieben. Der Funktionsumfang orientiert sich am [AB Download Manager](https://github.com/amir1376/ab-download-manager), mit eigenem Design. Gebaut mit **egui/eframe** (Oberfläche) sowie **tokio** + **reqwest** (Netzwerk, TLS mit rustls).
-
-Bis Version 0.3.0 hieß Downtrail **ByteRush**; beim Aktualisieren bleiben Downloadliste und Einstellungen erhalten.
+<p align="center"><a href="#download"><b>Download</b></a> · <a href="#highlights"><b>Highlights</b></a> · <a href="#screenshots"><b>Screenshots</b></a> · <a href="#browser-erweiterung"><b>Browser-Erweiterung</b></a> · <a href="#die-app-benutzen"><b>Die App benutzen</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -56,9 +54,6 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
 ## Screenshots
 
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Von ByteRush zu Downtrail: neuer Name, neues Symbol und das neue Liniennetz-Design, vorher und nachher." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Neuer Name und neues Design, mit Ton (MP4, 48 s)</a></p>
-
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Hauptfenster von Downtrail im dunklen Design Graphite: drei Downloads mit je etwa 8,1 MB/s, die Liste mit fehlgeschlagenen, pausierten, wartenden und fertigen Downloads, die Seitenleiste mit Bibliothek, Kategorien, Tags, gespeicherten Ansichten und der Verbrauchskarte sowie der Detailbereich mit Geschwindigkeitsgrafik und 8 Verbindungen." width="100%"></p>
 
 <table>
@@ -76,7 +71,7 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
   </tr>
   <tr>
     <td align="center">Wie viel du heruntergeladen hast, woher, was und wann</td>
-    <td align="center">Setzt nach Netzabbrüchen fort und wiederholt fehlgeschlagene Downloads; Seitenregeln haben einen eigenen Reiter</td>
+    <td align="center">Jede Einstellungsseite ist eine Haltestelle am Rand, und die Suche findet jede Option</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Hauptfenster im hellen Design Daylight mit drei laufenden Downloads und dem Detailbereich."></td>
@@ -88,13 +83,14 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
 <a id="browser-extension"></a>
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Von ByteRush zu Downtrail: neuer Name, neues Symbol und das neue Liniennetz-Design, vorher und nachher." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Neuer Name und neues Design, mit Ton (MP4, 48 s)</a></p>
+
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Browser-Erweiterung
 
 Der Ordner [extension/](extension) enthält eine Manifest-V3-Erweiterung für Chrome, Edge, Brave, Opera und andere Chromium-Browser. Firefox (ab 140) nutzt ein Paket mit Hintergrundskripten statt eines Service Workers (siehe unten).
-
-Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
 ### Installieren (entpackt)
 
@@ -154,6 +150,10 @@ Läuft Downtrail schon, gehen die Links dorthin; sonst startet es mit ihnen im D
 
 - [Funktionen](docs/features.de.md): alles, was Downtrail kann, nach Bereichen
 - [Entwicklung](docs/development.de.md): aus dem Quellcode bauen, der Installer, Code-Aufbau, die Erweiterung verpacken, Leistungszahlen, eine Sprache hinzufügen, die Marke
+
+Downtrail ist in Rust geschrieben. Der Funktionsumfang orientiert sich am [AB Download Manager](https://github.com/amir1376/ab-download-manager), mit eigenem Design. Gebaut mit **egui/eframe** (Oberfläche) sowie **tokio** + **reqwest** (Netzwerk, TLS mit rustls).
+
+Bis Version 0.3.0 hieß Downtrail **ByteRush**; beim Aktualisieren bleiben Downloadliste und Einstellungen erhalten.
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 

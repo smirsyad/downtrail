@@ -3,9 +3,7 @@
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">Un gestionnaire de téléchargements rapide et multi-connexions pour le bureau, avec une interface animée et une extension de navigateur.</p>
 
-Downtrail est écrit en Rust. Ses fonctions s'inspirent d'[AB Download Manager](https://github.com/amir1376/ab-download-manager), avec un design qui lui est propre. Construit avec **egui/eframe** (interface) et **tokio** + **reqwest** (réseau, TLS avec rustls).
-
-Jusqu'à la version 0.3.0, Downtrail s'appelait **ByteRush** ; la mise à jour conserve votre liste de téléchargements et vos réglages.
+<p align="center"><a href="#téléchargement"><b>Téléchargement</b></a> · <a href="#points-forts"><b>Points forts</b></a> · <a href="#captures-décran"><b>Captures d'écran</b></a> · <a href="#extension-de-navigateur"><b>Extension de navigateur</b></a> · <a href="#utiliser-lapplication"><b>Utiliser l'application</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -56,9 +54,6 @@ Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.
 
 ## Captures d'écran
 
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="De ByteRush à Downtrail : le nouveau nom, la nouvelle icône et le design façon plan de transport, avant et après." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Le nouveau nom et le nouveau design, avec le son (MP4, 48 s)</a></p>
-
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Fenêtre principale de Downtrail avec le thème sombre Graphite : trois téléchargements à environ 8,1 Mo/s chacun, la liste avec des téléchargements en échec, en pause, en attente et terminés, la barre latérale avec bibliothèque, catégories, étiquettes, vues enregistrées et la carte d'utilisation, et le panneau de détails avec le graphique de vitesse et 8 connexions." width="100%"></p>
 
 <table>
@@ -76,7 +71,7 @@ Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.
   </tr>
   <tr>
     <td align="center">Combien vous avez téléchargé, d'où, quoi et quand</td>
-    <td align="center">Reprend après une coupure réseau et relance les téléchargements en échec ; les règles par site ont leur propre onglet</td>
+    <td align="center">Chaque page de réglages est un arrêt sur le côté, et la recherche trouve toute option</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Fenêtre principale avec le thème clair Daylight, trois téléchargements en cours et le panneau de détails."></td>
@@ -88,13 +83,14 @@ Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.
 
 <a id="browser-extension"></a>
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="De ByteRush à Downtrail : le nouveau nom, la nouvelle icône et le design façon plan de transport, avant et après." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Le nouveau nom et le nouveau design, avec le son (MP4, 48 s)</a></p>
+
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Extension de navigateur
 
 Le dossier [extension/](extension) contient une extension Manifest V3 pour Chrome, Edge, Brave, Opera et les autres navigateurs Chromium. Firefox (140 ou plus récent) utilise un paquet avec des scripts d'arrière-plan au lieu d'un service worker (voir plus bas).
-
-Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.fr.md).
 
 ### Installer (non empaquetée)
 
@@ -154,6 +150,10 @@ Si Downtrail est déjà lancé, les liens lui sont transmis ; sinon il démarre 
 
 - [Fonctionnalités](docs/features.fr.md) : tout ce que fait Downtrail, par domaine
 - [Développement](docs/development.fr.md) : compiler depuis les sources, l'installateur, structure du code, empaquetage de l'extension, chiffres de performance, ajouter une langue, la marque
+
+Downtrail est écrit en Rust. Ses fonctions s'inspirent d'[AB Download Manager](https://github.com/amir1376/ab-download-manager), avec un design qui lui est propre. Construit avec **egui/eframe** (interface) et **tokio** + **reqwest** (réseau, TLS avec rustls).
+
+Jusqu'à la version 0.3.0, Downtrail s'appelait **ByteRush** ; la mise à jour conserve votre liste de téléchargements et vos réglages.
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 

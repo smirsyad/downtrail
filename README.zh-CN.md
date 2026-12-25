@@ -3,9 +3,7 @@
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">一款快速的多连接桌面下载管理器，拥有动画界面和配套的浏览器扩展。</p>
 
-Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://github.com/amir1376/ab-download-manager)，界面为独立设计。界面基于 **egui/eframe**，网络部分使用 **tokio** + **reqwest**（rustls TLS）。
-
-在 0.3.0 版本之前，Downtrail 名为 **ByteRush**；更新后下载列表和设置都会保留。
+<p align="center"><a href="#下载"><b>下载</b></a> · <a href="#功能亮点"><b>功能亮点</b></a> · <a href="#截图"><b>截图</b></a> · <a href="#浏览器扩展"><b>浏览器扩展</b></a> · <a href="#使用应用"><b>使用应用</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -56,9 +54,6 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 ## 截图
 
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="从 ByteRush 到 Downtrail：新名称、新图标和线路图风格的新设计，前后对比。" width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4">改名与全新设计，有声版（MP4，48 秒）</a></p>
-
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail 主窗口，深色 Graphite 主题：三个下载各约 8.1 MB/s；列表中有失败、暂停、排队和已完成的下载；侧边栏包含资料库、分类、标签、已保存视图和用量卡片；详情面板显示速度图表和 8 个连接。" width="100%"></p>
 
 <table>
@@ -76,7 +71,7 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
   </tr>
   <tr>
     <td align="center">下载了多少、从哪里、什么类型、在什么时候</td>
-    <td align="center">断网后自动续传、自动重试失败的下载；网站规则有单独的标签页</td>
+    <td align="center">每个设置页面是侧边的一站，搜索可以找到任何选项</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="浅色 Daylight 主题的主窗口，三个下载正在进行，并显示详情面板。"></td>
@@ -88,13 +83,14 @@ Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://git
 
 <a id="browser-extension"></a>
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="从 ByteRush 到 Downtrail：新名称、新图标和线路图风格的新设计，前后对比。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">改名与全新设计，有声版（MP4，48 秒）</a></p>
+
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## 浏览器扩展
 
 [extension/](extension) 文件夹包含适用于 Chrome、Edge、Brave、Opera 及其他 Chromium 浏览器的 Manifest V3 扩展。Firefox（140 或更高版本）使用以后台脚本代替 Service Worker 的打包版本（见下文）。
-
-全部功能见[功能](docs/features.zh-CN.md)。
 
 ### 安装（未打包）
 
@@ -154,6 +150,10 @@ curl -X POST http://127.0.0.1:15160/add -d '{"url":"https://example.com/file.zip
 
 - [功能](docs/features.zh-CN.md)：Downtrail 的全部功能，按领域分类
 - [开发](docs/development.zh-CN.md)：从源码构建、安装程序、代码结构、打包扩展、性能数据、添加语言、品牌
+
+Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://github.com/amir1376/ab-download-manager)，界面为独立设计。界面基于 **egui/eframe**，网络部分使用 **tokio** + **reqwest**（rustls TLS）。
+
+在 0.3.0 版本之前，Downtrail 名为 **ByteRush**；更新后下载列表和设置都会保留。
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 

@@ -3,9 +3,7 @@
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">A fast multi-connection download manager for the desktop, with an animated interface and a companion browser extension.</p>
 
-Downtrail is written in Rust. Its feature set follows [AB Download Manager](https://github.com/amir1376/ab-download-manager), with its own design. Built with **egui/eframe** (GUI) and **tokio** + **reqwest** (networking, rustls TLS).
-
-Downtrail was called **ByteRush** until version 0.3.0; updating keeps your download list and settings.
+<p align="center"><a href="#download"><b>Download</b></a> · <a href="#highlights"><b>Highlights</b></a> · <a href="#screenshots"><b>Screenshots</b></a> · <a href="#browser-extension"><b>Browser extension</b></a> · <a href="#using-the-app"><b>Using the app</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -56,9 +54,6 @@ Every feature is listed in [Features](docs/features.md).
 
 ## Screenshots
 
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="From ByteRush to Downtrail: the new name, the new icon and the move to a transit design, before and after." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4">The rename and redesign, with sound (MP4, 48 s)</a></p>
-
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail main window in the dark Graphite theme. Downloads sit on a timeline grouped into Up next, Now and Today: one waiting for the Night downloads queue, three running at about 7.7 MB/s each under a 23.4 MB/s limit, one failed with its reason in plain words (the file isn't on the server any more), one paused and finished ones. The sidebar has the library, categories, tags, a saved view, the two queues and the usage card. The details panel shows the selected video's link, folder, connections, live speed graph with its peak and limit, and a bar of its parts." width="100%"></p>
 
 <table>
@@ -76,7 +71,7 @@ Every feature is listed in [Features](docs/features.md).
   </tr>
   <tr>
     <td align="center">How much you downloaded, from where, of what, and when</td>
-    <td align="center">Resumes after the network drops and retries failed downloads; site rules have their own tab</td>
+    <td align="center">Every settings page is a stop down the side, and search finds any option</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: three downloads running on the timeline, and the details panel showing the selected video with its speed graph and parts bar."></td>
@@ -86,13 +81,14 @@ Every feature is listed in [Features](docs/features.md).
   </tr>
 </table>
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="From ByteRush to Downtrail: the new name, the new icon and the move to a transit design, before and after." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">The rename and redesign, with sound (MP4, 48 s)</a></p>
+
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Browser extension
 
 The [extension/](extension) folder holds a Manifest V3 extension for Chrome, Edge, Brave, Opera and other Chromium browsers. Firefox (140 or newer) uses a packaged build with background scripts instead of a service worker (see below).
-
-Every feature is listed in [Features](docs/features.md).
 
 ### Install (unpacked)
 
@@ -152,6 +148,10 @@ If Downtrail is already running, the links go to it; otherwise it starts with th
 
 - [Features](docs/features.md): everything Downtrail does, area by area
 - [Development](docs/development.md): building from source, the installer, code layout, packaging the extension, performance numbers, adding a language, the brand
+
+Downtrail is written in Rust. Its feature set follows [AB Download Manager](https://github.com/amir1376/ab-download-manager), with its own design. Built with **egui/eframe** (GUI) and **tokio** + **reqwest** (networking, rustls TLS).
+
+Downtrail was called **ByteRush** until version 0.3.0; updating keeps your download list and settings.
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 

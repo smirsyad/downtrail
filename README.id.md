@@ -3,9 +3,7 @@
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
 <p align="center">Pengelola unduhan multi-koneksi yang cepat untuk desktop, dengan antarmuka beranimasi dan ekstensi peramban pendamping.</p>
 
-Downtrail ditulis dengan Rust. Fiturnya mengikuti [AB Download Manager](https://github.com/amir1376/ab-download-manager), dengan desain sendiri. Dibangun dengan **egui/eframe** (antarmuka) serta **tokio** + **reqwest** (jaringan, TLS rustls).
-
-Sebelum versi 0.3.0, Downtrail bernama **ByteRush**; pembaruan tetap mempertahankan daftar unduhan dan pengaturan Anda.
+<p align="center"><a href="#unduh"><b>Unduh</b></a> · <a href="#sorotan-fitur"><b>Sorotan fitur</b></a> · <a href="#tangkapan-layar"><b>Tangkapan layar</b></a> · <a href="#ekstensi-peramban"><b>Ekstensi peramban</b></a> · <a href="#menggunakan-aplikasi"><b>Menggunakan aplikasi</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -56,9 +54,6 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
 
 ## Tangkapan layar
 
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Dari ByteRush ke Downtrail: nama baru, ikon baru, dan desain ala peta transit, sebelum dan sesudah." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Ganti nama dan desain ulang, dengan suara (MP4, 48 dtk)</a></p>
-
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Jendela utama Downtrail dalam tema gelap Graphite: tiga unduhan berjalan sekitar 8,1 MB/s masing-masing, daftar dengan unduhan yang gagal, dijeda, menunggu antrean dan selesai, bilah sisi dengan pustaka, kategori, tag, tampilan tersimpan dan kartu penggunaan, serta panel detail dengan grafik kecepatan dan 8 koneksi." width="100%"></p>
 
 <table>
@@ -76,7 +71,7 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
   </tr>
   <tr>
     <td align="center">Berapa banyak yang diunduh, dari mana, apa saja, dan kapan</td>
-    <td align="center">Melanjutkan setelah jaringan terputus dan mencoba ulang unduhan yang gagal; aturan situs memiliki tab sendiri</td>
+    <td align="center">Setiap halaman pengaturan adalah halte di sisi, dan pencarian menemukan opsi apa pun</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Jendela utama dalam tema terang Daylight dengan tiga unduhan berjalan dan panel detail."></td>
@@ -88,13 +83,14 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
 
 <a id="browser-extension"></a>
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Dari ByteRush ke Downtrail: nama baru, ikon baru, dan desain ala peta transit, sebelum dan sesudah." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Ganti nama dan desain ulang, dengan suara (MP4, 48 dtk)</a></p>
+
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
 ## Ekstensi peramban
 
 Folder [extension/](extension) berisi ekstensi Manifest V3 untuk Chrome, Edge, Brave, Opera dan peramban Chromium lainnya. Firefox (140 atau lebih baru) memakai paket dengan background script alih-alih service worker (lihat di bawah).
-
-Semua fitur tercantum di [Fitur](docs/features.id.md).
 
 ### Pasang (tanpa paket)
 
@@ -154,6 +150,10 @@ Jika Downtrail sudah berjalan, tautan dikirim ke sana; jika belum, aplikasi dimu
 
 - [Fitur](docs/features.id.md): semua yang bisa dilakukan Downtrail, per bidang
 - [Pengembangan](docs/development.id.md): membangun dari kode sumber, penginstal, struktur kode, pengemasan ekstensi, angka performa, menambah bahasa, merek
+
+Downtrail ditulis dengan Rust. Fiturnya mengikuti [AB Download Manager](https://github.com/amir1376/ab-download-manager), dengan desain sendiri. Dibangun dengan **egui/eframe** (antarmuka) serta **tokio** + **reqwest** (jaringan, TLS rustls).
+
+Sebelum versi 0.3.0, Downtrail bernama **ByteRush**; pembaruan tetap mempertahankan daftar unduhan dan pengaturan Anda.
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
