@@ -55,6 +55,9 @@ Windows 10 / 11（x64）向け Downtrail 0.5.0。
 
 ## スクリーンショット
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="ByteRush から Downtrail へ。新しい名前、新しいアイコン、路線図風のデザインを、変更前と変更後で紹介します。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">名前とデザインの刷新、音声あり（MP4、48秒）</a></p>
+
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="ダークテーマ Graphite の Downtrail メイン画面：3 件のダウンロードがそれぞれ約 8.1 MB/s で進行中。一覧には失敗・一時停止・キュー待ち・完了のダウンロード、サイドバーにはライブラリ、カテゴリ、タグ、保存したビュー、使用量カード、詳細パネルには速度グラフと 8 本の接続が表示されている。" width="100%"></p>
 
 <table>

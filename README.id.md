@@ -55,6 +55,9 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
 
 ## Tangkapan layar
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Dari ByteRush ke Downtrail: nama baru, ikon baru, dan desain ala peta transit, sebelum dan sesudah." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Ganti nama dan desain ulang, dengan suara (MP4, 48 dtk)</a></p>
+
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Jendela utama Downtrail dalam tema gelap Graphite: tiga unduhan berjalan sekitar 8,1 MB/s masing-masing, daftar dengan unduhan yang gagal, dijeda, menunggu antrean dan selesai, bilah sisi dengan pustaka, kategori, tag, tampilan tersimpan dan kartu penggunaan, serta panel detail dengan grafik kecepatan dan 8 koneksi." width="100%"></p>
 
 <table>

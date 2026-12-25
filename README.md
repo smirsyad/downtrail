@@ -55,6 +55,9 @@ Every feature is listed in [Features](docs/features.md).
 
 ## Screenshots
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="From ByteRush to Downtrail: the new name, the new icon and the move to a transit design, before and after." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">The rename and redesign, with sound (MP4, 48 s)</a></p>
+
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Downtrail main window in the dark Graphite theme. Downloads sit on a timeline grouped into Up next, Now and Today: one waiting for the Night downloads queue, three running at about 7.7 MB/s each under a 23.4 MB/s limit, one failed with its reason in plain words (the file isn't on the server any more), one paused and finished ones. The sidebar has the library, categories, tags, a saved view, the two queues and the usage card. The details panel shows the selected video's link, folder, connections, live speed graph with its peak and limit, and a bar of its parts." width="100%"></p>
 
 <table>

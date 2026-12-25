@@ -55,6 +55,9 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
 ## Screenshots
 
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Von ByteRush zu Downtrail: neuer Name, neues Symbol und das neue Liniennetz-Design, vorher und nachher." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-rebrand.mp4">Neuer Name und neues Design, mit Ton (MP4, 48 s)</a></p>
+
 <p align="center"><img src="docs/screenshots/main-dark.png" alt="Hauptfenster von Downtrail im dunklen Design Graphite: drei Downloads mit je etwa 8,1 MB/s, die Liste mit fehlgeschlagenen, pausierten, wartenden und fertigen Downloads, die Seitenleiste mit Bibliothek, Kategorien, Tags, gespeicherten Ansichten und der Verbrauchskarte sowie der Detailbereich mit Geschwindigkeitsgrafik und 8 Verbindungen." width="100%"></p>
 
 <table>
