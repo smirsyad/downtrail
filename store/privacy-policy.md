@@ -1,6 +1,6 @@
 # Downtrail privacy policy
 
-**Effective date:** 25 December 2026
+**Effective date:** 26 December 2026
 
 This policy covers the Downtrail browser extension and the Downtrail desktop app.
 
@@ -13,7 +13,7 @@ Downtrail has no servers. The extension sends information only to the Downtrail 
 When you send a link to Downtrail (by clicking a captured download, using the right-click menu, or using the popup), the extension passes these to the Downtrail app on your computer through `http://127.0.0.1`:
 
 - the link address and, when known, the file name;
-- the address of the page the link came from (referrer);
+- the address of the page the link came from (referrer) and that page’s title;
 - your browser’s user agent;
 - the cookies of the site the link belongs to, only for a single link, and only when “Share the site’s cookies with Downtrail” is on (it can be turned off in the extension’s options).
 
@@ -23,7 +23,7 @@ The extension stores its settings in your browser’s local storage: the app por
 
 ## What the app does with it
 
-The app uses the link, referrer, user agent and cookies only to download the file from the site it came from. Your download list and settings are saved on your computer in `%APPDATA%\Downtrail`. When a download finishes, the app deletes its cookies from that list.
+The app uses the link, referrer, user agent and cookies only to download the file from the site it came from. The page’s address and title are also kept with the download, so you can find it by them and reopen the page. Your download list and settings are saved on your computer in `%APPDATA%\Downtrail`. When a download finishes, the app deletes its cookies from that list.
 
 The app also keeps, on your computer only:
 
@@ -46,6 +46,8 @@ When “Find checksums automatically” is on (Settings → General), the app lo
 These requests go only to the server the download comes from, and to GitHub for GitHub downloads. They carry no cookies or browser headers, only the app’s name and version as the user agent. What they find is saved with the download on your computer.
 
 ## Update checks (GitHub)
+
+If you turn on **Watch for new versions** for a download that came from a GitHub release, the app also asks `api.github.com` for that repository’s latest release, once a day, until you turn it off. It is off unless you choose it.
 
 The app’s releases are published on GitHub. For updates, the app contacts GitHub (`api.github.com` and `github.com`) only:
 

@@ -511,7 +511,7 @@ mod imp {
         unsafe {
             static SETUP: std::sync::Once = std::sync::Once::new();
             SETUP.call_once(|| {
-                for bytes in [&include_bytes!("../assets/fonts/Overpass-Regular.ttf")[..], &include_bytes!("../assets/fonts/Overpass-SemiBold.ttf")[..]] {
+                for bytes in [crate::i18n::OVERPASS_REGULAR, crate::i18n::OVERPASS_SEMIBOLD] {
                     let mut count = 0;
                     AddFontMemResourceEx(bytes.as_ptr() as *const c_void, bytes.len() as u32, std::ptr::null(), &mut count);
                 }

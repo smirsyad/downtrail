@@ -222,7 +222,7 @@ fn group(ui: &mut Ui, pal: &Palette, text: &str) {
 const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
 const FIREFOX_ADDON_URL: &str = "https://addons.mozilla.org/firefox/addon/downtrail/";
 /// The newest browser extension that goes with this release (bump it with extension/manifest.json).
-const LATEST_EXTENSION: &str = "0.1.13";
+const LATEST_EXTENSION: &str = "0.1.14";
 
 /// Whether version `a` ("0.1.8") is older than `b` ("0.1.9"), compared number by number.
 fn version_older(a: &str, b: &str) -> bool {

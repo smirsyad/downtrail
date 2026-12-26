@@ -163,6 +163,9 @@ fn map_font(path: &std::path::Path) -> Option<&'static [u8]> {
 pub const SEMIBOLD_FONT: &str = "semibold";
 /// Overpass sits high in its line box; this moves it down to the common line (fraction of size).
 const OVERPASS_NUDGE: f32 = 0.08;
+/// The interface font, embedded once (desktop popups use it too).
+pub static OVERPASS_REGULAR: &[u8] = include_bytes!("../assets/fonts/Overpass-Regular.ttf");
+pub static OVERPASS_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Overpass-SemiBold.ttf");
 
 pub fn install_fonts(ctx: &egui::Context, lang: Language) {
     use egui::{FontData, FontDefinitions, FontFamily, FontTweak};
@@ -175,8 +178,8 @@ pub fn install_fonts(ctx: &egui::Context, lang: Language) {
         .iter()
         .find_map(|file| map_font(&std::path::Path::new(&dir).join("Fonts").join(file)));
     let overpass: [(&str, &'static [u8]); 2] = [
-        ("overpass", include_bytes!("../assets/fonts/Overpass-Regular.ttf")),
-        ("overpass-semibold", include_bytes!("../assets/fonts/Overpass-SemiBold.ttf")),
+        ("overpass", OVERPASS_REGULAR),
+        ("overpass-semibold", OVERPASS_SEMIBOLD),
     ];
     for (name, bytes) in overpass {
         let tweak = FontTweak { y_offset_factor: OVERPASS_NUDGE, ..Default::default() };

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 (2026-12-26)
 
 ### New
 - Watch for new versions: right-click a file downloaded from a GitHub release. Once a day Downtrail asks GitHub for the latest release, and offers the new version of the file when there is one.
