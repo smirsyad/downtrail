@@ -46,6 +46,8 @@
 | Información previa | El diálogo Nueva descarga obtiene el nombre, el tamaño y si se puede reanudar antes de empezar, y avisa de duplicados |
 | Archivos dentro de un zip | Con un enlace .zip cuyo servidor envía partes, **Elegir archivos del interior** muestra el contenido y descarga solo lo marcado, cada archivo verificado con su CRC-32 |
 | Añadir en lote | Pega muchos enlaces a la vez, arrastra enlaces o archivos de enlaces a la ventana, o deja que Downtrail ofrezca los enlaces que copias en otras aplicaciones. Varios enlaces se muestran como una lista para marcar, con el tamaño de cada archivo, un cuadro de filtro, filtros por tipo y los enlaces que ya tienes marcados como "Añadido antes" |
+| Atajo para enlaces copiados | Si lo activas (Ajustes → General), Ctrl+Alt+D desde cualquier aplicación abre Nueva descarga con el enlace que copiaste |
+| Informe del problema | El clic derecho en una descarga fallida copia el error, el registro y las versiones, con los enlaces reducidos al sitio y el nombre del archivo y tu carpeta de usuario oculta |
 | Enlaces de un rango | `photo[001-120].jpg` (o `[a-z]`) se convierte en todos los enlaces del rango, contados en el diálogo (hasta 1.000 a la vez) |
 | Plantillas de nombre | Configuración → General: nombra las descargas que no nombras tú con `{name}`, `{ext}`, `{date}`, `{site}` y `{n}`, con vista previa en el diálogo |
 | Al terminar | Por descarga: abrirla, mostrarla en su carpeta o ejecutar tu propio comando (`{file}`, `{folder}`, `{name}`; solo si permites comandos en Configuración) |

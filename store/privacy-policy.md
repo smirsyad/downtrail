@@ -31,7 +31,7 @@ The app also keeps, on your computer only:
 - the downloads you removed from the list (their link, file name, folder, size and date, up to 2,000), so you can find and download them again. Settings → General can turn this off or clear it;
 - if you set your own proxy with a login, its password is kept in Windows Credential Manager and sent only to that proxy. The proxy sees the requests that pass through it, as any proxy does. With “Same as Windows”, the app reads the proxy set in Windows;
 - on each finished file, a note that it came from the internet with the link it came from and the page that link was on, as browsers do (Windows’ “Mark of the Web”), so Windows can check the file before it runs. It stays with the file; the file’s Properties → Unblock removes it;
-- if you turn on “Offer to download copied links”, a look at text you copy in other apps, to offer the links in it. The text is checked on your computer and not stored or sent anywhere.
+- if you turn on “Offer to download copied links”, a look at text you copy in other apps, to offer the links in it. The text is checked on your computer and not stored or sent anywhere. If you turn on the Ctrl+Alt+D shortcut, pressing it also reads the text you last copied, to put its links in the New download window.
 
 If you use **Export** (Settings → General), the app writes your download list, queues, settings and usage counts to the file you choose. Downloads that haven’t finished may include their site cookies in that file, so keep it private.
 

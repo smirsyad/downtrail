@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.3 (2026-12-26)
+
 ### New
 - Copy problem report: right-click a failed download. Its error, log and versions go on the clipboard, with links shortened to site and file name and your user folder hidden.
 - A shortcut for copied links: with it on (Settings → General), Ctrl+Alt+D in any app opens New download with the link you copied.

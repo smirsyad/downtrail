@@ -46,6 +46,8 @@
 | Informations préalables | La fenêtre Nouveau téléchargement récupère le nom, la taille et la possibilité de reprise avant le début, et signale les doublons |
 | Fichiers dans un zip | Pour un lien .zip dont le serveur envoie des parties, **Choisir des fichiers à l'intérieur** liste le contenu et ne télécharge que les fichiers cochés, chacun vérifié par CRC-32 |
 | Ajout groupé | Collez plusieurs liens d'un coup, déposez des liens ou des fichiers de liens sur la fenêtre, ou laissez Downtrail proposer les liens copiés dans d'autres applications. Plusieurs liens s'affichent en liste à cocher, avec la taille de chaque fichier, une zone de filtre et des filtres par type ; les liens déjà présents dans vos téléchargements sont marqués « Déjà ajouté » |
+| Raccourci pour les liens copiés | Une fois activé (Réglages → Général), Ctrl+Alt+D depuis n'importe quelle application ouvre Nouveau téléchargement avec le lien copié |
+| Rapport de problème | Un clic droit sur un téléchargement échoué copie l'erreur, le journal et les versions, les liens réduits au site et au nom du fichier, votre dossier utilisateur masqué |
 | Liens d'une plage | `photo[001-120].jpg` (ou `[a-z]`) devient tous les liens de la plage, comptés dans la fenêtre (jusqu'à 1 000 à la fois) |
 | Modèles de nom | Paramètres → Général : nomme les téléchargements que vous ne nommez pas vous-même à partir de `{name}`, `{ext}`, `{date}`, `{site}` et `{n}`, avec un aperçu dans la fenêtre |
 | Une fois terminé | Par téléchargement : l'ouvrir, l'afficher dans son dossier ou lancer votre propre commande (`{file}`, `{folder}`, `{name}` ; seulement si les commandes sont autorisées dans les Paramètres) |

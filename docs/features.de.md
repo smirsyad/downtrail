@@ -46,6 +46,8 @@
 | Dateiinfos vorab | Der Dialog „Neuer Download“ holt Name, Größe und Fortsetzbarkeit vor dem Start und warnt vor Duplikaten |
 | Dateien in einer Zip | Bei einem .zip-Link, dessen Server Teile senden kann, listet **Dateien darin auswählen** den Inhalt und lädt nur die angekreuzten Dateien, jede per CRC-32 geprüft |
 | Mehrere auf einmal | Viele Links auf einmal einfügen, Links oder Linkdateien aufs Fenster ziehen oder Downtrail in anderen Apps kopierte Links anbieten lassen. Mehrere Links erscheinen als Liste zum Ankreuzen, mit der Größe jeder Datei, einem Filterfeld, Filtern nach Typ und bereits vorhandenen Links als „Schon hinzugefügt“ markiert |
+| Kurzbefehl für kopierte Links | Eingeschaltet (Einstellungen → Allgemein) öffnet Strg+Alt+D aus jeder App „Neuer Download“ mit dem kopierten Link |
+| Fehlerbericht | Rechtsklick auf einen fehlgeschlagenen Download kopiert Fehler, Protokoll und Versionen, die Links gekürzt auf Website und Dateiname, der Benutzerordner ausgeblendet |
 | Links aus einem Bereich | `photo[001-120].jpg` (oder `[a-z]`) wird zu allen Links im Bereich, im Dialog gezählt (bis zu 1.000 auf einmal) |
 | Namensvorlagen | Einstellungen → Allgemein: benennt Downloads, die du nicht selbst benennst, aus `{name}`, `{ext}`, `{date}`, `{site}` und `{n}`, mit Vorschau im Dialog |
 | Wenn er fertig ist | Pro Download: öffnen, im Ordner zeigen oder einen eigenen Befehl ausführen (`{file}`, `{folder}`, `{name}`; nur wenn Befehle in den Einstellungen erlaubt sind) |

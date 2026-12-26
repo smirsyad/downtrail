@@ -46,6 +46,8 @@
 | Pemeriksaan info berkas | Dialog Unduhan baru mengambil nama, ukuran dan dukungan pelanjutan sebelum dimulai, dan memperingatkan duplikat |
 | Berkas di dalam zip | Untuk tautan .zip yang servernya bisa mengirim sebagian, **Pilih berkas di dalamnya** menampilkan isinya dan hanya mengunduh yang dicentang, masing-masing diperiksa dengan CRC-32 |
 | Tambah sekaligus | Tempel banyak tautan sekaligus, seret tautan atau berkas tautan ke jendela, atau biarkan Downtrail menawarkan tautan yang Anda salin di aplikasi lain. Beberapa tautan tampil sebagai daftar untuk dicentang, dengan ukuran tiap berkas, kotak filter, filter menurut jenis, dan tautan yang sudah Anda miliki bertanda "Sudah ditambahkan" |
+| Pintasan untuk tautan tersalin | Jika diaktifkan (Pengaturan → Umum), Ctrl+Alt+D dari aplikasi mana pun membuka Unduhan baru berisi tautan yang Anda salin |
+| Laporan masalah | Klik kanan unduhan yang gagal menyalin galat, log, dan versi, dengan tautan dipendekkan menjadi situs dan nama berkas serta folder pengguna Anda disembunyikan |
 | Tautan dari rentang | `photo[001-120].jpg` (atau `[a-z]`) menjadi setiap tautan dalam rentang, dihitung di dialog (hingga 1.000 sekaligus) |
 | Templat nama | Pengaturan → Umum: menamai unduhan yang tidak Anda namai sendiri dari `{name}`, `{ext}`, `{date}`, `{site}` dan `{n}`, dengan pratinjau di dialog |
 | Setelah selesai | Per unduhan: buka berkasnya, tampilkan di foldernya, atau jalankan perintah Anda sendiri (`{file}`, `{folder}`, `{name}`; hanya jika perintah diizinkan di Pengaturan) |
