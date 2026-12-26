@@ -16,7 +16,7 @@ Downtrail 0.5.2 für Windows 10 und 11 (x64).
     <td width="33%" align="center" valign="top">
       <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.2/Downtrail-0.5.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
       <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.2/Downtrail-0.5.2-setup-x64.exe">Installer</a></b><br>
-      <sub>8,2 MB. Trägt Downtrail ins Startmenü und in „Senden an“ ein. Aktualisiert sich über Einstellungen → Über.</sub>
+      <sub>8,3 MB. Trägt Downtrail ins Startmenü und in „Senden an“ ein. Aktualisiert sich über Einstellungen → Über.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.2/Downtrail-0.5.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
