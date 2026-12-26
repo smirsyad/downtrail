@@ -1,7 +1,7 @@
 <p align="center"><a href="README.md">English</a> · <b>Bahasa Indonesia</b> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Pengelola unduhan multi-koneksi yang cepat untuk desktop, dengan antarmuka beranimasi dan ekstensi peramban pendamping.</p>
+<p align="center">Pengelola unduhan gratis dan sumber terbuka untuk Windows 10 dan 11: unduhan cepat multi-koneksi, HLS/DASH dan situs video, dengan ekstensi peramban untuk Firefox, Chrome, dan Edge.</p>
 
 <p align="center"><a href="#unduh"><b>Unduh</b></a> · <a href="#sorotan-fitur"><b>Sorotan fitur</b></a> · <a href="#tangkapan-layar"><b>Tangkapan layar</b></a> · <a href="#ekstensi-peramban"><b>Ekstensi peramban</b></a> · <a href="#menggunakan-aplikasi"><b>Menggunakan aplikasi</b></a></p>
 

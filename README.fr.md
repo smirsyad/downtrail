@@ -1,7 +1,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <b>Français</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Un gestionnaire de téléchargements rapide et multi-connexions pour le bureau, avec une interface animée et une extension de navigateur.</p>
+<p align="center">Un gestionnaire de téléchargements gratuit et open source pour Windows 10 et 11 : téléchargements rapides à plusieurs connexions, HLS/DASH et sites vidéo, avec une extension pour Firefox, Chrome et Edge.</p>
 
 <p align="center"><a href="#téléchargement"><b>Téléchargement</b></a> · <a href="#points-forts"><b>Points forts</b></a> · <a href="#captures-décran"><b>Captures d'écran</b></a> · <a href="#extension-de-navigateur"><b>Extension de navigateur</b></a> · <a href="#utiliser-lapplication"><b>Utiliser l'application</b></a></p>
 

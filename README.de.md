@@ -1,7 +1,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <b>Deutsch</b> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Ein schneller Download-Manager mit mehreren Verbindungen für den Desktop, mit animierter Oberfläche und passender Browser-Erweiterung.</p>
+<p align="center">Ein kostenloser Open-Source-Download-Manager für Windows 10 und 11: schnelle Downloads über mehrere Verbindungen, HLS/DASH und Videoseiten, mit Browser-Erweiterung für Firefox, Chrome und Edge.</p>
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#highlights"><b>Highlights</b></a> · <a href="#screenshots"><b>Screenshots</b></a> · <a href="#browser-erweiterung"><b>Browser-Erweiterung</b></a> · <a href="#die-app-benutzen"><b>Die App benutzen</b></a></p>
 

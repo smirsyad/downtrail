@@ -1,7 +1,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <b>Español</b> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Un gestor de descargas rápido y multiconexión para el escritorio, con una interfaz animada y una extensión de navegador complementaria.</p>
+<p align="center">Un gestor de descargas gratuito y de código abierto para Windows 10 y 11: descargas rápidas con varias conexiones, HLS/DASH y sitios de vídeo, y una extensión para Firefox, Chrome y Edge.</p>
 
 <p align="center"><a href="#descarga"><b>Descarga</b></a> · <a href="#funciones-destacadas"><b>Funciones destacadas</b></a> · <a href="#capturas-de-pantalla"><b>Capturas de pantalla</b></a> · <a href="#extensión-de-navegador"><b>Extensión de navegador</b></a> · <a href="#uso-de-la-aplicación"><b>Uso de la aplicación</b></a></p>
 
