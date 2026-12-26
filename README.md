@@ -163,6 +163,7 @@ If Downtrail is already running, the links go to it; otherwise it starts with th
 
 - [Features](docs/features.md): everything Downtrail does, area by area
 - [Development](docs/development.md): building from source, the installer, code layout, packaging the extension, performance numbers, adding a language, the brand
+- [Design guideline (PDF)](docs/Downtrail-design-guideline.pdf): the wayfinding system, icons, colours, type and motion
 
 Downtrail is written in Rust. Its feature set follows [AB Download Manager](https://github.com/amir1376/ab-download-manager), with its own design. Built with **egui/eframe** (GUI) and **tokio** + **reqwest** (networking, rustls TLS).
 

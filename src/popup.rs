@@ -497,9 +497,10 @@ mod imp {
         let name = wide(&format!("{}: {}", popup.title, popup.detail));
         // WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE; WS_POPUP.
         let hwnd = CreateWindowExW(0x0800_0088, wide(CLASS).as_ptr(), name.as_ptr(), 0x8000_0000, off_x, off_y, w, h, 0, 0, 0, std::ptr::null());
-        // Windows 11: rounded corners (33, DWMWCP_ROUND) and an edge in the theme's border
-        // colour (34). Windows 10 refuses both and shows a square card.
-        let round = 2i32;
+        // Windows 11: the small corner radius (33, DWMWCP_ROUNDSMALL: the 4 px of every other
+        // toast) and an edge in the theme's border colour (34). Windows 10 refuses both and
+        // shows a square card.
+        let round = 3i32;
         DwmSetWindowAttribute(hwnd, 33, &round as *const i32 as *const c_void, 4);
         let edge = rgb(look().border);
         DwmSetWindowAttribute(hwnd, 34, &edge as *const u32 as *const c_void, 4);

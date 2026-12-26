@@ -165,6 +165,7 @@ Downtrail が起動中ならリンクはそちらに送られ、起動してい�
 
 - [機能](docs/features.ja.md)：Downtrail ができることを分野別にすべて掲載
 - [開発](docs/development.ja.md)：ソースからのビルド、インストーラー、コードの構成、拡張機能のパッケージ化、パフォーマンスの数値、言語の追加、ブランド
+- [デザインガイドライン（PDF、英語）](docs/Downtrail-design-guideline.pdf)：案内サインの考え方、アイコン、色、書体、動き
 
 Downtrail は Rust で書かれています。機能は [AB Download Manager](https://github.com/amir1376/ab-download-manager) を参考にし、デザインは独自です。UI は **egui/eframe**、通信は **tokio** + **reqwest**（rustls による TLS）で作られています。
 

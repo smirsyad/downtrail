@@ -165,6 +165,7 @@ Läuft Downtrail schon, gehen die Links dorthin; sonst startet es mit ihnen im D
 
 - [Funktionen](docs/features.de.md): alles, was Downtrail kann, nach Bereichen
 - [Entwicklung](docs/development.de.md): aus dem Quellcode bauen, der Installer, Code-Aufbau, die Erweiterung verpacken, Leistungszahlen, eine Sprache hinzufügen, die Marke
+- [Design-Leitfaden (PDF, Englisch)](docs/Downtrail-design-guideline.pdf): das Leitsystem, Symbole, Farben, Schrift und Bewegung
 
 Downtrail ist in Rust geschrieben. Der Funktionsumfang orientiert sich am [AB Download Manager](https://github.com/amir1376/ab-download-manager), mit eigenem Design. Gebaut mit **egui/eframe** (Oberfläche) sowie **tokio** + **reqwest** (Netzwerk, TLS mit rustls).
 

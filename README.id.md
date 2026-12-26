@@ -165,6 +165,7 @@ Jika Downtrail sudah berjalan, tautan dikirim ke sana; jika belum, aplikasi dimu
 
 - [Fitur](docs/features.id.md): semua yang bisa dilakukan Downtrail, per bidang
 - [Pengembangan](docs/development.id.md): membangun dari kode sumber, penginstal, struktur kode, pengemasan ekstensi, angka performa, menambah bahasa, merek
+- [Panduan desain (PDF, bahasa Inggris)](docs/Downtrail-design-guideline.pdf): sistem penunjuk arah, ikon, warna, huruf, dan gerak
 
 Downtrail ditulis dengan Rust. Fiturnya mengikuti [AB Download Manager](https://github.com/amir1376/ab-download-manager), dengan desain sendiri. Dibangun dengan **egui/eframe** (antarmuka) serta **tokio** + **reqwest** (jaringan, TLS rustls).
 

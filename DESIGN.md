@@ -2,6 +2,7 @@
 
 What Downtrail looks like and why. Read this before changing the UI, the README or the store text.
 Every look decision has a one-line reason here; if a change can't give one, it doesn't go in.
+The same rules drawn out, with every icon and mark: [design guideline (PDF)](docs/Downtrail-design-guideline.pdf).
 
 Reading this as: a Windows desktop download manager for people who download big files often and
 leave it open beside their work. The design language is transit wayfinding, because the app is
@@ -99,6 +100,7 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
 - A file type is the same pictogram as its category in the sidebar, on a small square sign. Only
   programs and shortcuts keep their own Windows icon.
 - Icon-only buttons always have a name (hover text and the screen reader label).
+- A bin takes something off the list. A page with a cross deletes the file too.
 
 ## The trail
 
@@ -128,7 +130,7 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | Removed rows fly to the bin, rows glide on sort or filter | Keeps your place; shows what changed |
 | Toast slides in from the corner | Draws the eye once, then stays still |
 | Checksum mark stamps in | Confirms a result that arrived later |
-| Confetti (big download or queue done; off in Settings) | A rare finish worth noticing |
+| A line runs up the trail (a download over 1 GB or a whole queue done; off in Settings) | A rare finish worth noticing |
 | Status pill dot pulses while downloading | Live state at a glance |
 | Scroll arrow bobs | Says there's more below |
 | Green ring from the logo when everything finished | Tells you it's done without a notification |

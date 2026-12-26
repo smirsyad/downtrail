@@ -1722,14 +1722,15 @@ impl App {
             ui.close_menu();
         }
         ui.separator();
-        if item(ui, true, Icon::Remove, tr("menu.remove"), "Del") {
+        // The bin, as on the toolbar button these rows fly into.
+        if item(ui, true, Icon::Trash, tr("menu.remove"), "Del") {
             self.actions.push(Action::Remove(ids.clone()));
             ui.close_menu();
         }
         let danger = ui.visuals().error_fg_color;
         let delete = egui::Button::new(egui::RichText::new(format!("{pad}{}", tr("menu.delete"))).color(danger)).shortcut_text("Shift+Del");
         let dr = ui.add(delete);
-        widgets::menu_icon(ui, &dr, Icon::Trash, Some(danger));
+        widgets::menu_icon(ui, &dr, Icon::DeleteFile, Some(danger));
         if dr.clicked() {
             self.actions.push(Action::AskDelete(ids, true));
             ui.close_menu();

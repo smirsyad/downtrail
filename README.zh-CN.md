@@ -165,6 +165,7 @@ curl -X POST http://127.0.0.1:15160/add -d '{"url":"https://example.com/file.zip
 
 - [功能](docs/features.zh-CN.md)：Downtrail 的全部功能，按领域分类
 - [开发](docs/development.zh-CN.md)：从源码构建、安装程序、代码结构、打包扩展、性能数据、添加语言、品牌
+- [设计指南（PDF，英文）](docs/Downtrail-design-guideline.pdf)：导视系统、图标、颜色、字体和动效
 
 Downtrail 使用 Rust 编写。功能参考了 [AB Download Manager](https://github.com/amir1376/ab-download-manager)，界面为独立设计。界面基于 **egui/eframe**，网络部分使用 **tokio** + **reqwest**（rustls TLS）。
 

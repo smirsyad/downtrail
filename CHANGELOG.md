@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- In the right-click menu, "Remove from list" shows the bin, as on the toolbar, and "Delete with file" has its own icon: a page with a cross.
+- The desktop notification card has the same small corner radius as the rest of the app (Windows 11).
+
 ## 0.5.2 (2026-12-26)
 
 ### New

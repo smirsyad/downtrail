@@ -1889,6 +1889,8 @@ pub enum Icon {
     Play,
     Pause,
     Trash,
+    /// A page with a cross: the file itself goes, not only its row.
+    DeleteFile,
     QueuePlay,
     QueueStop,
     Calendar,
@@ -1989,6 +1991,15 @@ pub fn paint_icon_anim(p: &Painter, c: Pos2, size: f32, icon: Icon, col: Color32
             p.add(Shape::line(vec![g(6.0, 6.0), g(6.0, 21.0), g(18.0, 21.0), g(18.0, 6.0)], line));
             p.line_segment([g(10.0, 10.0), g(10.0, 17.0)], line);
             p.line_segment([g(14.0, 10.0), g(14.0, 17.0)], line);
+        }
+        Icon::DeleteFile => {
+            // The cross turns a quarter, landing on itself.
+            p.add(Shape::closed_line(vec![g(5.0, 3.0), g(14.0, 3.0), g(19.0, 8.0), g(19.0, 21.0), g(5.0, 21.0)], line));
+            p.add(Shape::line(vec![g(14.0, 3.0), g(14.0, 8.0), g(19.0, 8.0)], line));
+            let a = k * std::f32::consts::FRAC_PI_2;
+            let at = |x: f32, y: f32| rot(x / 12.0, (y + 2.5) / 12.0, a, 0.0, 2.5 / 12.0);
+            p.line_segment([at(-3.0, -3.0), at(3.0, 3.0)], line);
+            p.line_segment([at(3.0, -3.0), at(-3.0, 3.0)], line);
         }
         Icon::QueuePlay | Icon::QueueStop => {
             // The list lines slide in; the play mark nudges forward, the stop mark settles.
