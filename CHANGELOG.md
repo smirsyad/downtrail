@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+### New
+- Watch for new versions: right-click a file downloaded from a GitHub release. Once a day Downtrail asks GitHub for the latest release, and offers the new version of the file when there is one.
+- "Check for a new version now" under Updates in the right-click menu of a watched download. It covers every watched download selected, and says when there is nothing newer or GitHub can't be reached.
+- Leftovers warns when every copy of a duplicate file is ticked.
+- Sorting rules show a folder's whole path when the pointer rests on it.
+- Where a download came from: with the browser extension, Downtrail keeps the page's title and address. Search finds downloads by either, the details panel shows the page, and the right-click menu reopens it.
+
+### Changed
+- The app icon no longer has a white border: the arrow and platform bar sit on plain blue everywhere, in the app, the installer, the browser extension and the README.
+- Windows lists the app as "Downtrail" (tray icon list, Task Manager), no longer "Downtrail Download Manager".
+- Extension: switches, buttons, fields, the status sign, video rows and the "Download video" button on pages now ease in and between states.
+- Settings: the page list closes up in a short window, and the search box is taller, with the same space above it as beside it.
+- Station controls such as "When I close the window" keep their stations close together on a wide page, starting at the left, instead of spreading across it.
+- Desktop notifications are Downtrail's own cards at the bottom right of the screen, in the app's theme, with Open and Show in folder for a finished file. While a full-screen program or presentation is running, they go through Windows as before.
+- Sidebar: the lines beside the section headings are thinner.
+- Animation: drop-down rows, the number fields' steps, the search results and clear button, the arrow to an off-screen download and the details grip now ease between states; rows added to or removed from the file name rules, categories and speed timetable fold open and shut; History and Leftovers no longer jump.
+- The pulsing ring around "Stop queue" has the same corners as the button.
+- Extension: switching capture off folds the line under it away, the "Download video" button fades when closed and eases to its new width when its words change, and the connection status no longer snaps.
+- Download usage: lines beside the three headings, heavier borders on the totals and squarer bars.
+- Leftovers' findings fold in when the search ends, clearing the History fades to the empty message, and the extension popup's changing words fade.
+- Download list: progress is a thin route line with a station dot at its head. A running download's dot sends out a ring, in place of the moving shine.
+- Taskbar: the running-downloads badge is a smaller blue sign plate instead of a violet-blue disc.
+- Light themes: the sidebar stands apart from the list without a border, in a darker grey in Daylight, a deeper sand in Paper and a clearer blue in Frost.
+
+### Fixed
+- Themes: stripes and lines that run in the accent colour, under dialog headers, the app name, buttons, drop-downs and number fields, now show clearly in every theme; so do the rails beside headings.
+- Details panel: for a moved or deleted file, the buttons no longer run into the facts beside them.
+- The search box's hint no longer runs into the "Ctrl+F" label (seen in German).
+- Settings: the Network page no longer moves up and down as the "= MB/s" line beside Max speed comes and goes.
+- Settings compares your browser extension with the current one (it still expected 0.1.10).
+- Extension: "Download all links on this page" no longer turns invisible after it finds no links.
+- Extension: the video rows in the popup have space between them, the wide buttons are the same height, and the two size fields in its settings line up.
+
 ## 0.5.1 (2026-12-25)
 
 ### New

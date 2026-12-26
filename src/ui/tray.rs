@@ -75,7 +75,11 @@ fn after_done_tick(active: usize) {
         return;
     }
     let title = if mode == 2 { tr("power.shutdown_soon") } else { tr("power.sleep_soon") };
-    crate::notify::show(title.into(), tr("power.cancel_hint").into());
+    // Stays up for the whole countdown, with a sound: there is something to cancel.
+    if crate::popup::available() {
+        crate::sound::chime_for_event();
+    }
+    crate::notify::show_lasting(crate::notify::Kind::Info, title.into(), tr("power.cancel_hint").into(), 30.0);
     std::thread::spawn(move || {
         for _ in 0..30 {
             std::thread::sleep(std::time::Duration::from_secs(1));

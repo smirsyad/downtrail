@@ -131,7 +131,7 @@ pub fn match_in_sidecar(text: &str, names: &[&str]) -> Option<String> {
 }
 
 /// `github.com/<owner>/<repo>/releases/download/<tag>/<name>` → (owner, repo, tag, name).
-fn github_asset(url: &url::Url) -> Option<(String, String, String, String)> {
+pub(crate) fn github_asset(url: &url::Url) -> Option<(String, String, String, String)> {
     if url.host_str() != Some("github.com") {
         return None;
     }

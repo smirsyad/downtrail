@@ -47,6 +47,7 @@ Windows 10 / 11（x64）向け Downtrail 0.5.1。
 - **保存したものを確認。** サイトが公開しているチェックサムを見つけてファイルを検証します。任意で Microsoft Defender のスキャンと、SmartScreen が引き続き確認できる Mark of the Web も付けます。
 - **ひと目でわかる。** リスト脇のラインが、各ダウンロードの状態を示します。確認や展開の処理中、再試行待ち、開始時刻までのカウントダウン、画面外で進行中などです。完了したものには所要時間と平均速度が表示され、完了音も任意で鳴らせます。
 - **使い方に合わせる。** 振り分けルールで名前ごとにフォルダーへ保存でき、HTTP または SOCKS5 プロキシも使えます。削除したダウンロードは履歴から探してもう一度取得できます。
+- **見失わない。** ダウンロード元のページのタイトルで検索でき、そのページを開き直せます。GitHub のリリースファイルは監視でき、新しいバージョンが出ると通知します。
 
 すべての機能は[機能](docs/features.ja.md)にまとめています。
 
@@ -72,6 +73,20 @@ Windows 10 / 11（x64）向け Downtrail 0.5.1。
   <tr>
     <td align="center">どれだけ、どこから、何を、いつダウンロードしたか</td>
     <td align="center">設定の各ページは左側の停車駅。検索でどの項目も見つかります</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/proxy.png" alt="ネットワーク設定。プロキシの選択は 1 本の線上の 3 つの駅（Windows と同じ、プロキシなし、手動）で、アドレス、任意のログイン情報、プロキシを通さないサイトを指定できる。"></td>
+    <td width="50%"><img src="docs/screenshots/sorting-rules.png" alt="ルール設定。3 件の振り分けルールがあり、それぞれファイル名のパターンと保存先フォルダーを持つ。"></td>
+  </tr>
+  <tr>
+    <td align="center">HTTP または SOCKS5 プロキシ。通さないサイトも指定できます</td>
+    <td align="center">振り分けルールで名前ごとにフォルダーへ保存</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/history.png" alt="履歴ウィンドウ。削除したダウンロードがサイト、削除日、サイズとともに並び、それぞれにもう一度ダウンロードするボタンがある。"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">削除したものを履歴から探して、もう一度ダウンロード</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="ライトテーマ Daylight のメイン画面。3 件のダウンロードが進行中で、詳細パネルが開いている。"></td>

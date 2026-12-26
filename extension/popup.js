@@ -30,7 +30,7 @@ function setStatus(info, port) {
   videoReady = !!(info && info.video);
   const el = $("status");
   el.className = `status ${online ? "online" : "offline"}`;
-  el.querySelector(".label").textContent = BR.t(online ? "statusConnected" : "statusNotRunning");
+  BR.swapText(el.querySelector(".label"), BR.t(online ? "statusConnected" : "statusNotRunning"), el);
   el.title = online ? BR.t("popStatusOnTitle", info.version || "", port) : BR.t("popStatusOffTitle", `127.0.0.1:${port}`);
   document.body.classList.toggle("is-offline", !online);
   const app = online && info.version ? `Downtrail v${info.version}` : "Downtrail";
@@ -73,10 +73,11 @@ function sendToast(res, okText) {
   else toast(BR.errorText(res && res.error), "err");
 }
 
-function setCapture(on) {
+function setCapture(on, animate) {
   $("capture").setAttribute("aria-checked", String(on));
-  // Only meaningful while downloads are being taken.
-  $("skipNext").hidden = !on;
+  // Only meaningful while downloads are being taken. Folds when switched, not when the popup opens.
+  if (animate) BR.fold($("skipNext"), on);
+  else $("skipNext").hidden = !on;
 }
 
 /** How long "Let the next download stay in the browser" waits for that download. */
@@ -86,7 +87,11 @@ function setSkip(armed) {
   const b = $("skipNext");
   b.setAttribute("aria-pressed", String(armed));
   // Both texts fit one line in every language, so the cards below don't move.
-  b.textContent = BR.t(armed ? "popSkipOn" : "popSkipOff");
+  const text = BR.t(armed ? "popSkipOn" : "popSkipOff");
+  // The words sit in their own element, so they can fade without the button's border.
+  const words = b.firstElementChild;
+  if (words) BR.swapText(words, text, null);
+  else b.appendChild(document.createElement("span")).textContent = text;
 }
 
 async function init() {
@@ -165,7 +170,7 @@ $("pageVideoBtn").addEventListener("click", async () => {
 
 $("capture").addEventListener("click", async () => {
   const on = $("capture").getAttribute("aria-checked") !== "true";
-  setCapture(on);
+  setCapture(on, true);
   await chrome.storage.local.set({ capture: on });
   toast(BR.t(on ? "toastCaptureOn" : "toastCaptureOff"));
 });
@@ -211,10 +216,10 @@ $("grab").addEventListener("click", async () => {
   if (!activeTab || activeTab.id === undefined) return;
   const btn = $("grab");
   btn.disabled = true;
-  $("grabCount").textContent = BR.t("popScanning");
+  BR.swapText($("grabCount"), BR.t("popScanning"), null);
   const found = (await chrome.runtime.sendMessage({ type: "grab", tabId: activeTab.id })) || { urls: [] };
   const n = found.urls.length;
-  $("grabCount").textContent = n ? BR.t("popFound", n) : "";
+  BR.swapText($("grabCount"), n ? BR.t("popFound", n) : "", null);
   if (!n) {
     shake(btn);
     toast(BR.t("errNoLinks"), "err");

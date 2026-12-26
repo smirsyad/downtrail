@@ -47,6 +47,7 @@ Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi
 - **Memeriksa hasil unduhan.** Menemukan checksum yang dipublikasikan situs dan memverifikasi berkas. Pemindaian Microsoft Defender opsional, serta Mark of the Web agar SmartScreen tetap memeriksanya.
 - **Terbaca sekilas.** Garis di sisi daftar menunjukkan apa yang sedang dilakukan tiap unduhan: memeriksa atau mengekstrak, menunggu untuk mencoba lagi, menghitung mundur ke waktu mulai, atau berjalan di luar tampilan. Yang selesai menampilkan lama waktu dan kecepatan rata-rata, dengan suara opsional.
 - **Sesuai kebutuhan Anda.** Aturan penyortiran menaruh berkas ke folder menurut namanya, unduhan dapat lewat proxy HTTP atau SOCKS5, dan riwayat membantu menemukan serta mengunduh lagi yang sudah dihapus.
+- **Tidak kehilangan jejak.** Pencarian menemukan unduhan lewat judul halaman asalnya, dan dapat membuka halaman itu lagi. Berkas rilis GitHub bisa dipantau, dengan pemberitahuan saat versi baru terbit.
 
 Semua fitur tercantum di [Fitur](docs/features.id.md).
 
@@ -72,6 +73,20 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
   <tr>
     <td align="center">Berapa banyak yang diunduh, dari mana, apa saja, dan kapan</td>
     <td align="center">Setiap halaman pengaturan adalah halte di sisi, dan pencarian menemukan opsi apa pun</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/proxy.png" alt="Pengaturan jaringan: pilihan proxy sebagai tiga halte pada satu garis (sama dengan Windows, tanpa proxy, diisi sendiri), dengan alamat proxy, login opsional, dan situs yang melewati proxy."></td>
+    <td width="50%"><img src="docs/screenshots/sorting-rules.png" alt="Halaman Aturan dengan tiga aturan penyortiran, masing-masing berisi pola nama berkas dan folder tujuannya."></td>
+  </tr>
+  <tr>
+    <td align="center">Proxy HTTP atau SOCKS5, dengan situs yang bisa dilewatkan</td>
+    <td align="center">Aturan penyortiran menaruh berkas ke folder menurut namanya</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/history.png" alt="Jendela riwayat: unduhan yang sudah dihapus beserta situs, tanggal, dan ukurannya, masing-masing dengan tombol unduh lagi, serta kotak pencarian."></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Riwayat menemukan yang sudah dihapus dan mengunduhnya lagi</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Jendela utama dalam tema terang Daylight dengan tiga unduhan berjalan dan panel detail."></td>

@@ -536,13 +536,13 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
         let from = text.right() + if open.is_some() { 22.0 } else { 10.0 };
         let to = r.right() - if add_tip.is_some() { 52.0 } else if action_tip.is_some() { 28.0 } else { 8.0 };
         if to > from + 8.0 {
-            let line = Rect::from_min_max(pos2(from, r.center().y - 2.0), pos2(to, r.center().y + 2.0));
-            ui.painter().rect_filled(line, 0.0, fade(pal.border, wide));
+            let line = Rect::from_min_max(pos2(from, r.center().y - 1.0), pos2(to, r.center().y + 1.0));
+            ui.painter().rect_filled(line, 0.0, fade(pal.rail(), wide));
         }
     }
     if narrow > 0.01 {
         let half = 10.0;
-        ui.painter().hline((r.center().x - half)..=(r.center().x + half), r.center().y, egui::Stroke::new(1.0f32, fade(pal.border, narrow)));
+        ui.painter().hline((r.center().x - half)..=(r.center().x + half), r.center().y, egui::Stroke::new(1.0f32, fade(pal.rail(), narrow)));
     }
     if narrow > 0.5 {
         return (false, false, false);

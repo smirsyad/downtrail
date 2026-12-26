@@ -10,7 +10,7 @@ pub const APP_ID: &str = "ByteRush.DownloadManager";
 
 #[cfg(windows)]
 mod imp {
-    use super::APP_ID;
+    use super::{Kind, APP_ID};
     use std::path::PathBuf;
 
     #[link(name = "shell32")]
@@ -45,14 +45,36 @@ mod imp {
         unsafe { SetCurrentProcessExplicitAppUserModelID(wide.as_ptr()) };
     }
 
-    /// Shows a toast. Clicking it brings the Downtrail window back. Runs on its own thread so
-    /// the UI never waits on the notification system.
-    pub fn show(title: String, body: String) {
-        show_with(title, body, None);
+    /// Shows a notification: Downtrail's own card at the bottom right of the desktop, or
+    /// Windows' when Windows isn't taking them now. Clicking it brings the window back.
+    pub fn show(kind: Kind, title: String, body: String) {
+        show_with(kind, title, body, None);
+    }
+
+    /// Like `show`, staying for `seconds` (Windows' notification stays in its list anyway).
+    pub fn show_lasting(kind: Kind, title: String, body: String, seconds: f32) {
+        if crate::popup::available() {
+            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons: Vec::new(), on_click: Box::new(crate::win32::show), life: Some(seconds) });
+            return;
+        }
+        show(kind, title, body);
     }
 
     /// Like `show`, with "Open" and "Show in folder" buttons for a finished file.
-    pub fn show_with(title: String, body: String, file: Option<super::FileButtons>) {
+    pub fn show_with(kind: Kind, title: String, body: String, file: Option<super::FileButtons>) {
+        if crate::popup::available() {
+            let mut buttons: Vec<(String, crate::popup::Act)> = Vec::new();
+            if let Some(f) = file {
+                let path = f.path.clone();
+                buttons.push((f.open, Box::new(move || {
+                    let _ = open::that(path);
+                })));
+                buttons.push((f.folder, Box::new(move || crate::util::reveal_in_folder(&f.path))));
+            }
+            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons, on_click: Box::new(crate::win32::show), life: None });
+            return;
+        }
+        // The Windows notification.
         std::thread::spawn(move || {
             use tauri_winrt_notification::{Sound, Toast};
             let mut toast = Toast::new(APP_ID).title(&title).text1(&body).sound(Some(Sound::Default));
@@ -99,6 +121,25 @@ pub fn take_offer() -> Option<String> {
 /// Offers to download copied links: clicking the notification or its button brings Downtrail
 /// forward with the links in the New download dialog.
 pub fn show_offer(title: String, body: String, button: String, links: String) {
+    let accept = |links: String| {
+        *OFFER.lock().unwrap() = Some(links);
+        crate::win32::show();
+        if let Some(f) = OFFER_WAKE.get() {
+            f();
+        }
+    };
+    if crate::popup::available() {
+        let (a, b) = (links.clone(), links);
+        crate::popup::show(crate::popup::Popup {
+            kind: Kind::Info,
+            title,
+            detail: body,
+            buttons: vec![(button, Box::new(move || accept(a)))],
+            on_click: Box::new(move || accept(b)),
+            life: None,
+        });
+        return;
+    }
     std::thread::spawn(move || {
         use tauri_winrt_notification::Toast;
         let shown = Toast::new(APP_ID)
@@ -107,11 +148,7 @@ pub fn show_offer(title: String, body: String, button: String, links: String) {
             .sound(None)
             .add_button(&button, "download")
             .on_activated(move |_| {
-                *OFFER.lock().unwrap() = Some(links.clone());
-                crate::win32::show();
-                if let Some(f) = OFFER_WAKE.get() {
-                    f();
-                }
+                accept(links.clone());
                 Ok(())
             })
             .show();
@@ -127,10 +164,12 @@ pub fn show_offer(_title: String, _body: String, _button: String, _links: String
 #[cfg(not(windows))]
 mod imp {
     pub fn init() {}
-    pub fn show(_title: String, _body: String) {}
-    pub fn show_with(_title: String, _body: String, _file: Option<super::FileButtons>) {}
+    pub fn show(_kind: super::Kind, _title: String, _body: String) {}
+    pub fn show_with(_kind: super::Kind, _title: String, _body: String, _file: Option<super::FileButtons>) {}
+    pub fn show_lasting(_kind: super::Kind, _title: String, _body: String, _seconds: f32) {}
 }
 
+pub use crate::popup::Kind;
 pub use imp::*;
 
 /// A finished file's notification buttons: its path and the button labels.

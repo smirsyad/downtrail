@@ -72,11 +72,13 @@ impl App {
                 let grip = Rect::from_min_max(pos2(max.left(), max.top() - 3.0), pos2(max.right(), max.top() + 4.0));
                 let g = ui.interact(grip, Id::new("details_grip"), egui::Sense::click_and_drag());
                 let g = g.on_hover_cursor(egui::CursorIcon::ResizeVertical);
-                if g.hovered() || g.dragged() {
-                    let w = 36.0;
+                let lit = anim::bool_anim(ui.ctx(), Id::new("details_grip_lit"), g.hovered() || g.dragged(), 16.0);
+                if lit > 0.001 {
+                    // It grows from the middle as it fades in.
+                    let w = 36.0 * (0.6 + 0.4 * lit);
                     ui.painter().line_segment(
                         [pos2(max.center().x - w, max.top() + 1.0), pos2(max.center().x + w, max.top() + 1.0)],
-                        Stroke::new(3.0f32, pal.accent),
+                        Stroke::new(3.0f32, anim::fade(pal.accent, lit)),
                     );
                 }
                 if g.dragged() {
@@ -157,7 +159,8 @@ impl App {
         // fit as words, Folder and Copy link become icon buttons, named on hover.
         let btn_rect = Rect::from_min_size(pos2(area.left(), btn_y), vec2(col_w, 34.0));
         let refresh = matches!(&row.rec.status, Status::Failed(e) if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone")));
-        let compact = {
+        // `tight`: even with those two as icons, Locate and Download again don't both fit.
+        let (compact, tight) = {
             let first = if row.running {
                 widgets::button_width(ui, Some(Icon::Pause), tr("det.pause"))
             } else if !completed {
@@ -177,7 +180,9 @@ impl App {
             ws.push(widgets::button_width(ui, Some(Icon::Folder), tr("det.folder")));
             ws.push(widgets::button_width(ui, Some(Icon::Link), tr("det.copy")));
             let total: f32 = ws.iter().sum::<f32>() + 6.0 * (ws.len() - 1) as f32;
-            total > btn_rect.width()
+            // 86: two 34 px squares and the three gaps between four buttons.
+            let tight = row.missing && ws[0] + ws[1] + 86.0 > btn_rect.width();
+            (total > btn_rect.width(), tight)
         };
         ui.scope_builder(UiBuilder::new().max_rect(btn_rect).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
@@ -194,7 +199,12 @@ impl App {
                 if widgets::icon_text_button(ui, pal, Icon::Search, tr("menu.locate"), Kind::Primary, true).clicked() {
                     self.actions.push(Action::LocateFile(row.id));
                 }
-                if widgets::icon_text_button(ui, pal, Icon::Refresh, tr("menu.again"), Kind::Secondary, true).clicked() {
+                let again = if tight {
+                    widgets::icon_square_button(ui, pal, Icon::Refresh, tr("menu.again"), Kind::Secondary, true)
+                } else {
+                    widgets::icon_text_button(ui, pal, Icon::Refresh, tr("menu.again"), Kind::Secondary, true)
+                };
+                if again.clicked() {
                     self.actions.push(Action::Restart(vec![row.id]));
                 }
             } else if widgets::button(ui, pal, tr("det.open"), Kind::Primary, true).clicked() {
@@ -271,6 +281,18 @@ impl App {
             (tr("det.link"), row.rec.url.clone(), pal.text, None),
             (tr("det.saved_to"), row.rec.path().display().to_string(), pal.text, None),
         ];
+        // The page the link was on, by its title where the extension sent one.
+        if !row.rec.page_url.is_empty() {
+            let shown = if row.rec.page_title.is_empty() { &row.rec.page_url } else { &row.rec.page_title };
+            facts.push((tr("det.from_page"), shown.clone(), pal.text, Some(row.rec.page_url.clone())));
+        }
+        if row.rec.watch {
+            let said = match &row.rec.newer {
+                Some(n) => super::super::i18n::trf("det.newer", &[("v", &n.tag)]),
+                None => tr("det.watching").to_string(),
+            };
+            facts.push((tr("det.updates"), said, pal.text, None));
+        }
         // What the mark can't say: what went wrong or what it is waiting for, and what to do.
         let hint = wait_note(row, &self.queues).map(|h| match expected {
             Some(e) => {

@@ -33,7 +33,7 @@
   <body>
     <main>
       <header>
-        <svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="80" fill="#2F7DBF"/><rect x="44" y="44" width="424" height="424" rx="56" fill="none" stroke="#FFFFFF" stroke-width="16"/><rect x="224" y="92" width="64" height="198" fill="#FFFFFF"/><path d="M172.6 179.4L256 262.7L339.4 179.4L384.6 224.6L256 353.3L127.4 224.6Z" fill="#FFFFFF"/><rect x="128" y="376" width="256" height="48" fill="#FFFFFF"/></svg>
+        <svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="80" fill="#2F7DBF"/><rect x="224" y="92" width="64" height="198" fill="#FFFFFF"/><path d="M172.6 179.4L256 262.7L339.4 179.4L384.6 224.6L256 353.3L127.4 224.6Z" fill="#FFFFFF"/><rect x="128" y="376" width="256" height="48" fill="#FFFFFF"/></svg>
         <div class="wordmark">Down<span>trail</span></div>
       </header>
 
@@ -51,7 +51,7 @@
       <p>When you send a link to Downtrail (by clicking a captured download, using the right-click menu, or using the popup), the extension passes these to the Downtrail app on your computer through <code>http://127.0.0.1</code>:</p>
       <ul>
         <li>the link address and, when known, the file name;</li>
-        <li>the address of the page the link came from (referrer);</li>
+        <li>the address of the page the link came from (referrer) and that page’s title;</li>
         <li>your browser’s user agent;</li>
         <li>the cookies of the site the link belongs to, only for a single link, and only when “Share the site’s cookies with Downtrail” is on (it can be turned off in the extension’s options).</li>
       </ul>
@@ -59,7 +59,7 @@
       <p>The extension stores its settings in your browser’s local storage: the app port, whether capture is on, file types, the size threshold, excluded sites and the cookie-sharing choice.</p>
 
       <h2>What the app does with it</h2>
-      <p>The app uses the link, referrer, user agent and cookies only to download the file from the site it came from. Your download list and settings are saved on your computer in <code>%APPDATA%\Downtrail</code>. When a download finishes, the app deletes its cookies from that list.</p>
+      <p>The app uses the link, referrer, user agent and cookies only to download the file from the site it came from. The page’s address and title are also kept with the download, so you can find it by them and reopen the page. Your download list and settings are saved on your computer in <code>%APPDATA%\Downtrail</code>. When a download finishes, the app deletes its cookies from that list.</p>
       <p>The app also keeps, on your computer only:</p>
       <ul>
         <li>a count of how much you downloaded per day, shown on its usage page;</li>
@@ -86,6 +86,7 @@
         <li>when you click <strong>Changelog</strong> in Settings → About, to show the release notes;</li>
         <li>when you click <strong>Update now</strong>, to download the new installer.</li>
       </ul>
+      <p>If you turn on <strong>Watch for new versions</strong> for a download that came from a GitHub release, the app also asks <code>api.github.com</code> for that repository’s latest release, once a day, until you turn it off. It is off unless you choose it.</p>
       <p>These requests carry only the app’s name and version (for example <code>Downtrail/0.2.2</code>) as the user agent. They contain nothing about you or your downloads, but like any web request they reach GitHub from your IP address, and GitHub’s own <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a> applies to them.</p>
 
       <h2>Video downloads</h2>

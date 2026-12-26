@@ -38,6 +38,8 @@ pub(crate) struct RowData {
     pub host: String,
     lower_name: String,
     lower_url: String,
+    /// The page's title and address, for search ("that file from the tax site").
+    lower_page: String,
 }
 
 impl RowData {
@@ -49,6 +51,7 @@ impl RowData {
             host: rec.host(),
             lower_name: rec.file_name.to_lowercase(),
             lower_url: rec.url.to_lowercase(),
+            lower_page: format!("{}\n{}", rec.page_title, rec.page_url).to_lowercase(),
             downloaded: 0,
             speed: 0.0,
             running: false,
@@ -70,6 +73,9 @@ impl RowData {
         if rec.file_name != self.rec.file_name {
             self.lower_name = rec.file_name.to_lowercase();
             self.category = rec.category();
+        }
+        if rec.page_title != self.rec.page_title {
+            self.lower_page = format!("{}\n{}", rec.page_title, rec.page_url).to_lowercase();
         }
         self.rec = rec;
         self.refresh_live(item, active_queues);
@@ -601,6 +607,7 @@ impl RowCache {
                     && (q.is_empty()
                         || r.lower_name.contains(q.as_str())
                         || r.lower_url.contains(q.as_str())
+                        || r.lower_page.contains(q.as_str())
                         // Tags too; "#work" looks for the tag only.
                         || r.rec.tags.iter().any(|t| {
                             let t = t.to_lowercase();

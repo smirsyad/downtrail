@@ -37,21 +37,29 @@ impl TidyDialog {
         let open = self.open;
         let out = modal(ctx, pal, Id::new("tidy_dialog"), open, 560.0, widgets::Icon::Folder, tr("tidy.title"), |ui| {
             let max = (ui.ctx().screen_rect().height() - 220.0).max(160.0);
-            match report.as_ref() {
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new(tr("tidy.looking")).color(pal.text_dim));
-                    });
-                }
+            // The waiting line folds away as the findings fold in, so the dialog grows to its new
+            // size instead of jumping there.
+            super::widgets::reveal(ui, Id::new("tidy_looking"), report.is_none(), |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(tr("tidy.looking")).color(pal.text_dim));
+                });
+            });
+            super::widgets::reveal(ui, Id::new("tidy_found"), report.is_some(), |ui| match report.as_ref() {
                 Some(r) if empty(r) => {
                     ui.label(RichText::new(tr("tidy.none")).color(pal.text_dim));
                 }
                 Some(r) => {
                     ScrollArea::vertical().max_height(max).auto_shrink([false, true]).show(ui, |ui| sections(ui, pal, r, picked));
                 }
-            }
+                None => {}
+            });
             ui.add_space(14.0);
+            let all = report.as_ref().is_some_and(|r| every_copy_picked(r, picked));
+            super::widgets::reveal(ui, Id::new("tidy_all_copies"), all, |ui| {
+                ui.label(RichText::new(tr("tidy.all_copies")).size(12.0).color(pal.warning));
+                ui.add_space(6.0);
+            });
             ui.horizontal(|ui| {
                 let n = picked.len();
                 if n > 0 && widgets::button(ui, pal, &trf("tidy.delete", &[("n", &n)]), Kind::Danger, true).clicked() {
@@ -74,6 +82,11 @@ impl TidyDialog {
 
 fn empty(r: &TidyReport) -> bool {
     r.duplicates.is_empty() && r.installers.is_empty() && r.unpacked.is_empty()
+}
+
+/// Whether some file is ticked in all its copies, so deleting would leave none of it.
+fn every_copy_picked(r: &TidyReport, picked: &HashSet<u64>) -> bool {
+    r.duplicates.iter().any(|group| group.iter().all(|f| picked.contains(&f.id)))
 }
 
 fn sections(ui: &mut Ui, pal: &Palette, r: &TidyReport, picked: &mut HashSet<u64>) {

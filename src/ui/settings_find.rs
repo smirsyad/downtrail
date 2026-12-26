@@ -247,6 +247,9 @@ pub(super) fn results(ui: &mut Ui, pal: &Palette, find: &mut Find, found: &[usiz
     }
     let moved = ui.input(|i| i.key_down(Key::ArrowUp) || i.key_down(Key::ArrowDown));
     let mut picked = enter.then(|| found[find.selected.min(found.len() - 1)]);
+    // The highlight slides to the chosen row, as in the command palette.
+    let hl = ui.painter().add(egui::Shape::Noop);
+    let top0 = ui.cursor().top();
     for (row, &i) in found.iter().enumerate() {
         let (title, sub) = &texts[i];
         let tab = tabs[INDEX[i].tab];
@@ -262,7 +265,10 @@ pub(super) fn results(ui: &mut Ui, pal: &Palette, find: &mut Find, found: &[usiz
         }
         let p = ui.painter();
         if on {
-            p.rect_filled(rect, super::widgets::RADIUS, pal.row_hover);
+            let y = super::anim::smooth(ui.ctx(), Id::new("find_hl_y"), rect.top() - top0, 22.0);
+            let h = super::anim::smooth(ui.ctx(), Id::new("find_hl_h"), rect.height(), 22.0);
+            let at = egui::Rect::from_min_size(pos2(rect.left(), top0 + y), vec2(rect.width(), h));
+            p.set(hl, egui::Shape::rect_filled(at, super::widgets::RADIUS, pal.row_hover));
         }
         if resp.has_focus() {
             widgets::focus_ring(p, rect, widgets::RADIUS, pal);

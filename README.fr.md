@@ -47,6 +47,7 @@ Déjà installé ? Paramètres → À propos → **Mettre à jour** installe la 
 - **Vérifie ce qu'il enregistre.** Trouve la somme de contrôle publiée par le site et vérifie le fichier. Analyse facultative avec Microsoft Defender, et Mark of the Web pour que SmartScreen le vérifie encore.
 - **Lisible d'un coup d'œil.** La ligne le long de la liste montre ce que fait chaque téléchargement : vérification ou décompression, attente avant un nouvel essai, compte à rebours avant le départ, ou activité hors de la vue. Les téléchargements terminés affichent leur durée et leur vitesse moyenne, avec un son en option.
 - **S'adapte à votre poste.** Les règles de tri rangent les fichiers selon leur nom, les téléchargements peuvent passer par un proxy HTTP ou SOCKS5, et l'historique permet de retrouver et relancer ce que vous avez retiré.
+- **Garde la trace.** La recherche retrouve un téléchargement par le titre de la page d'où il vient et peut rouvrir cette page. Les fichiers d'une version GitHub peuvent être surveillés, avec un message quand une nouvelle version sort.
 
 Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.fr.md).
 
@@ -72,6 +73,20 @@ Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.
   <tr>
     <td align="center">Combien vous avez téléchargé, d'où, quoi et quand</td>
     <td align="center">Chaque page de réglages est un arrêt sur le côté, et la recherche trouve toute option</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/proxy.png" alt="Réglages réseau : le choix du proxy en trois arrêts sur une ligne (celui de Windows, aucun, saisi à la main), avec l'adresse, l'identification facultative et les sites qui évitent le proxy."></td>
+    <td width="50%"><img src="docs/screenshots/sorting-rules.png" alt="Page des règles avec trois règles de tri, chacune avec un modèle de nom et son dossier."></td>
+  </tr>
+  <tr>
+    <td align="center">Un proxy HTTP ou SOCKS5, avec des sites qui le contournent</td>
+    <td align="center">Les règles de tri rangent les fichiers selon leur nom</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/history.png" alt="Fenêtre de l'historique : les téléchargements retirés avec leur site, la date et la taille, chacun avec un bouton pour le relancer, et une zone de recherche."></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">L'historique retrouve ce que vous avez retiré et le retélécharge</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Fenêtre principale avec le thème clair Daylight, trois téléchargements en cours et le panneau de détails."></td>

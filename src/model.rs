@@ -248,6 +248,32 @@ pub struct DownloadRecord {
     /// A video from a site (YouTube and others), fetched by yt-dlp from the video pack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video: Option<VideoJob>,
+    /// The web page the link was on, and its title (from the browser extension).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub page_url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub page_title: String,
+    /// "Watch for new versions": a GitHub release asset whose repository is asked daily.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub watch: bool,
+    /// When it was last asked (Unix seconds).
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub watch_checked: i64,
+    /// The newer version found, until it is downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newer: Option<Newer>,
+}
+
+/// A newer version of a watched release asset.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Newer {
+    pub tag: String,
+    pub name: String,
+    pub url: String,
+}
+
+fn is_zero_i64(n: &i64) -> bool {
+    *n == 0
 }
 
 /// One file inside an archive on a server: where its bytes are and what they should add up to.

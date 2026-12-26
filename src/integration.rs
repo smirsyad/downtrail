@@ -135,12 +135,13 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
                     _ => {}
                 }
             }
-            accept(&inner, &sender, urls, name, Headers::new(), None, Vec::new(), Vec::new()).await
+            accept(&inner, &sender, urls, name, Headers::new(), None, Vec::new(), Vec::new(), String::new()).await
         }
         ("POST", "/add") => {
             let (urls, name, headers, checksum, checksums) = parse_body(&body);
             let unchecked = parse_unchecked(&body, &urls);
-            accept(&inner, &sender, urls, name, headers, checksum, checksums, unchecked).await
+            let title = parse_title(&body);
+            accept(&inner, &sender, urls, name, headers, checksum, checksums, unchecked, title).await
         }
         _ => ("404 Not Found", r#"{"ok":false,"error":"not found"}"#.into()),
     };
@@ -266,6 +267,13 @@ fn too_soon(site: &str) -> bool {
     false
 }
 
+/// `"title": "..."`: the title of the page the links were on. One line, at most 200 characters.
+fn parse_title(body: &str) -> String {
+    let title = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| v.get("title")?.as_str().map(String::from)).unwrap_or_default();
+    let line: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().filter(|c| !c.is_control()).take(200).collect()
+}
+
 /// `"unchecked": [links]`: links of this request to show unticked in the dialog's list (the
 /// extension sends a page's file links of types outside the capture list this way).
 fn parse_unchecked(body: &str, urls: &[String]) -> Vec<String> {
@@ -310,6 +318,7 @@ async fn accept(
     checksum: Option<String>,
     checksums: Vec<(String, String)>,
     unchecked: Vec<String>,
+    title: String,
 ) -> (&'static str, String) {
     let urls: Vec<String> = urls
         .into_iter()
@@ -344,7 +353,7 @@ async fn accept(
             None => silent = false,
         }
     }
-    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked });
+    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked, title });
     ("200 OK", format!(r#"{{"ok":true,"accepted":{n},"started":{silent}}}"#))
 }
 

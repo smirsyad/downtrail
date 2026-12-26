@@ -25,6 +25,56 @@ const BR = {
   /** Most links "Download all links on this page" sends (the app takes up to 1000 too). */
   MAX_LINKS: 1000,
 
+  /** The browser is asked to keep things still. */
+  still() {
+    return matchMedia("(prefers-reduced-motion: reduce)").matches;
+  },
+
+  /** Changes a sign's words without a snap: `box` eases to its new width and they fade in. */
+  swapText(label, text, box = label) {
+    if (label.textContent === text) return;
+    // A null box: only the words fade, nothing changes size.
+    const from = box ? box.offsetWidth : 0;
+    label.textContent = text;
+    if (BR.still()) return;
+    const to = box ? box.offsetWidth : 0;
+    if (from && from !== to) box.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: 220, easing: "ease-out" });
+    label.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+  },
+
+  /** Shows or hides `el`, folding its room open or shut so what's below doesn't jump. */
+  fold(el, show) {
+    if (el.folding) {
+      el.folding.cancel();
+      el.folding = null;
+    } else if (show !== el.hidden) {
+      return;
+    }
+    el.hidden = false;
+    if (BR.still()) {
+      el.hidden = !show;
+      return;
+    }
+    const cs = getComputedStyle(el);
+    const open = {
+      height: `${el.offsetHeight}px`,
+      marginTop: cs.marginTop,
+      paddingTop: cs.paddingTop,
+      paddingBottom: cs.paddingBottom,
+      borderTopWidth: cs.borderTopWidth,
+      borderBottomWidth: cs.borderBottomWidth,
+      opacity: cs.opacity,
+      overflow: "hidden",
+    };
+    const shut = { height: "0px", marginTop: "0px", paddingTop: "0px", paddingBottom: "0px", borderTopWidth: "0px", borderBottomWidth: "0px", opacity: 0, overflow: "hidden" };
+    el.folding = el.animate(show ? [shut, open] : [open, shut], { duration: 220, easing: "ease-out", fill: "forwards" });
+    el.folding.onfinish = () => {
+      el.hidden = !show;
+      el.folding.cancel();
+      el.folding = null;
+    };
+  },
+
   /** Text in the browser's language (_locales/<lang>/messages.json), with $1, $2... filled in. */
   t(key, ...subs) {
     return chrome.i18n.getMessage(key, subs.map(String)) || key;
@@ -136,6 +186,21 @@ const BR = {
   },
 
   /**
+   * The title of the open tab showing `page`, or "". Browsers often cut a referrer down to the
+   * site's address; then the front tab of that site is the one the link was on.
+   */
+  async pageTitle(page) {
+    try {
+      const tabs = await chrome.tabs.query({});
+      const exact = tabs.find((t) => t.url === page);
+      const site = () => tabs.find((t) => t.active && page.endsWith("/") && (t.url || "").startsWith(page));
+      return (exact || site() || {}).title || "";
+    } catch {
+      return "";
+    }
+  },
+
+  /**
    * Sends links to the app, which opens its "New download" dialog (or, if the user allowed it
    * in the app, starts a single link right away: `started`). `unchecked`: links the dialog
    * lists unticked. Returns {ok: true, accepted, started} or {ok: false, error}.
@@ -152,6 +217,9 @@ const BR = {
       if (cookie) headers.cookie = cookie;
     }
     const body = { urls: list, headers };
+    // The page's title, so the app can find the download by it later.
+    const title = headers.referer ? await BR.pageTitle(headers.referer) : "";
+    if (title) body.title = title;
     if (name && list.length === 1) body.name = name;
     // A checksum the download page shows for this file (see pageChecksum in background.js).
     if (checksum && list.length === 1) body.checksum = checksum;

@@ -67,11 +67,18 @@ pub enum Event {
         silent: bool,
         /// Links to show unticked in the dialog's list (a page's other file links).
         unchecked: Vec<String>,
+        /// The title of the page the links were on (the extension sends it; else empty).
+        title: String,
     },
     /// A queue ran out of downloads: its name, and what it asks for then (`Queue::when_done`).
     QueueFinished(String, u8),
     SchedulerStarted(String),
     SchedulerStopped(String),
+    /// A watched download has a newer version: the download's id, the new file's name and tag.
+    NewVersion { id: u64, name: String, tag: String },
+    /// The answers to "check now" when there's nothing to offer, or GitHub didn't answer.
+    NoNewVersion { name: String },
+    WatchFailed { name: String },
     /// The update check found a newer release.
     UpdateAvailable { version: String },
     /// A finished download was checked against its expected checksum (`source`: where that
@@ -1264,6 +1271,107 @@ impl Engine {
         });
     }
 
+    /// "Watch for new versions" on or off; turning it on asks GitHub straight away.
+    pub fn set_watch(&self, ids: &[u64], on: bool) {
+        for item in self.0.items.read().iter().filter(|i| ids.contains(&i.id)) {
+            {
+                let mut r = item.rec.lock();
+                r.watch = on && crate::watch::can_watch(&r.url);
+                r.watch_checked = 0;
+                if !on {
+                    r.newer = None;
+                }
+            }
+            item.touch();
+        }
+        self.0.mark_dirty();
+        if on {
+            let engine = self.clone();
+            self.0.rt.spawn(async move { engine.check_watched().await });
+        }
+    }
+
+    /// Asks about every watched download not asked about for a day.
+    async fn check_watched(&self) {
+        const DAY: i64 = 24 * 3600;
+        let now = util::now_unix();
+        let due: Vec<(Arc<Item>, String)> = self
+            .0
+            .items
+            .read()
+            .iter()
+            .filter_map(|i| {
+                let r = i.rec.lock();
+                (r.watch && now - r.watch_checked >= DAY).then(|| (i.clone(), r.url.clone()))
+            })
+            .collect();
+        for (item, url) in due {
+            self.check_one(&item, &url, false).await;
+        }
+    }
+
+    /// "Check for a new version now": asks about each watched download in `ids` and answers
+    /// for each one. Those not watched are left alone.
+    pub fn check_now(&self, ids: &[u64]) {
+        let watched: Vec<(Arc<Item>, String)> = self
+            .0
+            .items
+            .read()
+            .iter()
+            .filter(|i| ids.contains(&i.id))
+            .filter_map(|i| {
+                let r = i.rec.lock();
+                r.watch.then(|| (i.clone(), r.url.clone()))
+            })
+            .collect();
+        let engine = self.clone();
+        self.0.rt.spawn(async move {
+            for (item, url) in watched {
+                engine.check_one(&item, &url, true).await;
+            }
+        });
+    }
+
+    async fn check_one(&self, item: &Item, url: &str, asked: bool) {
+        let Ok(found) = crate::watch::check(&self.0.client, url, GITHUB_API).await else {
+            if asked {
+                let name = item.rec.lock().file_name.clone();
+                self.0.push_event(Event::WatchFailed { name });
+            }
+            return;
+        };
+        let (news, name) = {
+            let mut r = item.rec.lock();
+            if !r.watch {
+                return;
+            }
+            r.watch_checked = util::now_unix();
+            // Said once per version, and again when asked.
+            let news = found.clone().filter(|f| asked || r.newer.as_ref().map(|n| &n.tag) != Some(&f.tag));
+            r.newer = found;
+            (news, r.file_name.clone())
+        };
+        item.touch();
+        self.0.mark_dirty();
+        match news {
+            Some(n) => self.0.push_event(Event::NewVersion { id: item.id, name: n.name, tag: n.tag }),
+            None if asked => self.0.push_event(Event::NoNewVersion { name }),
+            None => {}
+        }
+    }
+
+    /// Looks at watched downloads a little after start, then every hour (each one once a day).
+    pub fn start_watch_checks(&self) {
+        let engine = self.clone();
+        self.0.rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            loop {
+                engine.check_watched().await;
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
     /// Whether "Update now" can install over this copy: an installed copy (the uninstaller sits
     /// next to the exe) and a release with an installer and checksums. Portable copies open
     /// the release page instead.
@@ -1560,6 +1668,8 @@ impl Engine {
         let id = inner.next_id.fetch_add(1, Relaxed);
         // Published checksums are looked for on web servers only.
         let web = !crate::ftp::is_ftp(&o.url);
+        // The page the link was on, kept apart from the headers so it can be searched and reopened.
+        let page_url = o.headers.iter().find(|(k, v)| k.eq_ignore_ascii_case("referer") && (v.starts_with("http://") || v.starts_with("https://"))).map(|(_, v)| v.clone()).unwrap_or_default();
         let rec = DownloadRecord {
             id,
             url: o.url,
@@ -1594,6 +1704,11 @@ impl Engine {
             start_set_at: None,
             stream,
             video,
+            page_url,
+            page_title: String::new(),
+            watch: false,
+            watch_checked: 0,
+            newer: None,
         };
         let lookup = rec.checksum_lookup.then(|| (rec.url.clone(), rec.file_name.clone()));
         let found = rec.checksum.clone().zip(rec.checksum_source.clone());
@@ -1857,6 +1972,15 @@ impl Engine {
         self.0.mark_dirty();
         for id in resume {
             self.start(id);
+        }
+    }
+
+    /// The title of the page a download's link was on.
+    pub fn set_page_title(&self, id: u64, title: &str) {
+        if let Some(item) = self.0.items.read().iter().find(|i| i.id == id) {
+            item.rec.lock().page_title = title.to_string();
+            item.touch();
+            self.0.mark_dirty();
         }
     }
 

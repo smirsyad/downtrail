@@ -13,7 +13,7 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico")
         .set("ProductName", "Downtrail")
-        .set("FileDescription", "Downtrail Download Manager")
+        .set("FileDescription", "Downtrail")
         .set("CompanyName", "Downtrail");
     if let Ok(path) = std::env::var("WINDRES") {
         res.set_windres_path(&path);

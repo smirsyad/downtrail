@@ -215,8 +215,9 @@ mod imp {
         static BADGE_LAST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
-    /// 32x32 BGRA pixels (top row first) of a round brand-blue badge with `n` in white
-    /// ("9+" above nine), drawn with a tiny 3x5 pixel font.
+    /// 32x32 BGRA pixels (top row first) of a small transit-blue sign plate with `n` in white
+    /// ("9+" above nine), drawn with a tiny 3x5 pixel font. It sits in the bottom right corner
+    /// and leaves the rest clear, so the app icon shows around it.
     fn badge_pixels(n: usize) -> Vec<u8> {
         const GLYPHS: [[u8; 5]; 11] = [
             [7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1],
@@ -233,21 +234,27 @@ mod imp {
                 }
             }
         };
-        // Disc with a thin white rim, so it reads on any taskbar icon.
-        for y in 0..32 {
-            for x in 0..32 {
-                let d = ((x as f32 + 0.5 - 16.0).powi(2) + (y as f32 + 0.5 - 16.0).powi(2)).sqrt();
-                let edge = 15.8 - d;
+        let glyphs: Vec<usize> = if n > 9 { vec![9, 10] } else { vec![n] };
+        // Even sizes, so the digit stays sharp when the taskbar halves it.
+        let (pw, ph, scale) = if glyphs.len() == 1 { (24, 28, 4) } else { (30, 24, 3) };
+        let (px0, py0) = (32 - pw, 32 - ph);
+        // A plate with rounded corners and a thin white rim, so it reads on any taskbar icon.
+        const R: f32 = 6.0;
+        for y in py0..32 {
+            for x in px0..32 {
+                // Distance inside the rounded rectangle (negative outside it).
+                let qx = ((x as f32 + 0.5) - (px0 as f32 + pw as f32 / 2.0)).abs() - (pw as f32 / 2.0 - R);
+                let qy = ((y as f32 + 0.5) - (py0 as f32 + ph as f32 / 2.0)).abs() - (ph as f32 / 2.0 - R);
+                let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - R;
+                let edge = 0.5 - d;
                 if edge > 0.0 {
-                    let rgb = if d > 13.8 { [255, 255, 255] } else { [91, 124, 255] };
+                    let rgb = if d > -2.0 { [255, 255, 255] } else { [47, 101, 144] };
                     put(x, y, rgb, edge.min(1.0));
                 }
             }
         }
-        let glyphs: Vec<usize> = if n > 9 { vec![9, 10] } else { vec![n] };
-        let scale = if glyphs.len() == 1 { 4 } else { 3 };
         let total_w = glyphs.len() * 3 * scale + (glyphs.len() - 1) * 2;
-        let (x0, y0) = ((32 - total_w) / 2, (32 - 5 * scale) / 2);
+        let (x0, y0) = (px0 + (pw - total_w) / 2, py0 + (ph - 5 * scale) / 2);
         for (k, g) in glyphs.iter().enumerate() {
             let gx = x0 + k * (3 * scale + 2);
             for (row, bits) in GLYPHS[*g].iter().enumerate() {

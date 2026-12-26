@@ -40,7 +40,7 @@ fn sign_header(ui: &mut Ui, pal: &Palette, id: Id, icon: widgets::Icon, title: &
     let band = Rect::from_min_size(rect.min, vec2(width, HEAD_H));
     let p = ui.painter();
     p.rect_filled(band, egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }, SIGN_BAND);
-    p.rect_filled(Rect::from_min_max(pos2(rect.left(), band.bottom()), rect.max), 0.0, pal.accent);
+    p.rect_filled(Rect::from_min_max(pos2(rect.left(), band.bottom()), rect.max), 0.0, super::theme::on_sign(pal).accent);
     widgets::paint_icon(p, pos2(band.left() + 24.0, band.center().y), 18.0, icon, Color32::WHITE);
     p.vline(band.left() + 48.0, band.y_range(), Stroke::new(2.0f32, SIGN_RULE));
     let title_w = (width - 48.0 - 49.0 - 30.0).max(40.0);
@@ -206,7 +206,7 @@ fn group_title(ui: &mut Ui, pal: &Palette, text: &str) {
             let r = ui.label(RichText::new(text).font(widgets::semi(13.0)).color(pal.text));
             let y = r.rect.center().y;
             let line = Rect::from_min_max(pos2(r.rect.right() + 10.0, y - 2.0), pos2(ui.max_rect().right(), y + 2.0));
-            ui.painter().rect_filled(line, 0.0, pal.border);
+            ui.painter().rect_filled(line, 0.0, pal.rail());
             r
         })
         .inner;
@@ -222,7 +222,7 @@ fn group(ui: &mut Ui, pal: &Palette, text: &str) {
 const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
 const FIREFOX_ADDON_URL: &str = "https://addons.mozilla.org/firefox/addon/downtrail/";
 /// The newest browser extension that goes with this release (bump it with extension/manifest.json).
-const LATEST_EXTENSION: &str = "0.1.10";
+const LATEST_EXTENSION: &str = "0.1.13";
 
 /// Whether version `a` ("0.1.8") is older than `b` ("0.1.9"), compared number by number.
 fn version_older(a: &str, b: &str) -> bool {
@@ -540,6 +540,8 @@ pub struct AddRequest {
     pub silent: bool,
     /// The links are a stream or a video page, with the quality picked.
     pub media: Option<MediaPick>,
+    /// The title of the page the links were on (empty: not known).
+    pub page_title: String,
 }
 
 /// What was picked for a stream (HLS or DASH) or a video-site page.
@@ -605,6 +607,7 @@ pub struct AddDialog {
     overwrite: bool,
     /// Several links from a page: the checksum it showed for each (link → hash).
     page_checksums: std::collections::HashMap<String, String>,
+    page_title: String,
     /// Start at a time of day instead of now.
     at_on: bool,
     at_h: u8,
@@ -781,6 +784,7 @@ impl AddDialog {
             checksum_cleared: false,
             overwrite: s.replace_existing,
             page_checksums: std::collections::HashMap::new(),
+            page_title: String::new(),
             launched_from: None,
             at_on: false,
             at_h: 2,
@@ -838,6 +842,11 @@ impl AddDialog {
     /// Links in this dialog came from a web page (named in the dialog).
     pub fn set_sent_by(&mut self, site: String) {
         self.sent_by = Some(site);
+    }
+
+    /// The title of the page these links were on.
+    pub fn set_page_title(&mut self, title: String) {
+        self.page_title = title;
     }
 
     /// Checksums the page showed for several of its links ("Download all links").
@@ -1074,6 +1083,7 @@ impl AddDialog {
         AddResult::Add(AddRequest {
             start_at,
             silent: false,
+            page_title: self.page_title.clone(),
             media,
             urls: if zipped { vec![self.zip_url.clone(); zip.len()] } else { urls.to_vec() },
             zip_folder: if zipped { self.zip_folder() } else { String::new() },
@@ -2123,6 +2133,29 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
 
 // Settings
 
+/// A list row that folds open when added and shut when removed. True once a `leaving` row has
+/// folded away and can be taken out of its list.
+fn fold_row(ui: &mut Ui, id: Id, leaving: bool, add: impl FnOnce(&mut Ui)) -> bool {
+    widgets::reveal(ui, id, !leaving, add).is_none() && leaving
+}
+
+/// Marks a newly added row shut, so it folds open.
+fn start_shut(ctx: &Context, id: Id) {
+    if anim::enabled() {
+        ctx.data_mut(|d| d.insert_temp(id.with("t"), 0.0f32));
+    }
+}
+
+/// After a removal the rows below move up a place: keeps them, and the place left over, fully
+/// open instead of taking over the removed row's shut state.
+fn settle_rows(ctx: &Context, key: &str, len: usize) {
+    ctx.data_mut(|d| {
+        for i in 0..=len {
+            d.insert_temp(Id::new((key, i)).with("t"), 1.0f32);
+        }
+    });
+}
+
 /// One window of the speed timetable: hours, speed and days. Returns true when its remove
 /// button was pressed (the first window has none; the switch above turns it off).
 fn timed_window(ui: &mut Ui, pal: &Palette, n: usize, t: &mut crate::model::TimedLimit) -> bool {
@@ -2274,6 +2307,9 @@ pub struct SettingsDialog {
     rule_saved: Vec<bool>,
     /// A rule card folding shut, removed once it has.
     rule_removing: Option<usize>,
+    /// A row of another list folding shut before it is removed: the list, and the row's index
+    /// (the category's id for categories).
+    folding: Option<(&'static str, u64)>,
     /// The Video tab's switch was turned on and the list of programs awaits a yes.
     video_confirm: bool,
     /// The Video tab has read the programs' versions.
@@ -2301,7 +2337,7 @@ impl SettingsDialog {
     }
 
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, folding: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
     }
 
     /// Returns true when the dialog asks to close.
@@ -2309,7 +2345,7 @@ impl SettingsDialog {
         let mut close = false;
         let open = self.open;
         // The page rail beside the page; narrower in a small window.
-        const RAIL: f32 = 180.0;
+        const RAIL: f32 = 160.0;
         let width = (ctx.screen_rect().width() - 96.0).clamp(560.0, 768.0).floor();
         let out = modal(ctx, pal, Id::new("settings_dialog"), open, width, widgets::Icon::Gear, tr("set.title"), |ui| {
             let tabs = [
@@ -2341,9 +2377,11 @@ impl SettingsDialog {
             ui.allocate_ui_with_layout(vec2(RAIL, body_h), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(RAIL);
                 ui.set_min_height(body_h);
-                // 36: the field's own side margins (20) and 16 more, so it stands as far from
-                // the rail's edge as from the dialog's (24 px each side).
-                let typed = ui.add(input(&mut self.find.query).id(field).desired_width(RAIL - 36.0).hint_text(widgets::hint(pal, tr("set.search"))));
+                // 28: the field's own side margins (20) and 8 more, which leaves it 16 px from
+                // the rail's edge, so it runs well past the longest page name.
+                // 8: with the dialog's own 16, the field is 24 px from the header too.
+                ui.add_space(8.0);
+                let typed = ui.add(input(&mut self.find.query).id(field).margin(Margin::symmetric(10, 10)).desired_width(RAIL - 28.0).hint_text(widgets::hint(pal, tr("set.search"))));
                 if widgets::named(typed, tr("set.search")).changed() {
                     self.find.typed();
                 }
@@ -2450,6 +2488,7 @@ impl SettingsDialog {
     /// Settings → Rules: per-site folder, connections, speed limit, queue and login.
     /// Removes a rule whose card is still folding shut (the dialog is closing).
     pub fn finish_rule_removal(&mut self) {
+        self.finish_fold();
         if let Some(i) = self.rule_removing.take().filter(|i| *i < self.s.site_rules.len()) {
             let site = self.s.site_rules[i].site.clone();
             if !site.trim().is_empty() {
@@ -2458,6 +2497,22 @@ impl SettingsDialog {
             self.s.site_rules.remove(i);
             self.rule_pw.remove(i);
             self.rule_saved.remove(i);
+        }
+    }
+
+    /// Removes the row in `folding`.
+    fn finish_fold(&mut self) {
+        let Some((list, key)) = self.folding.take() else { return };
+        let i = key as usize;
+        match list {
+            "file" if i < self.s.file_rules.len() => {
+                self.s.file_rules.remove(i);
+            }
+            "limit" if i < self.s.more_limits.len() => {
+                self.s.more_limits.remove(i);
+            }
+            "cat" => self.s.custom_categories.retain(|c| u64::from(c.id) != key),
+            _ => {}
         }
     }
 
@@ -2595,7 +2650,11 @@ impl SettingsDialog {
         help(ui, pal, tr("set.file_rules_sub"));
         ui.add_space(4.0);
         let mut remove = None;
+        let folding = self.folding;
+        let mut gone = false;
         for (i, r) in self.s.file_rules.iter_mut().enumerate() {
+            let leaving = folding == Some(("file", i as u64));
+            gone |= fold_row(ui, Id::new(("file_row", i)), leaving, |ui| {
             ui.horizontal(|ui| {
                 let field = ui.add(input(&mut r.pattern).hint_text(widgets::hint(pal, "*.iso")).desired_width(110.0));
                 widgets::named(field, tr("filerule.pattern"));
@@ -2612,16 +2671,24 @@ impl SettingsDialog {
                     }
                     let w = (ui.available_width() - 20.0).max(60.0);
                     let field = ui.add(input(&mut r.folder).hint_text(widgets::hint(pal, tr("rule.folder"))).desired_width(w));
+                    // A long path is cut off in the field; the whole of it on hover.
+                    let field = if r.folder.is_empty() { field } else { field.on_hover_text(r.folder.as_str()) };
                     widgets::named(field, tr("rule.folder"));
                 });
             });
+            });
         }
-        if let Some(i) = remove {
-            self.s.file_rules.remove(i);
+        if gone {
+            self.finish_fold();
+            settle_rows(ui.ctx(), "file_row", self.s.file_rules.len());
+        }
+        if let Some(i) = remove.filter(|_| self.folding.is_none()) {
+            self.folding = Some(("file", i as u64));
         }
         ui.add_space(4.0);
         if widgets::icon_text_button(ui, pal, widgets::Icon::Plus, tr("filerule.add"), Kind::Secondary, true).clicked() {
             self.s.file_rules.push(FileRule::default());
+            start_shut(ui.ctx(), Id::new(("file_row", self.s.file_rules.len() - 1)));
         }
     }
 
@@ -2717,7 +2784,7 @@ impl SettingsDialog {
         ui.add_space(2.0);
         // Column names over the fields, since a filled-in field shows no hint. Each field is
         // its text width plus TextEdit's 4 px margin on either side.
-        if !self.s.custom_categories.is_empty() {
+        widgets::reveal(ui, Id::new("cat_columns"), !self.s.custom_categories.is_empty(), |ui| {
             ui.horizontal(|ui| {
                 for (w, key) in [(110.0, "set.cat_name"), (170.0, "set.cat_exts"), (110.0, "set.cat_folder")] {
                     ui.allocate_ui_with_layout(vec2(w + 8.0, 16.0), Layout::left_to_right(Align::Center), |ui| {
@@ -2727,9 +2794,13 @@ impl SettingsDialog {
                     });
                 }
             });
-        }
+        });
         let mut remove = None;
-        for (i, c) in self.s.custom_categories.iter_mut().enumerate() {
+        let folding = self.folding;
+        let mut gone = false;
+        for c in self.s.custom_categories.iter_mut() {
+            let leaving = folding == Some(("cat", u64::from(c.id)));
+            gone |= fold_row(ui, Id::new(("cat_row", c.id)), leaving, |ui| {
             ui.horizontal(|ui| {
                 let r = ui.add(TextEdit::singleline(&mut c.name).hint_text(widgets::hint(pal, tr("set.cat_name"))).desired_width(110.0));
                 widgets::named(r, tr("set.cat_name"));
@@ -2739,16 +2810,21 @@ impl SettingsDialog {
                 let r = ui.add(TextEdit::singleline(&mut c.folder).hint_text(widgets::hint(pal, hint)).desired_width(110.0));
                 widgets::named(r, tr("set.cat_folder"));
                 if widgets::icon_button(ui, pal, Id::new(("cat_remove", c.id)), widgets::Icon::Close, tr("set.cat_remove"), true, false).clicked() {
-                    remove = Some(i);
+                    remove = Some(u64::from(c.id));
                 }
             });
+            });
         }
-        if let Some(i) = remove {
-            self.s.custom_categories.remove(i);
+        if gone {
+            self.finish_fold();
+        }
+        if let Some(id) = remove.filter(|_| self.folding.is_none()) {
+            self.folding = Some(("cat", id));
         }
         if widgets::icon_text_button(ui, pal, widgets::Icon::Plus, tr("set.cat_add"), Kind::Secondary, true).clicked() {
             let id = self.s.custom_categories.iter().map(|c| c.id).max().map_or(1, |m| m.saturating_add(1));
             self.s.custom_categories.push(CustomCategory { id, ..Default::default() });
+            start_shut(ui.ctx(), Id::new(("cat_row", id)));
         }
         ui.add_space(8.0);
         field_label(ui, pal, tr("set.template"));
@@ -2890,15 +2966,20 @@ impl SettingsDialog {
                             self.s.speed_limit_kbps = v;
                         }
                     }
-                    // After the chips, so they don't move when it comes and goes.
+                });
+                // A line of its own, kept even when empty, so the page below doesn't move.
+                ui.horizontal(|ui| {
+                    ui.set_min_height(25.0);
                     mb_hint(ui, pal, self.s.speed_limit_kbps);
                 });
             });
         }
-        ui.add_space(10.0);
+        ui.add_space(4.0);
         toggle_row(ui, pal, tr("set.timed"), tr("set.timed_sub"), &mut self.s.timed_limit.enabled);
         {
             let on = self.s.timed_limit.enabled;
+            let folding = self.folding;
+            let mut gone = false;
             widgets::reveal(ui, Id::new("timed_reveal"), on, |ui| {
                 if !on {
                     ui.disable();
@@ -2907,22 +2988,30 @@ impl SettingsDialog {
                 timed_window(ui, pal, 0, &mut self.s.timed_limit);
                 let mut remove = None;
                 for (i, t) in self.s.more_limits.iter_mut().enumerate() {
-                    ui.add_space(10.0);
-                    if timed_window(ui, pal, i + 1, t) {
-                        remove = Some(i);
-                    }
+                    let leaving = folding == Some(("limit", i as u64));
+                    gone |= fold_row(ui, Id::new(("limit_row", i)), leaving, |ui| {
+                        ui.add_space(10.0);
+                        if timed_window(ui, pal, i + 1, t) {
+                            remove = Some(i);
+                        }
+                    });
                 }
-                if let Some(i) = remove {
-                    self.s.more_limits.remove(i);
+                if let Some(i) = remove.filter(|_| self.folding.is_none()) {
+                    self.folding = Some(("limit", i as u64));
                 }
                 if self.s.more_limits.len() + 1 < crate::model::MAX_LIMIT_WINDOWS {
                     ui.add_space(8.0);
                     if widgets::button(ui, pal, tr("set.timed_add"), widgets::Kind::Secondary, true).clicked() {
                         // Starts as the night after the first window, at a higher speed.
                         self.s.more_limits.push(crate::model::TimedLimit { enabled: true, from_h: 22, to_h: 6, kbps: 10240, days: [true; 7], ..Default::default() });
+                        start_shut(ui.ctx(), Id::new(("limit_row", self.s.more_limits.len() - 1)));
                     }
                 }
             });
+            if gone {
+                self.finish_fold();
+                settle_rows(ui.ctx(), "limit_row", self.s.more_limits.len());
+            }
         }
         ui.add_space(10.0);
         toggle_row(ui, pal, tr("set.polite"), tr("set.polite_sub"), &mut self.s.polite);
@@ -4029,8 +4118,13 @@ fn breakdown_section(ui: &mut Ui, pal: &Palette, b: &Breakdown) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 128.0), Sense::hover());
     let p = ui.painter();
     let col = |i: usize| Rect::from_min_size(pos2(rect.left() + i as f32 * (w + gap), rect.top()), vec2(w, rect.height()));
+    // Each heading's line runs on to the end of its column, as in the sidebar.
     let heading = |r: Rect, text: &str| {
-        paint_text(p, pos2(r.left(), r.top()), Align2::LEFT_TOP, text, 12.0, pal.text_dim, r.width());
+        let t = paint_text(p, pos2(r.left(), r.top()), Align2::LEFT_TOP, text, 12.0, pal.text_dim, r.width());
+        if r.right() > t.right() + 14.0 {
+            let y = t.center().y;
+            p.rect_filled(Rect::from_min_max(pos2(t.right() + 10.0, y - 1.0), pos2(r.right(), y + 1.0)), 0.0, pal.rail());
+        }
     };
     // A row: name, amount, and a thin bar for its share.
     let row = |r: Rect, k: usize, name: &str, right: &str, share: f32| {
@@ -4233,7 +4327,7 @@ impl UsageDialog {
                     let (r, _) = ui.allocate_exact_size(vec2(w, 66.0), Sense::hover());
                     let p = ui.painter();
                     p.rect_filled(r, widgets::RADIUS, pal.surface2);
-                    p.rect_stroke(r, widgets::RADIUS,Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
+                    p.rect_stroke(r, widgets::RADIUS,Stroke::new(2.0f32, pal.border), StrokeKind::Inside);
                     // The route stripe marks the range total.
                     if i == 3 {
                         p.rect_filled(Rect::from_min_max(pos2(r.left(), r.bottom() - 3.0), r.max), egui::CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, pal.accent);
@@ -4289,7 +4383,7 @@ impl UsageDialog {
                 let bar = Rect::from_min_max(pos2(cx - bw / 2.0, chart.bottom() - h), pos2(cx + bw / 2.0, chart.bottom()));
                 let last = i + 1 == bars.len();
                 let col = if last { pal.accent } else { lerp_color(lerp_color(pal.accent, pal.surface, 0.35), pal.accent, hv) };
-                let r = (bw / 2.0).min(4.0) as u8;
+                let r = (bw / 2.0).min(2.0) as u8;
                 p.rect_filled(bar, egui::CornerRadius { nw: r, ne: r, sw: 0, se: 0 }, col);
             }
             if anim_on && now - grown_at < 0.45 + n as f64 * 0.012 {
@@ -4382,11 +4476,14 @@ pub struct HistoryDialog {
     query: String,
     /// "Clear history" was pressed and waits for a second press.
     clearing: bool,
+    /// Where an entry was just removed (its place in the list shown) and when: the rows below
+    /// slide up into it.
+    slid: Option<(usize, f64)>,
 }
 
 impl HistoryDialog {
     pub fn new() -> Self {
-        Self { open: true, visible: true, query: String::new(), clearing: false }
+        Self { open: true, visible: true, query: String::new(), clearing: false, slid: None }
     }
 
     /// Returns the link to download again.
@@ -4411,21 +4508,32 @@ impl HistoryDialog {
                 .filter(|e| query.is_empty() || e.file_name.to_lowercase().contains(&query) || e.url.to_lowercase().contains(&query))
                 .collect();
             let body_h = (ui.ctx().screen_rect().height() - 260.0).clamp(ROW_H * 2.0, ROW_H * 7.0);
+            // Cleared, the list gives way to the empty message with a fade.
+            let fade_in = widgets::switch_fade(ui.ctx(), Id::new("history_empty_fade"), u64::from(entries.is_empty()), 0.25);
             if shown.is_empty() {
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), body_h), Sense::hover());
                 let text = if entries.is_empty() { tr("hist.empty") } else { tr("hist.no_match") };
-                paint_text(ui.painter(), r.center(), Align2::CENTER_CENTER, text, 14.0, pal.text_dim, r.width());
+                paint_text(ui.painter(), r.center(), Align2::CENTER_CENTER, text, 14.0, fade(pal.text_dim, fade_in), r.width());
                 widgets::a11y_label(ui, r, Id::new("history_empty"), text.to_string());
             } else {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ScrollArea::vertical().id_salt("history_body").max_height(body_h).min_scrolled_height(body_h).auto_shrink([false, false]).show_rows(ui, ROW_H, shown.len(), |ui, range| {
-                        for e in &shown[range] {
-                            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+                        let now = ui.input(|i| i.time);
+                        for (at, e) in range.clone().zip(&shown[range]) {
+                            let (mut row, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+                            if let Some((from, since)) = self.slid.filter(|_| anim::enabled()) {
+                                let t = anim::progress(now, since, 0.22);
+                                if at >= from && t < 1.0 {
+                                    row = row.translate(vec2(0.0, ROW_H * (1.0 - anim::ease_out_cubic(t))));
+                                    anim::request_frame(ui.ctx());
+                                }
+                            }
                             let buttons = Rect::from_min_max(pos2(row.right() - 230.0, row.top()), pos2(row.right() - 10.0, row.bottom()));
                             ui.scope_builder(egui::UiBuilder::new().max_rect(buttons).id_salt(("history_row", e.id)).layout(Layout::right_to_left(Align::Center)), |ui| {
                                 if widgets::icon_button(ui, pal, Id::new(("history_remove", e.id)), widgets::Icon::Remove, tr("hist.remove"), true, false).clicked() {
                                     forget = Some(e.id);
+                                    self.slid = Some((at, now));
                                 }
                                 if widgets::button(ui, pal, tr("hist.again"), Kind::Secondary, true).clicked() {
                                     again = Some(e.url.clone());

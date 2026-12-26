@@ -105,19 +105,25 @@
 
   /* ---- The button. */
 
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   function make(player) {
     const host = document.createElement("div");
     host.style.cssText = "all:initial;position:fixed;z-index:2147483646;display:none;";
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>
       .bar { display: flex; height: ${HEIGHT}px; border: 1px solid var(--edge); border-radius: 4px;
-             background: var(--bg); color: var(--text); overflow: hidden; box-sizing: border-box; }
-      button { all: unset; display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 0 11px;
-               font: 500 13px/1 var(--font); white-space: nowrap; }
+             background: var(--bg); color: var(--text); overflow: hidden; box-sizing: border-box;
+             animation: in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+      @keyframes in { from { opacity: 0; transform: translateY(4px); } }
+      button { all: unset; box-sizing: border-box; overflow: hidden; display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 0 11px;
+               font: 500 13px/1 var(--font); white-space: nowrap; transition: background-color 0.15s ease; }
       button:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+      button:active { background: color-mix(in srgb, var(--text) 18%, transparent); }
       button:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
       .hide { padding: 0 9px; border-left: 1px solid var(--edge); }
       svg { width: 14px; height: 14px; flex: none; }
+      @media (prefers-reduced-motion: reduce) { .bar { animation: none; } button { transition: none; } }
     </style>
     <div class="bar">
       <button class="get" type="button">
@@ -141,9 +147,26 @@
       host.addEventListener(type, (e) => e.stopPropagation());
     }
     hide.addEventListener("click", () => {
-      dismissed.add(player);
-      schedule();
+      const gone = () => {
+        dismissed.add(player);
+        schedule();
+      };
+      if (still()) return gone();
+      bar.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(4px)" }], { duration: 180, easing: "ease-in", fill: "forwards" }).onfinish = gone;
     });
+    // New words without a snap: the button and its right-aligned place ease to the new width.
+    const say = (text) => {
+      if (label.textContent === text) return;
+      const from = get.offsetWidth;
+      const left = host.style.left;
+      label.textContent = text;
+      place(entry, player);
+      if (still()) return;
+      const timing = { duration: 220, easing: "ease-out" };
+      if (from) get.animate([{ width: `${from}px` }, { width: `${get.offsetWidth}px` }], { ...timing });
+      if (left && host.style.left !== left) host.animate([{ left }, { left: host.style.left }], timing);
+      label.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+    };
     get.addEventListener("click", async () => {
       if (get.disabled) return;
       get.disabled = true;
@@ -154,11 +177,10 @@
         res = null;
       }
       get.disabled = false;
-      label.textContent = res && res.ok ? t(res.started ? "toastStarted" : "toastSent") : (res && res.message) || t("errFailed");
-      place(entry, player);
+      say(res && res.ok ? t(res.started ? "toastStarted" : "toastSent") : (res && res.message) || t("errFailed"));
       clearTimeout(entry.back);
       entry.back = setTimeout(() => {
-        label.textContent = t("vidDownload");
+        say(t("vidDownload"));
         schedule();
       }, 3000);
     });

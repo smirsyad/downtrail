@@ -579,9 +579,15 @@ pub fn segmented(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected:
 fn line_map(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected: &mut usize, width: f32) -> bool {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 44.0), Sense::hover());
     let n = options.len();
-    let step = width / n as f32;
+    // Stations stay close enough to read as one line, however wide the page is: at most 140
+    // apart (more for a longer label). A line shorter than its space starts at the left, with
+    // the first label flush with the text above it.
+    let widest = options.iter().map(|o| text_width(ui, o, &semi(13.0))).fold(0.0f32, f32::max);
+    let full = width / n as f32;
+    let step = full.min((widest + 16.0).max(140.0));
+    let first = if step < full { (text_width(ui, options[0], &semi(13.0)) / 2.0).max(10.0) } else { step / 2.0 };
     let y = rect.top() + 12.0;
-    let x = |i: f32| rect.left() + step * (i + 0.5);
+    let x = |i: f32| rect.left() + first + step * i;
     let pos = anim::smooth(ui.ctx(), id.with("pos"), *selected as f32, 14.0);
     let painter = ui.painter();
     let off = lerp_color(pal.track, pal.text_faint, 0.45);
@@ -596,7 +602,7 @@ fn line_map(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected: &mut
     paint_mark(painter, pos2(x(pos), y), 11.0, true, pal.text.gamma_multiply(shown));
     let mut changed = false;
     for (i, opt) in options.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(rect.left() + step * i as f32, rect.top()), vec2(step, rect.height()));
+        let r = Rect::from_center_size(pos2(x(i as f32), rect.center().y), vec2(step, rect.height())).intersect(rect);
         let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         let is_sel = *selected == i;
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, is_sel, *opt));
@@ -617,14 +623,15 @@ fn line_map(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], selected: &mut
 }
 
 /// Pages as stops down one line (a dialog's side rail); the open one is larger, like an
-/// interchange, and holds its page's icon. Returns true when the choice changed.
+/// interchange, and holds its page's icon. The stops close up when the height is short.
+/// Returns true when the choice changed.
 pub fn line_rail(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], icons: &[Icon], selected: &mut usize) -> bool {
-    const STOP: f32 = 40.0;
     let n = options.len();
+    let stop = (ui.available_height() / n.max(1) as f32).clamp(32.0, 40.0).floor();
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, STOP * n as f32), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, stop * n as f32), Sense::hover());
     let x = rect.left() + 13.0;
-    let y = |i: f32| rect.top() + STOP * (i + 0.5);
+    let y = |i: f32| rect.top() + stop * (i + 0.5);
     let pos = anim::smooth(ui.ctx(), id.with("pos"), *selected as f32, 14.0);
     let off = lerp_color(pal.track, pal.text_faint, 0.45);
     let painter = ui.painter();
@@ -641,7 +648,7 @@ pub fn line_rail(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], icons: &[
     }
     let mut changed = false;
     for (i, opt) in options.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(rect.left(), rect.top() + STOP * i as f32), vec2(width, STOP));
+        let r = Rect::from_min_size(pos2(rect.left(), rect.top() + stop * i as f32), vec2(width, stop));
         let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         let is_sel = *selected == i;
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, is_sel, *opt));
@@ -948,7 +955,7 @@ pub fn dropdown(ui: &mut Ui, pal: &Palette, id: Id, name: &str, prefix: &str, op
     if lit > 0.01 {
         // The route stripe along the foot, as on the buttons.
         let foot = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0 - 3.0 * lit), pos2(cell, rect.bottom() - 2.0));
-        p.rect_filled(foot, 0.0, fade(pal.accent_fill, lit));
+        p.rect_filled(foot, 0.0, fade(pal.accent, lit));
     }
     let edge = lerp_color(pal.border, pal.accent_text, lit.max(set * 0.7));
     p.rect_stroke(rect, RADIUS, Stroke::new(2.0f32, edge), StrokeKind::Inside);
@@ -984,8 +991,9 @@ pub fn dropdown(ui: &mut Ui, pal: &Palette, id: Id, name: &str, prefix: &str, op
             let (row, r) = ui.allocate_exact_size(vec2(menu_w, DROP_ROW), Sense::click());
             r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, chosen, *label));
             let p = ui.painter();
-            if r.hovered() || r.has_focus() {
-                p.rect_filled(row, RADIUS, pal.row_hover);
+            let h = anim::bool_anim(ui.ctx(), popup.with(("row_h", i)), r.hovered() || r.has_focus(), 18.0);
+            if h > 0.001 {
+                p.rect_filled(row, RADIUS, fade(pal.row_hover, h));
             }
             let at = pos2(row.left() + 13.0, row.center().y);
             // The line runs from the first stop to the last.
@@ -1090,8 +1098,9 @@ pub fn number_field<N: egui::emath::Numeric>(
         let resp = ui.interact(r, id.with(k > 0.0), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, format!("{name} {}", if k > 0.0 { "+" } else { "\u{2212}" })));
         let p = ui.painter();
-        if enabled && resp.hovered() {
-            p.rect_filled(r.shrink(2.0), 2.0, pal.row_hover);
+        let h = anim::bool_anim(ui.ctx(), id.with(("step_h", k > 0.0)), enabled && resp.hovered(), 16.0);
+        if h > 0.001 {
+            p.rect_filled(r.shrink(2.0), 2.0, fade(pal.row_hover, h));
         }
         let c = r.center();
         let col = fade(pal.text, dim);
@@ -1127,10 +1136,10 @@ pub fn number_field<N: egui::emath::Numeric>(
     let focused = field.has_focus();
     let p = ui.painter();
     if focused {
-        p.rect_filled(Rect::from_min_max(pos2(inner.left(), inner.bottom() - 5.0), pos2(inner.right(), inner.bottom() - 2.0)), 0.0, pal.accent_fill);
+        p.rect_filled(Rect::from_min_max(pos2(inner.left(), inner.bottom() - 5.0), pos2(inner.right(), inner.bottom() - 2.0)), 0.0, pal.accent);
     }
     let lit = focused || (enabled && ui.rect_contains_pointer(rect));
-    let edge = fade(if lit { pal.accent_text } else { pal.border }, dim);
+    let edge = fade(lerp_color(pal.border, pal.accent_text, anim::bool_anim(ui.ctx(), id.with("edge"), lit, 16.0)), dim);
     p.rect_stroke(rect, RADIUS, Stroke::new(2.0f32, edge), StrokeKind::Inside);
     p.vline(inner.left(), rect.y_range(), Stroke::new(2.0f32, edge));
     p.vline(inner.right(), rect.y_range(), Stroke::new(2.0f32, edge));
@@ -1208,8 +1217,8 @@ pub fn paint_tick(painter: &Painter, c: Pos2, size: f32, color: Color32) {
     painter.add(Shape::line(pts, Stroke::new((size * 0.18).max(1.0), color)));
 }
 
-/// Progress bar with smoothed fill, a light mark travelling along it while active and an
-/// indeterminate sweep when the total size is unknown.
+/// Progress as a route: a thin line with smoothed fill and a station dot at its head, which
+/// sends out a ring while active; an indeterminate sweep when the total size is unknown.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_progress(
     painter: &Painter,
@@ -1223,30 +1232,28 @@ pub fn paint_progress(
     time: f64,
     alpha: f32,
 ) {
+    // A line a little thinner than the room given, so the dot stands proud of it.
+    // Drawn in from the ends, so the ring has room at 0% and 100% inside the column.
+    let rect = Rect::from_center_size(rect.center(), vec2((rect.width() - 8.0).max(0.0), rect.height().min(4.0)));
     let rad = (rect.height() / 2.0).min(2.0);
     painter.rect_filled(rect, rad, fade(track, alpha));
     match frac {
         Some(f) => {
             let f = anim::smooth_live(ctx, id, f.clamp(0.0, 1.0), 5.0);
-            if f <= 0.0005 {
+            if f <= 0.0005 && !active {
                 return;
             }
-            let w = (rect.width() * f).max(rect.height());
-            let fill = Rect::from_min_size(rect.min, vec2(w, rect.height()));
-            painter.rect_filled(fill, rad, fade(color, alpha));
+            let head = pos2(rect.left() + rect.width() * f, rect.center().y);
+            painter.rect_filled(Rect::from_min_max(rect.min, pos2(head.x, rect.bottom())), rad, fade(color, alpha));
             if active && anim::enabled() {
-                let period = 1.8;
-                let phase = ((time % period) / period) as f32;
-                let band = 50.0;
-                let x = fill.left() - band + (fill.width() + band) * phase;
-                // Kept off the rounded ends, so the shine never squares off the corners.
-                let clip = painter.with_clip_rect(fill.shrink2(vec2(rad, 0.0)).intersect(painter.clip_rect()));
-                clip.rect_filled(
-                    Rect::from_min_max(pos2(x, fill.top()), pos2(x + band * 0.4, fill.bottom())),
-                    0.0,
-                    fade(Color32::from_white_alpha(70), alpha),
-                );
+                // The ring leaves the dot and fades as it grows; a still dot isn't moving.
+                let t = ((time % 2.8) / 2.8) as f32;
+                let out = anim::ease_out_cubic(t);
+                // Comes in gently too, so it doesn't pop onto the dot at each turn.
+                let glow = 0.32 * (1.0 - t) * (t * 6.0).min(1.0);
+                painter.circle_stroke(head, 5.0 + 4.0 * out, Stroke::new(1.5f32, fade(color, alpha * glow)));
             }
+            painter.circle_filled(head, 5.0, fade(color, alpha));
         }
         None => {
             if active {
@@ -1806,7 +1813,6 @@ fn logo_image(px: u32, time: f64, activity: f32) -> egui::ColorImage {
     let cover = |distance: f32| (0.5 - distance / unit).clamp(0.0, 1.0);
     let rect = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
     let body = rect(16.0, 16.0, 480.0, 480.0);
-    let border = rect(44.0, 44.0, 424.0, 424.0);
     let small = px <= 32;
     let (stem, head, bar) = if small {
         (
@@ -1848,10 +1854,6 @@ fn logo_image(px: u32, time: f64, activity: f32) -> egui::ColorImage {
                     *c += (to as f32 - *c) * a;
                 }
             };
-            if !small {
-                // A 16-unit line centred on the border rectangle.
-                over(Color32::WHITE, cover(rounded_box_distance(p, border, 56.0).abs() - 8.0));
-            }
             let arrow = rounded_box_distance(p, stem, 0.0).min(polygon_distance(p, &head));
             over(Color32::WHITE, cover(arrow.min(rounded_box_distance(p, bar, 0.0))));
             for (band, opacity) in &bands {
@@ -2390,7 +2392,7 @@ mod tests {
         let pal = Palette::for_theme(ThemeId::Graphite, Color32::BLUE, true);
         let mut value = 1u32;
         let mut rect = Rect::NOTHING;
-        let mut draw = |events: Vec<Event>, value: &mut u32, rect: &mut Rect| {
+        let draw = |events: Vec<Event>, value: &mut u32, rect: &mut Rect| {
             frame(&ctx, events, |ui| {
                 ui.horizontal(|ui| *rect = named_slider(ui, &pal, value, 1..=10, "test", |s| s, |d| d).rect);
             });

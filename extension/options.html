@@ -51,6 +51,16 @@
       .inline .field {
         width: 120px;
       }
+      /* The two size limits share columns, so their fields line up in every language. */
+      .limits {
+        display: grid;
+        grid-template-columns: fit-content(46%) 120px 1fr;
+        align-items: center;
+        gap: 10px;
+      }
+      .limits .field {
+        width: 100%;
+      }
       #saved {
         margin-left: auto;
         align-self: center;
@@ -121,12 +131,10 @@
             <textarea id="extensions" class="field" rows="3" spellcheck="false"></textarea>
             <span class="sub" data-i18n="optTypesHelp"></span>
           </label>
-          <div class="inline">
+          <div class="limits">
             <span data-i18n="optLarger"></span>
             <input id="largerThanMB" class="field" type="number" min="0" step="1" data-i18n-aria="optLargerAria" />
             <span class="sub" data-i18n="optLargerUnit"></span>
-          </div>
-          <div class="inline">
             <span data-i18n="optSmaller"></span>
             <input id="smallerThanMB" class="field" type="number" min="0" step="1" data-i18n-aria="optSmallerAria" />
             <span class="sub" data-i18n="optSmallerUnit"></span>

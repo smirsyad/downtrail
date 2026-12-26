@@ -34,7 +34,8 @@
       }
       .wide {
         width: 100%;
-        padding: 11px 16px;
+        min-height: 36px;
+        padding: 6px 16px;
       }
       .count {
         margin-left: auto;
@@ -94,11 +95,30 @@
         display: grid;
         gap: 8px;
       }
+      #videoList {
+        display: grid;
+        gap: 6px;
+      }
+      #videoList:empty {
+        display: none;
+      }
       .video {
         display: flex;
         align-items: center;
         gap: 8px;
         min-width: 0;
+      }
+      .video,
+      .page-video:not([hidden]),
+      .streamed:not([hidden]),
+      .skip:not([hidden]) {
+        animation: appear 0.3s var(--ease) backwards;
+      }
+      .video:nth-child(2) {
+        animation-delay: 50ms;
+      }
+      .video:nth-child(n + 3) {
+        animation-delay: 100ms;
       }
       .video .name {
         flex: 1;

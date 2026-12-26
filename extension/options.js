@@ -24,10 +24,10 @@ async function refreshStatus() {
   const s = await BR.settings();
   const el = $("status");
   el.className = "status pending";
-  el.querySelector(".label").textContent = BR.t("statusChecking");
+  BR.swapText(el.querySelector(".label"), BR.t("statusChecking"), el);
   const info = await BR.ping(s.port);
   el.className = `status ${info ? "online" : "offline"}`;
-  el.querySelector(".label").textContent = info ? BR.t("optConnectedVersion", info.version || "?") : BR.t("optAppNotRunning");
+  BR.swapText(el.querySelector(".label"), info ? BR.t("optConnectedVersion", info.version || "?") : BR.t("optAppNotRunning"), el);
   return info;
 }
 

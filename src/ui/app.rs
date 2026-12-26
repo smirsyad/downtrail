@@ -137,6 +137,12 @@ pub(crate) enum Action {
     CheckAgain(u64),
     /// Copy its expected checksum.
     CopyChecksum(u64),
+    /// "Watch for new versions" on or off.
+    Watch(Vec<u64>, bool),
+    /// Download the newer version found for a watched download.
+    GetNewer(u64),
+    /// Ask GitHub about a watched download without waiting for the daily check.
+    CheckNewer(Vec<u64>),
 }
 
 pub struct App {
@@ -366,6 +372,7 @@ impl App {
         let zoom = settings.ui_zoom;
         cc.egui_ctx.set_zoom_factor(zoom);
         engine.start_update_checks();
+        engine.start_watch_checks();
         // A link sent from the browser while the window is in the tray brings it back.
         engine.set_attention_handler(crate::win32::show);
         // Clipboard watcher (opt-in): offers to download links to files copied in other apps.
@@ -718,9 +725,10 @@ impl App {
             && !crate::win32::in_tray();
         let desktop = self.settings.desktop_notify && !in_front;
         let events = self.engine.drain_events();
-        // Once for everything that finished together. A desktop notification brings Windows'
-        // own sound, so this one stays quiet then.
-        if self.settings.finish_sound && !desktop && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
+        // Once for everything that finished together. A Windows notification brings its own
+        // sound, so this one stays quiet then.
+        // Downtrail's own popup is silent, so the chime plays with it.
+        if self.settings.finish_sound && (!desktop || crate::popup::available()) && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
             crate::sound::chime_for_event();
         }
         for e in events {
@@ -761,7 +769,7 @@ impl App {
                     }
                     if desktop {
                         let buttons = crate::notify::FileButtons { path, open: tr("toast.open").into(), folder: tr("menu.folder").into() };
-                        crate::notify::show_with(tr("notif.done").into(), name, Some(buttons));
+                        crate::notify::show_with(crate::notify::Kind::Success, tr("notif.done").into(), name, Some(buttons));
                     }
                 }
                 Event::Scanned { name, result } => {
@@ -771,7 +779,7 @@ impl App {
                         ScanResult::Threat => {
                             let msg = trf("toast.scan_threat", &[("name", &name)]);
                             self.toasts.push(msg.clone(), ToastKind::Error, now);
-                            crate::notify::show(tr("notif.scan_threat").into(), msg);
+                            crate::notify::show(crate::notify::Kind::Error, tr("notif.scan_threat").into(), msg);
                         }
                         ScanResult::Unavailable => {
                             // Said once per session, not for every download.
@@ -786,7 +794,7 @@ impl App {
                     let msg = trf("toast.disk_full", &[("free", &util::format_size(free))]);
                     self.toasts.push(msg.clone(), ToastKind::Error, now);
                     if desktop {
-                        crate::notify::show(tr("notif.disk_full").into(), msg);
+                        crate::notify::show(crate::notify::Kind::Error, tr("notif.disk_full").into(), msg);
                     }
                 }
                 Event::NetworkResumed { names } => {
@@ -824,10 +832,21 @@ impl App {
                         self.toasts.push_with(trf("toast.checksum_bad", &[("name", &name)]), ToastKind::Error, now, actions);
                         self.toasts.set_detail(trf("toast.checksum_bad_sub", &[("what", &what)]));
                         if desktop {
-                            crate::notify::show(tr("notif.checksum_bad").into(), name);
+                            crate::notify::show(crate::notify::Kind::Error, tr("notif.checksum_bad").into(), name);
                         }
                     }
                 }
+                Event::NewVersion { id, name, tag } => {
+                    let actions = vec![(tr("toast.get_newer").into(), ToastAction::GetNewer(id))];
+                    let msg = trf("toast.newer", &[("name", &name), ("v", &tag)]);
+                    // The daily check usually runs while Downtrail is in the tray.
+                    if desktop {
+                        crate::notify::show(crate::notify::Kind::Info, tr("det.updates").into(), msg.clone());
+                    }
+                    self.toasts.push_with(msg, ToastKind::Info, now, actions);
+                }
+                Event::NoNewVersion { name } => self.toasts.push(trf("toast.up_to_date", &[("name", &name)]), ToastKind::Info, now),
+                Event::WatchFailed { name } => self.toasts.push(trf("toast.watch_failed", &[("name", &name)]), ToastKind::Error, now),
                 Event::UpdateAvailable { version } => {
                     let label = if self.engine.can_self_update() { tr("upd.now") } else { tr("upd.get_short") };
                     let actions = vec![(label.into(), ToastAction::OpenUpdate)];
@@ -850,7 +869,7 @@ impl App {
                         self.toasts.set_detail(detail);
                     }
                     if desktop {
-                        crate::notify::show(tr("notif.failed").into(), format!("{name}
+                        crate::notify::show(crate::notify::Kind::Error, tr("notif.failed").into(),format!("{name}
 {error}"));
                     }
                 }
@@ -875,7 +894,7 @@ impl App {
                         self.celebrate(id);
                     }
                     if desktop {
-                        crate::notify::show(tr("notif.queue").into(), name.clone());
+                        crate::notify::show(crate::notify::Kind::Success, tr("notif.queue").into(), name.clone());
                     }
                     self.toasts.push(trf("toast.queue_finished", &[("name", &name)]), ToastKind::Info, now)
                 }
@@ -894,7 +913,7 @@ impl App {
                 Event::SchedulerStopped(name) => {
                     self.toasts.push(trf("toast.sched_stopped", &[("name", &name)]), ToastKind::Info, now)
                 }
-                Event::AddRequest { urls, name, headers, checksum, checksums, silent: true, .. } if urls.len() == 1 => {
+                Event::AddRequest { urls, name, headers, checksum, checksums, silent: true, title, .. } if urls.len() == 1 => {
                     // Settings → Integration: one link from the extension starts at once, as the
                     // dialog would have added it, with Undo on the toast.
                     let queue = match self.filter {
@@ -905,10 +924,11 @@ impl App {
                     let url = urls.into_iter().next().unwrap_or_default();
                     if let AddResult::Add(mut req) = AddDialog::quick(url, name, headers, checksum, &self.settings, queue) {
                         req.silent = true;
+                        req.page_title = title;
                         self.actions.push(Action::Add(req));
                     }
                 }
-                Event::AddRequest { urls, name, headers, checksum, checksums, page, silent: _, unchecked } => {
+                Event::AddRequest { urls, name, headers, checksum, checksums, page, silent: _, unchecked, title } => {
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                     let fresh = !self.add_dialog.as_ref().is_some_and(|d| d.open);
@@ -922,6 +942,7 @@ impl App {
                     }
                     // The page's checksums belong to these links, so only a new dialog takes them.
                     if let (true, Some(d)) = (fresh, self.add_dialog.as_mut()) {
+                        d.set_page_title(title);
                         if let Some(hash) = checksum {
                             d.set_found_checksum(hash, crate::model::ChecksumSource::Page);
                         }
@@ -1497,6 +1518,9 @@ impl App {
                             }
                         };
                         last_new = Some(new_id);
+                        if !req.page_title.is_empty() {
+                            self.engine.set_page_title(new_id, &req.page_title);
+                        }
                         if let Some(at) = req.start_at {
                             self.engine.schedule(new_id, at);
                         }
@@ -1608,6 +1632,43 @@ impl App {
                         ctx.copy_text(hash);
                         self.toasts.push(tr("toast.checksum_copied"), ToastKind::Info, now);
                     }
+                }
+                Action::Watch(ids, on) => {
+                    self.engine.set_watch(&ids, on);
+                    if on {
+                        self.toasts.push(tr("toast.watching"), ToastKind::Info, now);
+                    }
+                }
+                Action::CheckNewer(ids) => self.engine.check_now(&ids),
+                Action::GetNewer(id) => {
+                    // The record itself, not the cached row: a toast's button can come late.
+                    let old = self.engine.items().iter().find(|i| i.id == id).map(|i| i.rec.lock().clone());
+                    let Some(old) = old else { continue };
+                    let Some(newer) = old.newer else { continue };
+                    let new_id = self.engine.add(AddOptions {
+                        url: newer.url,
+                        after: 0,
+                        file_name: Some(newer.name),
+                        save_dir: old.save_dir,
+                        connections: old.connections,
+                        queue_id: None,
+                        start: true,
+                        size_hint: None,
+                        resumable_hint: false,
+                        // Where the old one came from stays with the new one, and so do its tags.
+                        headers: if old.page_url.is_empty() { Headers::new() } else { vec![("referer".into(), old.page_url.clone())] },
+                        checksum: None,
+                        checksum_source: None,
+                        find_checksum: self.settings.find_checksums,
+                        overwrite: false,
+                    });
+                    self.engine.set_page_title(new_id, &old.page_title);
+                    for tag in &old.tags {
+                        self.engine.set_tag(&[new_id], tag, true);
+                    }
+                    // The newer copy is the one to watch from now on.
+                    self.engine.set_watch(&[id], false);
+                    self.engine.set_watch(&[new_id], true);
                 }
             }
         }
@@ -1898,6 +1959,20 @@ impl eframe::App for App {
         self.track_placement(ctx, now);
         let pal = self.palette(ctx);
         let compact = self.settings.compact_titlebar;
+        // Desktop popups are drawn outside egui; they get the theme's colours from here.
+        let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
+        crate::popup::set_look(crate::popup::Look {
+            surface: rgb(pal.surface),
+            surface2: rgb(pal.surface2),
+            border: rgb(pal.border),
+            text: rgb(pal.text),
+            text_dim: rgb(pal.text_dim),
+            band: rgb(theme::SIGN_BAND),
+            info: rgb(pal.accent),
+            success: rgb(pal.success),
+            danger: rgb(pal.danger),
+            motion: anim::enabled(),
+        });
 
         self.process_events(ctx, now);
         // Rows whose removal animation has ended leave the engine before the list is read, so the
@@ -2017,6 +2092,7 @@ impl eframe::App for App {
                     self.search.clear();
                 }
                 ToastAction::WhatsNew => self.actions.push(Action::OpenWhatsNew),
+                ToastAction::GetNewer(id) => self.actions.push(Action::GetNewer(id)),
                 ToastAction::OpenUpdate => {
                     if self.engine.can_self_update() {
                         self.engine.install_update();

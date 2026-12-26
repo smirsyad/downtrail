@@ -11,12 +11,14 @@ mod logins;
 mod model;
 mod notify;
 mod perf;
+mod popup;
 mod proxy;
 mod share_links;
 mod sound;
 mod tools;
 mod ui;
 mod util;
+mod watch;
 mod win32;
 
 fn main() -> eframe::Result<()> {

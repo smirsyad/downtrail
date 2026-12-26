@@ -47,6 +47,7 @@ Downtrail 0.5.1 para Windows 10 y 11 (x64).
 - **Comprueba lo que guarda.** Busca la suma de comprobación que publica el sitio y verifica el archivo. Análisis opcional con Microsoft Defender y Mark of the Web, para que SmartScreen lo siga revisando.
 - **De un vistazo.** La línea junto a la lista muestra qué hace cada descarga: comprobar o descomprimir, esperar para reintentar, contar hacia su hora de inicio o avanzar fuera de la vista. Las terminadas muestran el tiempo empleado y la velocidad media, con un sonido opcional.
 - **Se adapta a tu equipo.** Las reglas de clasificación llevan los archivos a carpetas según su nombre, las descargas pueden pasar por un proxy HTTP o SOCKS5, y el historial permite encontrar y volver a descargar lo que quitaste.
+- **No pierde el hilo.** La búsqueda encuentra una descarga por el título de la página de donde la sacaste y puede volver a abrirla. Los archivos de una versión de GitHub se pueden vigilar, con un aviso cuando sale una nueva.
 
 Todas las funciones están en [Funciones](docs/features.es.md).
 
@@ -72,6 +73,20 @@ Todas las funciones están en [Funciones](docs/features.es.md).
   <tr>
     <td align="center">Cuánto descargaste, de dónde, qué y cuándo</td>
     <td align="center">Cada página de ajustes es una parada en el lateral, y la búsqueda encuentra cualquier opción</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/proxy.png" alt="Ajustes de red: la elección de proxy como tres paradas en una línea (el de Windows, sin proxy, puesto a mano), con la dirección, el inicio de sesión opcional y los sitios que no usan el proxy."></td>
+    <td width="50%"><img src="docs/screenshots/sorting-rules.png" alt="Página de reglas con tres reglas de clasificación, cada una con un patrón de nombre y su carpeta de destino."></td>
+  </tr>
+  <tr>
+    <td align="center">Un proxy HTTP o SOCKS5, con sitios que lo evitan</td>
+    <td align="center">Las reglas de clasificación llevan los archivos a carpetas según su nombre</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/history.png" alt="Ventana del historial: descargas quitadas con su sitio, fecha y tamaño, cada una con un botón para descargarla otra vez, y un cuadro de búsqueda."></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">El historial encuentra lo que quitaste y lo descarga otra vez</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Ventana principal con el tema claro Daylight, tres descargas en curso y el panel de detalles."></td>

@@ -11,6 +11,14 @@
   src: url("fonts/Overpass-SemiBold.ttf") format("truetype");
 }
 
+/* Overpass's "·" has no room on its right ("v0.5.1 ·Extension"), so that one character
+   comes from Segoe UI. */
+@font-face {
+  font-family: "Middle dot";
+  src: local("Segoe UI"), local("Arial");
+  unicode-range: U+00B7;
+}
+
 :root {
   --bg: #14171c;
   --surface: #1b1f26;
@@ -66,7 +74,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 13.5px/1.45 "Overpass", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font: 13.5px/1.45 "Middle dot", "Overpass","Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 button,
@@ -76,18 +84,25 @@ textarea {
   color: inherit;
 }
 
-/* Entrance */
+/* Entrance. Only the start is animated, so nothing is held afterwards: a shake can take over,
+   and a disabled button still dims. */
 .anim {
-  opacity: 0;
-  transform: translateY(10px);
-  animation: rise 0.5s var(--ease) forwards;
+  animation: rise 0.5s var(--ease) backwards;
   animation-delay: calc(var(--i, 0) * 65ms);
 }
 
 @keyframes rise {
-  to {
-    opacity: 1;
-    transform: none;
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* Things that show up after the page has (rows, late buttons). */
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 
@@ -136,6 +151,7 @@ textarea {
   color: var(--text);
   border: 2px solid var(--border);
   white-space: nowrap;
+  transition: color 0.3s var(--ease);
 }
 
 .status .dot {
@@ -217,6 +233,7 @@ textarea {
   top: 9px;
   height: 6px;
   background: var(--border);
+  transition: background-color 0.2s var(--ease);
 }
 
 /* The two small stops: one element, its shadow drawing the second. */
@@ -230,6 +247,7 @@ textarea {
   border-radius: 50%;
   background: var(--border);
   box-shadow: 42px 0 0 var(--border);
+  transition: background-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 
 .switch .knob {
@@ -242,7 +260,7 @@ textarea {
   border: 4px solid var(--faint);
   border-radius: 50%;
   background: var(--surface);
-  transition: left 0.2s var(--ease), border-color 0.2s var(--ease);
+  transition: left 0.2s var(--ease), border-color 0.2s var(--ease), background-color 0.2s var(--ease);
 }
 
 .switch[aria-checked="true"]::before,
@@ -271,6 +289,10 @@ textarea {
   transition: border-color 0.2s var(--ease);
 }
 
+.field:hover:not(:focus) {
+  border-color: var(--faint);
+}
+
 .field:focus {
   border-color: var(--accent-text);
 }
@@ -282,6 +304,10 @@ textarea.field {
 
 .shake {
   animation: shake 0.42s var(--ease);
+}
+
+.anim.shake {
+  animation-delay: 0s;
 }
 
 @keyframes shake {
@@ -309,6 +335,8 @@ textarea.field {
   background: transparent;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease),
+    opacity 0.2s var(--ease), filter 0.12s var(--ease);
 }
 
 .btn::after {
@@ -454,6 +482,7 @@ code {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }

@@ -33,6 +33,8 @@ pub enum ToastAction {
     CancelAdded(u64),
     /// Open Settings → About with the release notes unfolded (after an update).
     WhatsNew,
+    /// Download the newer version of a watched download.
+    GetNewer(u64),
 }
 
 struct Toast {

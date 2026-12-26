@@ -47,6 +47,7 @@ Already installed? Settings → About → **Update now** installs the latest ver
 - **Checks what it saves.** Finds the checksum a site publishes and verifies the file. Optional Microsoft Defender scan, and the Mark of the Web so SmartScreen still checks it.
 - **Read at a glance.** The line down the list shows what each download is doing: checking or unpacking, waiting to retry, counting down to its start, or running out of view. Finished ones show the time taken and average speed, with an optional sound.
 - **Fits your setup.** Sorting rules send files to folders by name, downloads can go through an HTTP or SOCKS5 proxy, and a history lets you find and fetch again what you removed.
+- **Keeps track.** Search finds a download by the title of the page you got it from, and can reopen that page. GitHub release files can be watched, with a message when a new version is out.
 
 Every feature is listed in [Features](docs/features.md).
 
@@ -72,6 +73,20 @@ Every feature is listed in [Features](docs/features.md).
   <tr>
     <td align="center">How much you downloaded, from where, of what, and when</td>
     <td align="center">Every settings page is a stop down the side, and search finds any option</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/proxy.png" alt="Network settings: the proxy choice as three stops on a line (same as Windows, no proxy, set by hand), with the proxy address, the optional login and the sites that skip the proxy."></td>
+    <td width="50%"><img src="docs/screenshots/sorting-rules.png" alt="Rules settings: three sorting rules, each a file name pattern and the folder matching files go to."></td>
+  </tr>
+  <tr>
+    <td align="center">An HTTP or SOCKS5 proxy, with sites that go around it</td>
+    <td align="center">Sorting rules send files to folders by name</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/history.png" alt="History window: removed downloads with their site, removal date and size, each with a Download again button, a search box and Clear history."></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">History finds what you removed and fetches it again</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Main window in the light Daylight theme: three downloads running on the timeline, and the details panel showing the selected video with its speed graph and parts bar."></td>

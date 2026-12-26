@@ -109,7 +109,10 @@ async function takeOver(item) {
   } catch {}
 
   const tabId = await tabFor(item.referrer);
-  const res = await handoff([url], { name: BR.baseName(item.filename), referrer: item.referrer, tabId });
+  // A GitHub release goes over by its own link, not the short-lived one it redirects to, so
+  // the app can watch it for new versions and fetch it again later.
+  const release = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//.test(item.url || "");
+  const res = await handoff([release ? item.url : url], { name: BR.baseName(item.filename), referrer: item.referrer, tabId });
   if (!res.ok) {
     // Give the download back to the browser so nothing is lost.
     markPassThrough(url);

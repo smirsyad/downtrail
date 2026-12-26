@@ -14,7 +14,11 @@ pub struct Palette {
     pub text: Color32,
     pub text_dim: Color32,
     pub text_faint: Color32,
+    /// The accent where it is a line, stripe or dot: moved just far enough from the accent to
+    /// show at 3:1 on every surface and row.
     pub accent: Color32,
+    /// The accent as picked; the shades above and the fills are made from it.
+    pub accent_base: Color32,
     /// The accent where it is text (links, the Downloading pill, search matches): moved just
     /// far enough from the accent to read at 4.5:1 on every surface and row.
     pub accent_text: Color32,
@@ -63,6 +67,8 @@ pub fn on_sign(pal: &Palette) -> Palette {
     sign.danger = Color32::from_rgb(230, 130, 121);
     let light = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * 0.5) as u8;
     sign.accent_text = Color32::from_rgb(light(pal.accent.r()), light(pal.accent.g()), light(pal.accent.b()));
+    // The band is dark in light themes too, where the line shade was deepened.
+    sign.accent = ensure_contrast(pal.accent_base, &[SIGN_BAND], 3.0, true);
     sign
 }
 
@@ -162,7 +168,7 @@ pub fn accent_color(index: usize, dark: bool) -> Color32 {
 macro_rules! for_fields {
     ($m:ident) => {
         $m!(bg, sidebar, surface, surface2, input, border, text, text_dim, text_faint, accent,
-            accent_text, accent_fill, accent_soft, on_accent, success, warning, danger, success_bar,
+            accent_base, accent_text, accent_fill, accent_soft, on_accent, success, warning, danger, success_bar,
             warning_bar, danger_bar, row_hover, row_sel, track, shadow)
     };
 }
@@ -203,11 +209,11 @@ fn base(id: ThemeId) -> Base {
         ThemeId::Contrast =>
             b(true, 0x000000, 0x000000, 0x0A0A0A, 0x161616, 0x000000, 0x8A8A8A, 0xFFFFFF, 0xE6E6E6, 0xB8B8B8, 0x3A3A3A),
         ThemeId::Daylight =>
-            b(false, 0xF3F4F5, 0xEBEDEF, 0xFCFCFC, 0xEFF1F3, 0xFCFCFC, 0xD7DBE0, 0x20262E, 0x59626E, 0x929AA4, 0xDFE3E7),
+            b(false, 0xF3F4F5, 0xDEE2E7, 0xFCFCFC, 0xEFF1F3, 0xFCFCFC, 0xD7DBE0, 0x20262E, 0x59626E, 0x929AA4, 0xDFE3E7),
         ThemeId::Paper =>
-            b(false, 0xF6F1E7, 0xEFE8DB, 0xFFFDF8, 0xF3ECDF, 0xFFFDF8, 0xE2D7C4, 0x2B2520, 0x6E6255, 0xA3968A, 0xE8DFCF),
+            b(false, 0xF6F1E7, 0xEAE1CF, 0xFFFDF8, 0xF3ECDF, 0xFFFDF8, 0xE2D7C4, 0x2B2520, 0x6E6255, 0xA3968A, 0xE8DFCF),
         ThemeId::Frost =>
-            b(false, 0xEEF3F8, 0xE5ECF4, 0xFBFDFF, 0xE9F0F7, 0xFFFFFF, 0xD3DEEA, 0x142033, 0x52627A, 0x8A9AB0, 0xDBE5F0),
+            b(false, 0xEEF3F8, 0xDCE7F3, 0xFBFDFF, 0xE9F0F7, 0xFFFFFF, 0xD3DEEA, 0x142033, 0x52627A, 0x8A9AB0, 0xDBE5F0),
     }
 }
 
@@ -249,6 +255,11 @@ impl Palette {
             }
             x
         };
+        let line = {
+            let mut all = backs.to_vec();
+            all.extend([rgb(b.track), accent_soft]);
+            ensure_contrast(accent, &all, 3.0, b.dark)
+        };
         // Route colours, muted: clear apart from each other without shouting.
         let (success, warning, danger) = if contrast {
             (rgb(0x22C55E), rgb(0xEAB308), rgb(0xEF4444))
@@ -268,7 +279,8 @@ impl Palette {
             text,
             text_dim: fit(rgb(b.dim), 5.5),
             text_faint: fit(rgb(b.faint), 4.5),
-            accent,
+            accent: line,
+            accent_base: accent,
             accent_text,
             accent_fill: accent,
             accent_soft,
@@ -291,7 +303,7 @@ impl Palette {
     /// fill until that text reads at 4.5:1, including on hover.
     pub fn with_on_accent(mut self, on: Color32) -> Self {
         self.on_accent = on;
-        self.accent_fill = fill_under(self.accent, on);
+        self.accent_fill = fill_under(self.accent_base, on);
         self
     }
 
@@ -319,6 +331,12 @@ pub fn fill_hover(fill: Color32, text: Color32) -> Color32 {
 }
 
 impl Palette {
+
+    /// A resting line: the rails beside headings and under controls. Between the track and
+    /// faint text, so it shows on a dark theme without competing with words.
+    pub fn rail(&self) -> Color32 {
+        lerp_color(self.track, self.text_faint, 0.45)
+    }
 
     pub fn is_dark(&self) -> bool {
         let [r, g, b, _] = self.bg.to_array();
@@ -498,6 +516,11 @@ mod contrast_tests {
                     }
                 }
                 check("focus ring (accent_text) on bg".into(), p.accent_text, p.bg, 3.0);
+                // Stripes, rails and dots: they have to show on whatever they run across.
+                for (bn, b) in [("bg", p.bg), ("sidebar", p.sidebar), ("surface", p.surface), ("surface2", p.surface2), ("input", p.input), ("track", p.track), ("row_sel", p.row_sel), ("accent_soft", p.accent_soft)] {
+                    check(format!("accent line on {bn}"), p.accent, b, 3.0);
+                }
+                check("accent line on the sign band".into(), on_sign(&p).accent, SIGN_BAND, 3.0);
                 check("on_accent on accent_fill".into(), p.on_accent, p.accent_fill, 4.5);
                 check("on_accent on hovered accent_fill".into(), p.on_accent, p.accent_fill_hover(), 4.5);
             }

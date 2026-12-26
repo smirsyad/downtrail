@@ -25,8 +25,8 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
   streaks. It's the one place the app is decorative, and
   it shows state (activity and speed) rather than filling space.
 - **App icon:** a station exit sign: white arrow and platform bar on line blue (#2F7DBF, a step
-  brighter than the accent so it stands out on a taskbar), with an inset white border. At 32 px
-  and below (`assets/icon-small.svg`) the border is dropped and the arrow is larger.
+  brighter than the accent so it stands out on a taskbar), with no border. At 32 px
+  and below (`assets/icon-small.svg`) the arrow is larger.
 - **No gradients.** The logo, the wordmark and the streaks are flat colour, the way signs are
   printed. The wordmark is Overpass, with "trail" in the accent.
 - **Name and voice:** plain words, sentence case, no hype. Errors say what happened and what
@@ -122,7 +122,7 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | Motion | Why |
 |---|---|
 | Streaks behind the logo | Shows that something is downloading, and how fast |
-| Running progress bar shimmer | Separates "running" from "paused at the same %" |
+| Ring pulsing from the head of a running progress line | Separates "running" from "paused at the same %" |
 | Dialog grows from where it was opened, and fades | Shows what opened it; closing returns it there |
 | New download flies from the button to its row | Shows where it went in a long list |
 | Removed rows fly to the bin, rows glide on sort or filter | Keeps your place; shows what changed |

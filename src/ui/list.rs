@@ -1306,7 +1306,8 @@ impl App {
         let p = ui.painter();
         let plate = Rect::from_center_size(c, vec2(16.0, 16.0));
         p.rect_filled(plate.expand(1.0), super::widgets::RADIUS, pal.bg);
-        p.rect_filled(plate, super::widgets::RADIUS, if resp.hovered() { pal.accent_fill_hover() } else { pal.accent_fill });
+        let h = anim::bool_anim(ui.ctx(), Id::new(("offscreen_h", up)), resp.hovered(), 16.0);
+        p.rect_filled(plate, super::widgets::RADIUS, anim::lerp_color(pal.accent_fill, pal.accent_fill_hover(), h));
         if resp.has_focus() {
             p.rect_stroke(plate, super::widgets::RADIUS, Stroke::new(2.0f32, pal.accent), StrokeKind::Outside);
         }
@@ -1688,6 +1689,34 @@ impl App {
             }
         });
         widgets::menu_icon(ui, &r.response, Icon::CatOther, None);
+        if !row.rec.page_url.is_empty() && item(ui, true, Icon::Link, tr("menu.open_page"), "") {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(&row.rec.page_url));
+            ui.close_menu();
+        }
+        if let Some(newer) = &row.rec.newer {
+            if item(ui, true, Icon::Link, &trf("menu.get_newer", &[("v", &newer.tag)]), "") {
+                self.actions.push(Action::GetNewer(row.id));
+                ui.close_menu();
+            }
+        }
+        // One entry either way: a watched download keeps its two actions in a submenu.
+        if row.rec.watch {
+            let r = ui.menu_button(format!("{pad}{}", tr("det.updates")), |ui| {
+                ui.set_min_width(210.0);
+                if item(ui, true, Icon::Refresh, tr("menu.check_newer"), "") {
+                    self.actions.push(Action::CheckNewer(ids.clone()));
+                    ui.close_menu();
+                }
+                if item(ui, true, Icon::Calendar, tr("menu.unwatch"), "") {
+                    self.actions.push(Action::Watch(ids.clone(), false));
+                    ui.close_menu();
+                }
+            });
+            widgets::menu_icon(ui, &r.response, Icon::Calendar, None);
+        } else if crate::watch::can_watch(&row.rec.url) && item(ui, true, Icon::Calendar, tr("menu.watch"), "") {
+            self.actions.push(Action::Watch(ids.clone(), true));
+            ui.close_menu();
+        }
         if item(ui, true, Icon::CatDocument, tr("menu.log"), "") {
             self.actions.push(Action::ShowLog(row.id));
             ui.close_menu();

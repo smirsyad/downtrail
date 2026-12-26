@@ -47,6 +47,7 @@ Schon installiert? Einstellungen → Über → **Jetzt aktualisieren** installie
 - **Prüft, was es speichert.** Findet die Prüfsumme, die eine Seite veröffentlicht, und prüft die Datei. Optional ein Scan mit Microsoft Defender und die Mark of the Web, damit SmartScreen sie weiter prüft.
 - **Auf einen Blick.** Die Linie neben der Liste zeigt, was jeder Download gerade tut: prüfen oder entpacken, auf den nächsten Versuch warten, auf die Startzeit herunterzählen oder außerhalb der Ansicht laufen. Fertige zeigen die Dauer und das Durchschnittstempo, auf Wunsch mit Ton.
 - **Passt zu deinem Rechner.** Sortierregeln legen Dateien nach Namen in Ordner, Downloads können über einen HTTP- oder SOCKS5-Proxy laufen, und im Verlauf findest du Entferntes wieder und lädst es erneut.
+- **Behält den Überblick.** Die Suche findet einen Download über den Titel der Seite, von der er stammt, und kann diese Seite wieder öffnen. Dateien aus GitHub-Releases lassen sich beobachten, mit einer Meldung, sobald eine neue Version erscheint.
 
 Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
@@ -72,6 +73,20 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
   <tr>
     <td align="center">Wie viel du heruntergeladen hast, woher, was und wann</td>
     <td align="center">Jede Einstellungsseite ist eine Haltestelle am Rand, und die Suche findet jede Option</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/proxy.png" alt="Netzwerkeinstellungen: die Proxy-Wahl als drei Haltestellen auf einer Linie (wie Windows, kein Proxy, selbst eingetragen), mit Proxy-Adresse, optionaler Anmeldung und Seiten ohne Proxy."></td>
+    <td width="50%"><img src="docs/screenshots/sorting-rules.png" alt="Einstellungsseite Regeln mit drei Sortierregeln, jede mit einem Dateinamenmuster und dem Zielordner."></td>
+  </tr>
+  <tr>
+    <td align="center">Ein HTTP- oder SOCKS5-Proxy, mit Ausnahmen für einzelne Seiten</td>
+    <td align="center">Sortierregeln legen Dateien nach Namen in Ordner</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/history.png" alt="Verlaufsfenster: entfernte Downloads mit Seite, Datum und Größe, jeweils mit einer Schaltfläche zum erneuten Laden, dazu ein Suchfeld."></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Der Verlauf findet Entferntes und lädt es erneut</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="Hauptfenster im hellen Design Daylight mit drei laufenden Downloads und dem Detailbereich."></td>

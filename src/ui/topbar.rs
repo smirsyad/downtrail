@@ -47,7 +47,7 @@ impl App {
             p.rect_filled(brand, 0.0, sign.sidebar);
             p.vline(brand.right(), bar.y_range(), Stroke::new(1.0f32, pal.border));
             p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0f32, pal.border));
-            p.rect_filled(Rect::from_min_max(pos2(brand.left(), brand.bottom() - 3.0), brand.max), 0.0, pal.accent);
+            p.rect_filled(Rect::from_min_max(pos2(brand.left(), brand.bottom() - 3.0), brand.max), 0.0, sign.accent);
             let active = cache.any_running;
             let act = anim::bool_anim(&ctx, Id::new("brand_act"), active, 4.0);
             let logo = Rect::from_center_size(pos2(brand.left() + 30.0, brand.center().y), vec2(28.0, 28.0));
@@ -252,7 +252,8 @@ impl App {
                     let t = ((ctx.input(|i| i.time) * 0.8) % 1.0) as f32;
                     ui.painter().rect_stroke(
                         resp.rect.expand(1.0 + 3.0 * t),
-                        10.0 + 3.0 * t,
+                        // Follows the button's corner, which grows with the ring.
+                        widgets::RADIUS + 1.0 + 3.0 * t,
                         Stroke::new(1.5f32, fade(pal.accent, 0.5 * (1.0 - t) * a)),
                         StrokeKind::Outside,
                     );
@@ -313,8 +314,12 @@ impl App {
             ui.ctx().memory_mut(|m| m.request_focus(id));
         }
         // In a narrow box the placeholder gets shorter ("Search"), or goes (the magnifier says
-        // it), rather than being cut mid-word.
-        let fits = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), pal.text).size().x) <= edit_rect.width();
+        // it), rather than being cut mid-word or running under the Ctrl+F keycap.
+        let keycap = ui.painter().layout_no_wrap("Ctrl+F".into(), FontId::proportional(10.5), pal.text_faint);
+        let has_keycap = rect.width() > 200.0;
+        // The keycap and its 6 px gap, measured from the field's right end.
+        let room = if has_keycap { edit_rect.right().min(rect.right() - 28.0 - keycap.size().x) - left } else { edit_rect.width() };
+        let fits = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), pal.text).size().x) <= room;
         let hint = [tr("search.hint"), tr("search.hint_short")].into_iter().find(|h| fits(h)).unwrap_or("");
         widgets::named(ui.put(
             edit_rect,
@@ -336,8 +341,8 @@ impl App {
         }
         // Empty and not in use: a faint keycap says Ctrl+F gets you here.
         let cap = anim::bool_anim(&ctx, id.with("cap"), self.search.is_empty() && !focused, 12.0);
-        if cap > 0.01 && rect.width() > 200.0 {
-            let g = ui.painter().layout_no_wrap("Ctrl+F".into(), FontId::proportional(10.5), pal.text_faint);
+        if cap > 0.01 && has_keycap {
+            let g = keycap;
             let kr = Rect::from_center_size(pos2(rect.right() - 12.0 - g.size().x / 2.0 - 5.0, rect.center().y), g.size() + vec2(10.0, 4.0));
             ui.painter().rect_stroke(kr, 4.0, Stroke::new(1.0f32, fade(pal.border, cap)), StrokeKind::Inside);
             ui.painter().galley_with_override_text_color(kr.center() - g.size() / 2.0, g, fade(pal.text_faint, cap));
@@ -348,8 +353,9 @@ impl App {
             let r = Rect::from_center_size(c, vec2(22.0, 22.0));
             let resp = ui.interact(r, id.with("x"), Sense::click());
             let painter = ui.painter();
-            if resp.hovered() {
-                painter.rect_filled(r.shrink(1.0), widgets::RADIUS, fade(pal.row_hover, has * 2.0));
+            let h = anim::bool_anim(&ctx, id.with("clear_h"), resp.hovered(), 16.0);
+            if h > 0.001 {
+                painter.rect_filled(r.shrink(1.0), widgets::RADIUS, fade(pal.row_hover, has * 2.0 * h));
             }
             paint_icon(painter, c, 14.0 * (0.6 + 0.4 * has), Icon::Close, fade(pal.text_dim, has));
             if resp.has_focus() {

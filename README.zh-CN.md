@@ -47,6 +47,7 @@
 - **检查保存的文件。** 找到网站公布的校验值并验证文件。可选 Microsoft Defender 扫描，并保留网络标记，让 SmartScreen 仍会检查。
 - **一眼看清。** 列表旁的轨迹线显示每个下载在做什么：校验或解压、等待重试、距开始时间的倒计时，或在视野之外下载。已完成的下载显示用时和平均速度，还可开启提示音。
 - **贴合你的环境。** 分类规则按名称把文件放进不同文件夹，下载可经由 HTTP 或 SOCKS5 代理，移除过的下载可在历史记录中找回并重新下载。
+- **有迹可循。** 可以按来源页面的标题搜索下载，并重新打开那个页面。GitHub 发布版文件可以设为关注，有新版本时会提示。
 
 全部功能见[功能](docs/features.zh-CN.md)。
 
@@ -72,6 +73,20 @@
   <tr>
     <td align="center">下载了多少、从哪里、什么类型、在什么时候</td>
     <td align="center">每个设置页面是侧边的一站，搜索可以找到任何选项</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/proxy.png" alt="网络设置：代理选项是一条线上的三站（跟随 Windows、不使用代理、手动设置），下面是代理地址、可选的登录信息和不走代理的网站。"></td>
+    <td width="50%"><img src="docs/screenshots/sorting-rules.png" alt="规则页面：三条分类规则，每条包含文件名模式和目标文件夹。"></td>
+  </tr>
+  <tr>
+    <td align="center">HTTP 或 SOCKS5 代理，可指定不走代理的网站</td>
+    <td align="center">分类规则按名称把文件放进不同文件夹</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/history.png" alt="历史记录窗口：已移除的下载及其网站、移除日期和大小，每条都有重新下载按钮，并带搜索框。"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">在历史记录中找回移除过的下载并重新下载</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/screenshots/main-light.png" alt="浅色 Daylight 主题的主窗口，三个下载正在进行，并显示详情面板。"></td>
