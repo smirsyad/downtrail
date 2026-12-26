@@ -1632,7 +1632,10 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         // "…to start" would be wrong for one that starts later.
                         if !self.at_on {
-                            ui.label(RichText::new(tr("add.shortcut")).size(11.0).color(pal.text_faint));
+                            // Where the words are long, the hint takes two lines rather than
+                            // running into the buttons.
+                            ui.set_max_width((ui.available_width() - 14.0).max(60.0));
+                            ui.add(egui::Label::new(RichText::new(tr("add.shortcut")).size(11.0).color(pal.text_faint)).wrap());
                         }
                     });
                 });
@@ -3566,9 +3569,10 @@ impl QueueDialog {
             ui.horizontal_top(|ui| {
                 // Queue list
                 ui.vertical(|ui| {
-                    ui.set_width(190.0);
+                    // Wide enough for the built-in queue's name in the longest language.
+                    ui.set_width(202.0);
                     for q in queues {
-                        let (_, rect) = ui.allocate_space(vec2(190.0, 34.0));
+                        let (_, rect) = ui.allocate_space(vec2(202.0, 34.0));
                         let id = Id::new(("qd_item", q.id));
                         let resp = ui.interact(rect, id, Sense::click());
                         let count = counts.get(&q.id).copied().unwrap_or(0);
@@ -3590,7 +3594,7 @@ impl QueueDialog {
                             let icon = if q.active { widgets::Icon::Play } else { widgets::Icon::NavQueue };
                             widgets::paint_icon(painter, at, 10.0, icon, pal.text.gamma_multiply(sel));
                         }
-                        paint_text(painter, pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, q.display_name(), 14.0, lerp_color(pal.text_dim, pal.text, sel.max(h)), 110.0);
+                        paint_text(painter, pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, q.display_name(), 14.0, lerp_color(pal.text_dim, pal.text, sel.max(h)), if !q.active && q.schedule.enabled { 122.0 } else { 142.0 });
                         paint_text(painter, pos2(rect.right() - 10.0, rect.center().y), Align2::RIGHT_CENTER, &count.to_string(), 12.0, pal.text_faint, 30.0);
                         if !q.active && q.schedule.enabled {
                             widgets::paint_icon(painter, pos2(rect.right() - 34.0, rect.center().y), 12.0, widgets::Icon::Calendar, pal.text_faint);
@@ -3618,7 +3622,13 @@ impl QueueDialog {
                     let most = (ui.ctx().screen_rect().height() - 210.0).max(160.0);
                     ScrollArea::vertical().id_salt("queue_body").max_height(most).min_scrolled_height(most).auto_shrink([false, true]).show(ui, |ui| {
                         let lbl_q_name = field_label(ui, pal, tr("q.name"));
-                        let r = ui.add(input(&mut edit.name));
+                        // The built-in queue shows its translated name here too; what is stored
+                        // changes only when you type.
+                        let mut name = edit.display_name().to_string();
+                        let r = ui.add(input(&mut name));
+                        if r.changed() {
+                            edit.name = name;
+                        }
                         widgets::named(r, tr("q.name")).labelled_by(lbl_q_name.id);
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
@@ -4299,15 +4309,23 @@ impl UsageDialog {
                 .into_iter()
                 .map(|((y, m), v)| {
                     let d = chrono::NaiveDate::from_ymd_opt(y, m, 1).unwrap_or_default();
-                    (d.format("%B %Y").to_string(), d.format("%b").to_string(), v)
+                    // Month names are English only; other languages get numbers.
+                    let (long, short) = if crate::i18n::current() == Language::En { ("%B %Y", "%b") } else { ("%Y-%m", "%m") };
+                    (d.format(long).to_string(), d.format(short).to_string(), v)
                 })
                 .collect()
         } else {
             let n = if self.range == 0 { 7 } else { 30 };
+            let english = crate::i18n::current() == Language::En;
             engine
                 .usage_days(n)
                 .into_iter()
-                .map(|(d, v)| (d.format("%a, %b %-d").to_string(), d.format(if n == 7 { "%a" } else { "%b %-d" }).to_string(), v))
+                .map(|(d, v)| {
+                    let weekday = tr(["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"][chrono::Datelike::weekday(&d).num_days_from_monday() as usize]);
+                    let date = d.format(if english { "%b %-d" } else { "%m-%d" }).to_string();
+                    let axis = if n == 7 { weekday.to_string() } else { date.clone() };
+                    (format!("{weekday}, {date}"), axis, v)
+                })
                 .collect()
         };
         let total: u64 = bars.iter().map(|b| b.2).sum();

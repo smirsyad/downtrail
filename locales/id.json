@@ -43,7 +43,7 @@
   "col.speed": "Kecepatan",
   "col.eta": "Sisa waktu",
   "col.status": "Status",
-  "col.added": "Ditambahkan",
+  "col.added": "Tanggal",
 
   "list.done": "{size} selesai",
   "list.took": "Selesai dalam {time} · rata-rata {speed}",
@@ -618,7 +618,7 @@
   "usage.sites": "Situs teratas",
   "usage.types": "Jenis berkas",
   "usage.hours": "Jam tersibuk",
-  "usage.peak_hours": "Paling banyak antara {from} dan {to}",
+  "usage.peak_hours": "Terbanyak antara {from} dan {to}",
   "usage.none": "Tidak ada yang selesai pada periode ini",
   "usage.empty": "Tidak ada unduhan dalam 30 hari terakhir",
   "usage.peak": "Hari tertinggi:",

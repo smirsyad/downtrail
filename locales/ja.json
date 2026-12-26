@@ -736,7 +736,7 @@
   "about.view_license": "ライセンスを表示",
   "about.credits_title": "謝辞",
   "about.inspired": "機能は AB Download Manager を参考にしています",
-  "about.built_with": "egui、wgpu、tokio、reqwest、rustls などのオープンソースライブラリで作られています。",
+  "about.built_with": "egui、wgpu、tokio、reqwest、rustls などの OSS で作られています。",
   "about.video_tools": "動画パックは次のプログラムを別々に実行します:",
   "about.third_party": "サードパーティのライセンス",
   "notif.done": "ダウンロード完了",

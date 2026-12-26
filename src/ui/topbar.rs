@@ -1038,7 +1038,7 @@ pub(super) fn relative_time(t: i64) -> String {
         3600..=86_399 => trf("brand.ago_h", &[("n", &(secs / 3600))]),
         86_400..=604_799 => trf("brand.ago_d", &[("n", &(secs / 86_400))]),
         _ => chrono::DateTime::from_timestamp(t, 0)
-            .map(|d| d.with_timezone(&chrono::Local).format("%b %-d").to_string())
+            .map(|d| d.with_timezone(&chrono::Local).format(if crate::i18n::current() == crate::i18n::Language::En { "%b %-d" } else { "%m-%d" }).to_string())
             .unwrap_or_default(),
     }
 }

@@ -9,6 +9,11 @@
 ### Fixed
 - The "Queues and scheduler" window is no longer wider than its header. In longer languages the stop time moves to a line of its own.
 - The New download window no longer shrinks by a couple of pixels when the link box is clicked.
+- German: the Ctrl+Enter hint in New download no longer runs into the Cancel button.
+- Cut-off text is fixed in several languages: the date column header, the month's total and today's total in the sidebar, "All downloads", the busiest-hours line and the main queue's name.
+- The usage chart and the "Last" line no longer show English dates in other languages.
+- Queues and scheduler: the main queue's name box shows the translated name, like the list beside it.
+- German speed limit choices fit on one line, and the Japanese credits no longer wrap to a single character.
 
 ## 0.5.2 (2026-12-26)
 
