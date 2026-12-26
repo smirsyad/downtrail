@@ -155,7 +155,11 @@ pub fn named_slider<N: egui::emath::Numeric>(
     slider: impl FnOnce(egui::Slider) -> egui::Slider,
     number: impl FnOnce(egui::DragValue) -> egui::DragValue,
 ) -> Response {
+    // In a tight row the slider gives way, so the number box stays inside the dialog.
+    let usual = ui.spacing().slider_width;
+    ui.spacing_mut().slider_width = usual.min(ui.available_width() - 128.0).max(60.0);
     let s = bare_slider(ui, slider(egui::Slider::new(value, range.clone()).show_value(false)));
+    ui.spacing_mut().slider_width = usual;
     let s = named(s, name);
     let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
     let span = hi - lo;

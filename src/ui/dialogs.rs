@@ -1279,11 +1279,14 @@ impl AddDialog {
             let row_h = ui.fonts(|f| f.row_height(&font));
             let text_col = vis.text_color();
             let stroke = if focused { vis.selection.stroke } else { vis.widgets.inactive.bg_stroke };
+            // A frame's size includes its border, and the focused one is thinner: the padding
+            // makes up the difference, or the box and the dialog shrink when it takes focus.
+            let pad = vis.widgets.inactive.bg_stroke.width - stroke.width;
             let resp = Frame::default()
                 .fill(vis.extreme_bg_color)
                 .stroke(stroke)
                 .corner_radius(vis.widgets.inactive.corner_radius)
-                .inner_margin(Margin::symmetric(10, 8))
+                .inner_margin(egui::Margin::symmetric(10 + pad as i8, 8 + pad as i8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ScrollArea::both()
@@ -3695,15 +3698,35 @@ impl QueueDialog {
                             let id = edit.id;
                             let sch = &mut edit.schedule;
                             run_line(ui, pal, theme::queue_color(pal, id), sch);
-                            ui.horizontal(|ui| {
+                            // Longer languages get the stop time on a line of its own rather
+                            // than pushing the dialog wider than its header. The two time boxes,
+                            // the chip's padding and the gaps take about 352.
+                            let text_w = |ui: &Ui, key: &str| {
+                                let font = egui::TextStyle::Body.resolve(ui.style());
+                                ui.fonts(|f| f.layout_no_wrap(tr(key).to_string(), font, pal.text).size().x)
+                            };
+                            let one_line = text_w(ui, "q.start_at") + text_w(ui, "q.stop_at") + 352.0 <= ui.available_width();
+                            let start = |ui: &mut Ui, sch: &mut crate::model::Schedule| {
                                 ui.label(RichText::new(tr("q.start_at")).color(pal.text_dim));
                                 time_edit(ui, pal, &mut sch.start_h, &mut sch.start_m, tr("q.start_at"));
-                                ui.add_space(10.0);
+                            };
+                            let stop = |ui: &mut Ui, sch: &mut crate::model::Schedule| {
                                 if widgets::chip(ui, pal, Id::new(("stop_at", id)), tr("q.stop_at"), sch.stop_enabled).clicked() {
                                     sch.stop_enabled = !sch.stop_enabled;
                                 }
                                 ui.add_enabled_ui(sch.stop_enabled, |ui| time_edit(ui, pal, &mut sch.stop_h, &mut sch.stop_m, tr("q.stop_at")));
-                            });
+                            };
+                            if one_line {
+                                ui.horizontal(|ui| {
+                                    start(ui, sch);
+                                    ui.add_space(10.0);
+                                    stop(ui, sch);
+                                });
+                            } else {
+                                ui.horizontal(|ui| start(ui, sch));
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| stop(ui, sch));
+                            }
                             ui.add_space(4.0);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
