@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+- Copy problem report: right-click a failed download. Its error, log and versions go on the clipboard, with links shortened to site and file name and your user folder hidden.
+- A shortcut for copied links: with it on (Settings → General), Ctrl+Alt+D in any app opens New download with the link you copied.
+
 ### Changed
 - In the right-click menu, "Remove from list" shows the bin, as on the toolbar, and "Delete with file" has its own icon: a page with a cross.
 - The desktop notification card has the same small corner radius as the rest of the app (Windows 11).

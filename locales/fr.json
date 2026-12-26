@@ -820,6 +820,11 @@
   "toast.file_missing": "Le fichier n'est plus là",
   "toast.checking": "Vérification du fichier…",
   "toast.checksum_copied": "Somme de contrôle copiée",
+  "menu.report": "Copier le rapport d’erreur",
+  "toast.report_copied": "Rapport d’erreur copié",
+  "toast.hotkey_taken": "Un autre programme utilise déjà Ctrl+Alt+D",
+  "set.hotkey": "Raccourci pour les liens copiés",
+  "set.hotkey_sub": "Ctrl+Alt+D depuis n’importe quelle application ouvre Nouveau téléchargement avec le lien copié",
   "log.retry_later": "Nouvel essai dans {n} min (essai {k} sur {max})",
   "log.reopened": "Downtrail a été fermé puis rouvert",
 

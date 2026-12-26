@@ -2737,6 +2737,8 @@ impl SettingsDialog {
         }
         ui.add_space(8.0);
         toggle_row(ui, pal, tr("set.clipboard"), tr("set.clipboard_sub"), &mut self.s.clipboard_watch);
+        ui.add_space(8.0);
+        toggle_row(ui, pal, tr("set.hotkey"), tr("set.hotkey_sub"), &mut self.s.paste_hotkey);
 
         group(ui, pal, tr("set.group_files"));
         let lbl_set_folder = field_label(ui, pal, tr("set.folder"));

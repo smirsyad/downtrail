@@ -13,6 +13,7 @@ mod notify;
 mod perf;
 mod popup;
 mod proxy;
+mod report;
 mod share_links;
 mod sound;
 mod tools;

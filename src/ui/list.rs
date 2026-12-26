@@ -1721,6 +1721,10 @@ impl App {
             self.actions.push(Action::ShowLog(row.id));
             ui.close_menu();
         }
+        if matches!(row.rec.status, Status::Failed(_)) && item(ui, true, Icon::CatDocument, tr("menu.report"), "") {
+            self.actions.push(Action::CopyReport(row.id));
+            ui.close_menu();
+        }
         ui.separator();
         // The bin, as on the toolbar button these rows fly into.
         if item(ui, true, Icon::Trash, tr("menu.remove"), "Del") {

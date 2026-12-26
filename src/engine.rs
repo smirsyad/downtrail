@@ -1009,6 +1009,15 @@ impl Engine {
         self.0.find(id).and_then(|i| i.rec.lock().total_size)
     }
 
+    /// The text of "Copy problem report" for a download.
+    pub fn problem_report(&self, id: u64) -> Option<String> {
+        let item = self.0.find(id)?;
+        let rec = item.rec.lock().clone();
+        let downloaded = rec.segments.iter().map(|s| s.downloaded).sum::<u64>();
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        Some(crate::report::problem_report(&rec, downloaded, &item.log_entries(), &crate::win32::windows_version(), &home))
+    }
+
     pub fn file_path(&self, id: u64) -> Option<std::path::PathBuf> {
         self.0.find(id).map(|i| i.rec.lock().path())
     }

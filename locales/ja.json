@@ -820,6 +820,11 @@
   "toast.file_missing": "ファイルが見つかりません",
   "toast.checking": "ファイルを確認しています…",
   "toast.checksum_copied": "チェックサムをコピーしました",
+  "menu.report": "問題レポートをコピー",
+  "toast.report_copied": "問題レポートをコピーしました",
+  "toast.hotkey_taken": "Ctrl+Alt+D は別のプログラムが使用中です",
+  "set.hotkey": "コピーしたリンク用のショートカット",
+  "set.hotkey_sub": "どのアプリからでも Ctrl+Alt+D で、コピーしたリンクを入れた「新規ダウンロード」を開きます",
   "log.retry_later": "{n} 分後に再試行（{max} 回中 {k} 回目）",
   "log.reopened": "Downtrail を閉じて再度開きました",
 

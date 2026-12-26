@@ -632,6 +632,44 @@ fn bench_real_url() {
     let _ = std::fs::remove_dir_all(&e.dir);
 }
 
+#[test]
+fn a_problem_report_names_the_failure_and_hides_the_private_parts() {
+    let e = env("report");
+    let mut st = e.engine.settings();
+    st.max_retries = 0;
+    e.engine.update_settings(st);
+    // Nothing listens on port 1.
+    let id = e.engine.add(AddOptions {
+        after: 0,
+        checksum: None,
+        checksum_source: None,
+        find_checksum: false,
+        overwrite: false,
+        url: "http://user:hunter2@127.0.0.1:1/private-folder/data.bin?token=SECRET".into(),
+        file_name: None,
+        save_dir: e.dir.clone(),
+        connections: 1,
+        queue_id: None,
+        start: true,
+        size_hint: None,
+        resumable_hint: false,
+        headers: vec![("Cookie".into(), "session=SECRETCOOKIE".into())],
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !e.engine.items().iter().any(|i| i.id == id && matches!(i.rec.lock().status, Status::Failed(_))) {
+        assert!(Instant::now() < deadline, "the download never failed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let report = e.engine.problem_report(id).unwrap();
+    for part in ["Downtrail ", "File: data.bin", "Link: http://127.0.0.1:1/…/data.bin", "Status: Failed: ", "Log:", "Started"] {
+        assert!(report.contains(part), "missing {part:?} in\n{report}");
+    }
+    for private in ["hunter2", "SECRET", "private-folder"] {
+        assert!(!report.contains(private), "{private:?} left in\n{report}");
+    }
+    println!("{report}");
+    let _ = std::fs::remove_dir_all(&e.dir);
+}
 
 /// The network goes away and comes back: a download that failed because nothing answered
 /// continues by itself once its server is reachable again.

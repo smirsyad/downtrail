@@ -820,6 +820,11 @@
   "toast.file_missing": "File sudah tidak ada",
   "toast.checking": "Memeriksa file…",
   "toast.checksum_copied": "Checksum disalin",
+  "menu.report": "Salin laporan masalah",
+  "toast.report_copied": "Laporan masalah disalin",
+  "toast.hotkey_taken": "Program lain sudah memakai Ctrl+Alt+D",
+  "set.hotkey": "Pintasan untuk tautan yang disalin",
+  "set.hotkey_sub": "Tekan Ctrl+Alt+D di aplikasi mana pun untuk membuka Unduhan baru dengan tautan yang disalin",
   "log.retry_later": "Mencoba lagi dalam {n} menit (percobaan {k} dari {max})",
   "log.reopened": "Downtrail ditutup dan dibuka lagi",
 

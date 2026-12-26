@@ -820,6 +820,11 @@
   "toast.file_missing": "文件已不存在",
   "toast.checking": "正在检查文件…",
   "toast.checksum_copied": "已复制校验和",
+  "menu.report": "复制问题报告",
+  "toast.report_copied": "已复制问题报告",
+  "toast.hotkey_taken": "Ctrl+Alt+D 已被其他程序占用",
+  "set.hotkey": "复制链接快捷键",
+  "set.hotkey_sub": "在任何应用中按 Ctrl+Alt+D，即可打开“新建下载”并填入复制的链接",
   "log.retry_later": "{n} 分钟后重试（第 {k} 次，共 {max} 次）",
   "log.reopened": "Downtrail 已关闭并重新打开",
 

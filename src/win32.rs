@@ -439,6 +439,9 @@ mod imp {
             Some(wparam as u32)
         } else if msg == WM_COMMAND && (wparam >> 16) & 0xffff == THBN_CLICKED {
             Some((wparam & 0xffff) as u32)
+        } else if msg == WM_HOTKEY && wparam == HOTKEY_ID as usize {
+            show();
+            Some(command::PASTE)
         } else {
             None
         };
@@ -451,6 +454,35 @@ mod imp {
             }
             None => false,
         }
+    }
+
+    const WM_HOTKEY: u32 = 0x0312;
+    const HOTKEY_ID: i32 = 0x0D71;
+
+    /// Registers or removes Ctrl+Alt+D, which opens New download from any app. Call on the UI
+    /// thread. False when another program already has the combination.
+    pub fn set_hotkey(on: bool) -> bool {
+        #[link(name = "user32")]
+        extern "system" {
+            fn RegisterHotKey(hwnd: isize, id: i32, modifiers: u32, vk: u32) -> i32;
+            fn UnregisterHotKey(hwnd: isize, id: i32) -> i32;
+        }
+        const MOD_ALT: u32 = 0x1;
+        const MOD_CONTROL: u32 = 0x2;
+        const MOD_NOREPEAT: u32 = 0x4000;
+        let Some(h) = main() else { return false };
+        unsafe {
+            UnregisterHotKey(h, HOTKEY_ID);
+            !on || RegisterHotKey(h, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'D')) != 0
+        }
+    }
+
+    /// "Windows build 26100", for a problem report.
+    pub fn windows_version() -> String {
+        let build = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            .and_then(|k| k.get_value::<String, _>("CurrentBuild"));
+        build.map_or_else(|_| "Windows".into(), |b| format!("Windows build {b}"))
     }
 
     /// A small white glyph icon for a preview button: pause bars or a play triangle.
@@ -1689,6 +1721,12 @@ mod imp {
         None
     }
     pub fn on_clipboard_change(_: impl Fn() + Send + Sync + 'static) {}
+    pub fn set_hotkey(_: bool) -> bool {
+        true
+    }
+    pub fn windows_version() -> String {
+        String::new()
+    }
     pub fn trim_memory() {}
     pub fn disk_free(_path: &std::path::Path) -> Option<u64> {
         None

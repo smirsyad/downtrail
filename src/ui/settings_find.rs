@@ -30,6 +30,7 @@ pub(super) const INDEX: &[Entry] = &[
     e(0, "set.startup", "set.startup_sub"),
     under(0, "set.start_min", "set.start_min_sub", "set.startup"),
     e(0, "set.clipboard", "set.clipboard_sub"),
+    e(0, "set.hotkey", "set.hotkey_sub"),
     e(0, "set.folder", ""),
     e(0, "set.sort_type", "set.sort_type_sub"),
     e(0, "set.own_cats", "set.own_cats_sub"),

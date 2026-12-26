@@ -137,6 +137,8 @@ pub(crate) enum Action {
     CheckAgain(u64),
     /// Copy its expected checksum.
     CopyChecksum(u64),
+    /// Copy what is worth pasting into an issue about a failed download.
+    CopyReport(u64),
     /// "Watch for new versions" on or off.
     Watch(Vec<u64>, bool),
     /// Download the newer version found for a watched download.
@@ -192,6 +194,8 @@ pub struct App {
     extracted: HashMap<u64, std::path::PathBuf>,
     /// Jump-list tasks and taskbar preview buttons, handed over from the window procedure.
     commands: std::sync::Arc<std::sync::Mutex<Vec<u32>>>,
+    /// The state of the global shortcut last asked of Windows.
+    hotkey_set: Option<bool>,
     /// The language the jump list was last written in.
     jump_lang: Option<Language>,
     /// Downloads were running last frame; when the last one finished (for "all done").
@@ -449,6 +453,7 @@ impl App {
             file_icons: super::icons::FileIcons::new(&cc.egui_ctx),
             extracted: HashMap::new(),
             commands,
+            hotkey_set: None,
             jump_lang: None,
             was_running: false,
             last_completed_at: f64::NEG_INFINITY,
@@ -1633,6 +1638,14 @@ impl App {
                         self.toasts.push(tr("toast.checksum_copied"), ToastKind::Info, now);
                     }
                 }
+                Action::CopyReport(id) => {
+                    if let Some(text) = self.engine.problem_report(id) {
+                        // It holds a link: not one to offer to download.
+                        crate::dropzone::ignore_clipboard(&text);
+                        ctx.copy_text(text);
+                        self.toasts.push(tr("toast.report_copied"), ToastKind::Info, now);
+                    }
+                }
                 Action::Watch(ids, on) => {
                     self.engine.set_watch(&ids, on);
                     if on {
@@ -1975,6 +1988,13 @@ impl eframe::App for App {
         });
 
         self.process_events(ctx, now);
+        // The global shortcut follows its setting. It needs the window, so it is set from here.
+        if crate::win32::available() && self.hotkey_set != Some(self.settings.paste_hotkey) {
+            self.hotkey_set = Some(self.settings.paste_hotkey);
+            if !crate::win32::set_hotkey(self.settings.paste_hotkey) {
+                self.toasts.push(tr("toast.hotkey_taken"), ToastKind::Error, now);
+            }
+        }
         // Rows whose removal animation has ended leave the engine before the list is read, so the
         // list and the removal agree within this frame. (Done after reading it, the removed row
         // got its height back for one frame and the rows below jumped: a flicker as the "Removed"

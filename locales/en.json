@@ -820,6 +820,11 @@
   "toast.file_missing": "The file isn't there any more",
   "toast.checking": "Checking the file…",
   "toast.checksum_copied": "Checksum copied",
+  "menu.report": "Copy problem report",
+  "toast.report_copied": "Problem report copied",
+  "toast.hotkey_taken": "Another program already uses Ctrl+Alt+D",
+  "set.hotkey": "Shortcut for copied links",
+  "set.hotkey_sub": "Press Ctrl+Alt+D in any app to open New download with the copied link",
   "log.retry_later": "Trying again in {n} min (attempt {k} of {max})",
   "log.reopened": "Downtrail was closed and opened again",
 

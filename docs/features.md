@@ -47,6 +47,8 @@
 | Files inside a zip | For a .zip link on a server that can send parts of a file, **Choose files inside** lists what is in it and downloads only the files you tick, each checked against the archive's CRC-32 |
 | Share links | Google Drive links to large files get the file past Drive's virus-scan warning page (and say so in plain words when Drive refuses); Dropbox, SharePoint and OneDrive for work share links download the file instead of the preview page |
 | Batch add | Paste many links at once, drop links or link files on the window, or let Downtrail offer links you copy in other apps. Several links show as a list to tick, with each file's size as the server answers, a filter box, filters by type, Select all and Select none, and links you already have marked "Added before" |
+| Shortcut for copied links | Optional (Settings → General): Ctrl+Alt+D in any app opens New download with the link you copied |
+| Problem report | Right-click a failed download → **Copy problem report**: the error, log and versions, ready to paste into an issue. Links are shortened to site and file name, and your user folder is hidden |
 | Links from a range | `photo[001-120].jpg` (or `[a-z]`) becomes every link in the range, counted in the dialog (up to 1,000 at once) |
 | Name templates | Settings → General: name downloads you don't name yourself from `{name}`, `{ext}`, `{date}`, `{site}` and `{n}`, previewed in the dialog |
 | When it finishes | Per download: open it, show it in its folder, or run your own command (`{file}`, `{folder}`, `{name}`; only if you allow commands in Settings) |
