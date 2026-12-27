@@ -791,6 +791,45 @@ fn existing_file_keep_both_or_replace() {
     assert_eq!(std::fs::read(&old).unwrap(), *data);
 }
 
+/// A file that takes a download's name after it was added isn't the download's: starting it
+/// picks another name, and deleting a download that never wrote leaves the file alone.
+#[test]
+fn a_newer_file_of_the_same_name_is_left_alone() {
+    let e = env("newer");
+    let data = Arc::new(pattern(64 * 1024));
+    let port = e.rt.block_on(serve(data.clone(), true, 0));
+    let later = |name: &str| AddOptions {
+        after: 0,
+        checksum: None,
+        checksum_source: None,
+        find_checksum: false,
+        overwrite: false,
+        url: format!("http://127.0.0.1:{port}/files/{name}"),
+        file_name: None,
+        save_dir: e.dir.clone(),
+        connections: 2,
+        queue_id: None,
+        start: false,
+        size_hint: None,
+        resumable_hint: false,
+        headers: Vec::new(),
+    };
+    let started = e.engine.add(later("one.bin"));
+    let removed = e.engine.add(later("two.bin"));
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    std::fs::write(e.dir.join("one.bin"), b"somebody else's").unwrap();
+    std::fs::write(e.dir.join("two.bin"), b"somebody else's").unwrap();
+
+    e.engine.start(started);
+    let rec = wait(&e, started, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(rec.file_name, "one (1).bin");
+    assert_eq!(std::fs::read(e.dir.join("one.bin")).unwrap(), b"somebody else's");
+
+    e.engine.remove(&[removed], true);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(e.dir.join("two.bin").exists());
+}
+
 /// Export, then import into a fresh copy: downloads and queues come over, and importing the
 /// same file again adds nothing.
 #[test]

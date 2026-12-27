@@ -435,7 +435,10 @@ mod imp {
             return false; // others may want it too
         }
         let cmd = if msg == command_message() && msg != 0 {
-            show();
+            // A script pausing or resuming mustn't bring the window up.
+            if !matches!(wparam as u32, command::PAUSE_ALL | command::RESUME_ALL) {
+                show();
+            }
             Some(wparam as u32)
         } else if msg == WM_COMMAND && (wparam >> 16) & 0xffff == THBN_CLICKED {
             Some((wparam & 0xffff) as u32)

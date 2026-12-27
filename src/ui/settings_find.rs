@@ -78,6 +78,7 @@ pub(super) const INDEX: &[Entry] = &[
     e(3, "set.integration", "set.integration_sub"),
     under(3, "set.port", "", "set.integration"),
     e(3, "set.silent", "set.silent_sub"),
+    e(3, "set.cli_start", "set.cli_start_sub"),
     e(3, "set.ext_title", ""),
     e(3, "set.send_from", "set.integration_note"),
     e(4, "set.tab_rules", "set.rules_sub"),

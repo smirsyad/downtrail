@@ -69,6 +69,8 @@ pub enum Event {
         unchecked: Vec<String>,
         /// The title of the page the links were on (the extension sends it; else empty).
         title: String,
+        /// What the command line asked for (`--folder` and so on).
+        cli: Option<crate::cli::CliAdd>,
     },
     /// A queue ran out of downloads: its name, and what it asks for then (`Queue::when_done`).
     QueueFinished(String, u8),
@@ -1081,17 +1083,17 @@ impl Engine {
                 summary.downloads += 1;
             }
         }
-        {
-            let mut s = inner.settings.write();
-            let keep = s.clone();
-            *s = Settings {
-                window: keep.window,
-                columns: keep.columns.clone(),
-                start_with_windows: keep.start_with_windows,
-                onboarding_done: true,
-                ..p.settings
-            };
-        }
+        let keep = self.settings();
+        // Taken up the same way as a change made in Settings: site logins, the proxy, custom
+        // categories, the speed limit and the browser integration all follow.
+        self.update_settings(Settings {
+            window: keep.window,
+            columns: keep.columns,
+            start_with_windows: keep.start_with_windows,
+            onboarding_done: true,
+            ..p.settings
+        });
+        inner.sync_queue_limits();
         {
             let mut usage = inner.usage.lock();
             for (day, bytes) in p.usage {
@@ -1099,7 +1101,6 @@ impl Engine {
                 *e = (*e).max(bytes);
             }
         }
-        inner.apply_global_rate();
         inner.generation.fetch_add(1, Relaxed);
         inner.mark_dirty();
         inner.repaint();
@@ -1630,6 +1631,11 @@ impl Engine {
         self.0.mark_dirty();
     }
 
+    /// Links from this copy's own command line, with their options (`Inner::deliver_cli`).
+    pub fn deliver_cli(&self, urls: Vec<String>, add: crate::cli::CliAdd) {
+        self.0.clone().deliver_cli(urls, add);
+    }
+
     pub fn add(&self, o: AddOptions) -> u64 {
         self.add_with(o, None, None, None)
     }
@@ -1893,13 +1899,6 @@ impl Engine {
                     let r = item.rec.lock();
                     (r.path(), r.video.is_some().then(|| video::work_dir(&r)))
                 };
-                // An unfinished video has no file of its own yet, only its work folder; a
-                // file of that name in the save folder is somebody else's.
-                // (Restarted after finishing, the earlier file is still this download's.)
-                let finished = {
-                    let r = item.rec.lock();
-                    r.status == Status::Completed || r.video.as_ref().is_some_and(|v| v.has_file)
-                };
                 let item = item.clone();
                 let permanently = self.0.settings.read().delete_permanently;
                 self.0.rt.spawn(async move {
@@ -1909,7 +1908,16 @@ impl Engine {
                         }
                         tokio::time::sleep(Duration::from_millis(50)).await;
                     }
-                    if work.is_none() || finished {
+                    // Only a file this download wrote: one that never got as far as writing (or
+                    // an unfinished video, which only has its work folder) leaves a file of the
+                    // same name alone, it is somebody else's. (A video restarted after
+                    // finishing still owns the earlier file.)
+                    let ours = {
+                        let r = item.rec.lock();
+                        r.status == Status::Completed
+                            || r.video.as_ref().map_or(!r.segments.is_empty(), |v| v.has_file)
+                    };
+                    if ours {
                         let _ = util::delete_file(&path, permanently);
                     }
                     if let Some(work) = work {
@@ -2620,6 +2628,45 @@ impl Inner {
     /// on and the link isn't in the list already (`integration::accept`).
     pub(crate) fn may_start_silently(&self, url: &str) -> bool {
         self.settings.read().silent_start && !self.items.read().iter().any(|i| i.rec.lock().url == url)
+    }
+
+    /// Links with command-line options. With `--start` and the setting on, each new link to a
+    /// file starts; anything else (already in the list, a web page, no answer) opens the New
+    /// download dialog with the options filled in.
+    pub(crate) fn deliver_cli(self: Arc<Self>, urls: Vec<String>, mut add: crate::cli::CliAdd) {
+        let rt = self.rt.clone();
+        rt.spawn(async move {
+            // A name or a checksum belongs to one file.
+            if urls.len() > 1 {
+                (add.name, add.checksum) = (None, None);
+            }
+            let start = add.start && self.settings.read().cli_start;
+            let request = |urls: Vec<String>, name: Option<String>, silent: bool| Event::AddRequest {
+                urls,
+                name,
+                headers: Headers::new(),
+                checksum: add.checksum.clone(),
+                checksums: Vec::new(),
+                page: None,
+                silent,
+                unchecked: Vec::new(),
+                title: String::new(),
+                cli: Some(add.clone()),
+            };
+            let mut ask = Vec::new();
+            for url in urls {
+                if start && !self.items.read().iter().any(|i| i.rec.lock().url == url) {
+                    if let Some(info) = self.look_before_start(&url, &Headers::new()).await {
+                        self.push_event(request(vec![url], add.name.clone().or(info.file_name), true));
+                        continue;
+                    }
+                }
+                ask.push(url);
+            }
+            if !ask.is_empty() {
+                self.push_event(request(ask, add.name.clone(), false));
+            }
+        });
     }
 
     /// Whether pages with video can be saved: the video pack is on and yt-dlp is there. The
@@ -3747,7 +3794,45 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
     inner.tick_queues();
 }
 
+/// Before a download writes for the first time: a file that took its name after it was added
+/// (saved by a browser while this one waited for its turn, say) is left alone, and the download
+/// takes a free name. A file that was already there when it was added is one the user chose to
+/// replace.
+fn keep_newer_file(inner: &Inner, item: &Item) {
+    let (path, dir, name, added_at) = {
+        let r = item.rec.lock();
+        // Videos pick their own name when they finish. Anything that has run before may own
+        // the file: restarted, or the server's file changed.
+        if r.video.is_some() || r.active_ms > 0 || r.active_secs > 0 || !r.segments.is_empty() {
+            return;
+        }
+        (r.path(), r.save_dir.clone(), r.file_name.clone(), r.added_at)
+    };
+    let Ok(meta) = std::fs::metadata(&path) else { return };
+    let secs = |t: std::io::Result<std::time::SystemTime>| {
+        t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
+    };
+    // Created as well as modified: a copied file keeps its old modification time.
+    if secs(meta.created()).max(secs(meta.modified())) <= added_at + 1 {
+        return;
+    }
+    let taken: std::collections::HashSet<String> = inner
+        .items
+        .read()
+        .iter()
+        .filter(|i| i.id != item.id)
+        .filter_map(|i| {
+            let r = i.rec.lock();
+            (r.save_dir == dir).then(|| r.file_name.to_lowercase())
+        })
+        .collect();
+    item.rec.lock().file_name = util::unique_name(&dir, &name, |c| taken.contains(&c.to_lowercase()));
+    item.touch();
+    inner.mark_dirty();
+}
+
 async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken) -> Result<()> {
+    keep_newer_file(inner, item);
     let (url, path, has_segments, resumable, conns, headers) = {
         let r = item.rec.lock();
         (

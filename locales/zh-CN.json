@@ -606,6 +606,8 @@
   "err.drive_page": "Google Drive 更改了下载页面，请改为从浏览器发送链接",
   "set.silent": "不询问，直接开始浏览器下载",
   "set.silent_sub": "每次一个链接，仅限 Downtrail 扩展发送，保存到常用文件夹。多个链接、已在列表中的链接和网页发送的链接仍会打开“新建下载”对话框。",
+  "set.cli_start": "允许命令行不经询问直接开始下载",
+  "set.cli_start_sub": "供脚本使用：--start 不显示对话框直接添加链接。关闭时会打开“新建下载”对话框。Downtrail 运行时，需开启浏览器集成才能接收链接。",
   "toast.started": "已开始：{name}",
   "set.zoom": "界面大小",
   "set.zoom_keys": "Ctrl + / Ctrl − / Ctrl 0",

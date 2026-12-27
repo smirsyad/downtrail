@@ -606,6 +606,8 @@
   "err.drive_page": "Google Drive changed its download page; send the link from your browser instead",
   "set.silent": "Start browser downloads without asking",
   "set.silent_sub": "One link at a time, from the Downtrail extension only, into the usual folder. Several links, links already in the list and links from web pages still open the New download dialog.",
+  "set.cli_start": "Let the command line start downloads without asking",
+  "set.cli_start_sub": "For scripts: --start adds a link with no dialog. Off, it opens the New download dialog. While Downtrail is open, browser integration must be on to receive links.",
   "toast.started": "Started: {name}",
   "set.zoom": "Interface size",
   "set.zoom_keys": "Ctrl + / Ctrl − / Ctrl 0",

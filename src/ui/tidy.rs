@@ -41,7 +41,9 @@ impl TidyDialog {
             // size instead of jumping there.
             super::widgets::reveal(ui, Id::new("tidy_looking"), report.is_none(), |ui| {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(42.0, 18.0), egui::Sense::hover());
+                    super::widgets::paint_shuttle(ui.painter(), r.center(), pal, ui.input(|i| i.time));
+                    super::anim::request_live_frame(ui.ctx());
                     ui.label(RichText::new(tr("tidy.looking")).color(pal.text_dim));
                 });
             });

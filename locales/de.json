@@ -606,6 +606,8 @@
   "err.drive_page": "Google Drive hat seine Downloadseite geändert; sende den Link stattdessen aus dem Browser",
   "set.silent": "Downloads aus dem Browser ohne Nachfrage starten",
   "set.silent_sub": "Ein Link auf einmal, nur von der Downtrail-Erweiterung, in den üblichen Ordner. Mehrere Links, Links, die schon in der Liste sind, und Links von Webseiten öffnen weiter den Dialog „Neuer Download“.",
+  "set.cli_start": "Befehlszeile darf Downloads ohne Nachfrage starten",
+  "set.cli_start_sub": "Für Skripte: --start fügt einen Link ohne Dialog hinzu. Ist dies aus, öffnet sich der Dialog „Neuer Download“. Solange Downtrail läuft, muss die Browser-Integration an sein, um Links zu empfangen.",
   "toast.started": "Gestartet: {name}",
   "set.zoom": "Oberflächengröße",
   "set.zoom_keys": "Strg + / Strg − / Strg 0",

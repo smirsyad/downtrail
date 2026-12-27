@@ -1139,7 +1139,11 @@ impl App {
                     let bar_w = c.w - 66.0;
                     let bar = Rect::from_min_size(pos2(x(c) + 6.0, cy - 3.0), vec2(bar_w, 6.0));
                     let scol = anim::smooth_color(&ctx, id.with("pc"), super::rows::status_bar_color(pal, row), 8.0);
-                    widgets::paint_progress(&painter, &ctx, id.with("p"), bar, row.progress(), scol, pal.track, row.running, now, alpha);
+                    if row.rec.status == Status::Connecting && row.downloaded == 0 {
+                        widgets::paint_waiting(&painter, bar, scol, pal.track, now, alpha);
+                    } else {
+                        widgets::paint_progress(&painter, &ctx, id.with("p"), bar, row.progress(), scol, pal.track, row.running, now, alpha);
+                    }
                     let pct = row
                         .progress()
                         .map(|p| format!("{:.0}%", anim::smooth_live(&ctx, id.with("pct"), p * 100.0, 5.0).floor()))

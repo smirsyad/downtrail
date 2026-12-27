@@ -606,6 +606,8 @@
   "err.drive_page": "Google Drive a changé sa page de téléchargement ; envoyez plutôt le lien depuis le navigateur",
   "set.silent": "Lancer les téléchargements du navigateur sans demander",
   "set.silent_sub": "Un lien à la fois, uniquement depuis l'extension Downtrail, dans le dossier habituel. Plusieurs liens, les liens déjà dans la liste et ceux des pages web ouvrent toujours la fenêtre Nouveau téléchargement.",
+  "set.cli_start": "Laisser la ligne de commande lancer des téléchargements sans demander",
+  "set.cli_start_sub": "Pour les scripts : --start ajoute un lien sans fenêtre. Désactivé, la fenêtre Nouveau téléchargement s’ouvre. Quand Downtrail est ouvert, l’intégration au navigateur doit être active pour recevoir les liens.",
   "toast.started": "Lancé : {name}",
   "set.zoom": "Taille de l’interface",
   "set.zoom_keys": "Ctrl + / Ctrl − / Ctrl 0",

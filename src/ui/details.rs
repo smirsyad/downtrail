@@ -17,6 +17,9 @@ const MAP_H: f32 = 246.0;
 const MIN_H: f32 = 200.0;
 /// The tallest it can be dragged; past MAP_H by enough for the connections map to breathe.
 const MAX_H: f32 = 280.0;
+/// Windows lower than this get the panel at `SHORT_H`, with less padding.
+const SHORT_WINDOW: f32 = 640.0;
+const SHORT_H: f32 = 172.0;
 /// Between the panel's three columns.
 const COL_GAP: f32 = 24.0;
 /// How long the panel takes to slide open or shut.
@@ -47,8 +50,11 @@ impl App {
         let ease = anim::ease_in_out(t);
         // Drag the top edge to resize; the height is remembered (double-click: back to default).
         // No taller than its contents can use, and on a short window no more than 55% of it.
+        // On the shortest windows it has one tighter height, so the list keeps more of its rows.
+        let short = ctx.screen_rect().height() < SHORT_WINDOW;
         let max_h = (ctx.screen_rect().height() * 0.55).clamp(MIN_H + 20.0, MAX_H);
-        let panel_h = self.details_drag.unwrap_or(self.settings.details_h).clamp(MIN_H, max_h);
+        let panel_h = if short { SHORT_H } else { self.details_drag.unwrap_or(self.settings.details_h).clamp(MIN_H, max_h) };
+        let (pad_top, pad_bottom) = if short { (12.0, 10.0) } else { (18.0, 16.0) };
 
         // In whole pixels: on fractions, the rows above it round different ways each frame.
         let ppp = ctx.pixels_per_point();
@@ -69,7 +75,8 @@ impl App {
                 let card = Rect::from_min_max(pos2(full.left() + 8.0, full.top() + 8.0), pos2(full.right() - 8.0, full.bottom() - 8.0));
                 ui.painter().rect_filled(card, super::widgets::RADIUS, pal.surface);
                 ui.painter().vline(full.left() + trail::X, full.top()..=max.bottom(), Stroke::new(2.0f32, trail::faint_color(pal)));
-                let grip = Rect::from_min_max(pos2(max.left(), max.top() - 3.0), pos2(max.right(), max.top() + 4.0));
+                // Nothing to drag while the window allows only one height.
+                let grip = if short { Rect::NOTHING } else { Rect::from_min_max(pos2(max.left(), max.top() - 3.0), pos2(max.right(), max.top() + 4.0)) };
                 let g = ui.interact(grip, Id::new("details_grip"), egui::Sense::click_and_drag());
                 let g = g.on_hover_cursor(egui::CursorIcon::ResizeVertical);
                 let lit = anim::bool_anim(ui.ctx(), Id::new("details_grip_lit"), g.hovered() || g.dragged(), 16.0);
@@ -93,7 +100,7 @@ impl App {
                     self.details_drag = None;
                 }
                 let left = full.left() + trail::X + 18.0;
-                let inner = Rect::from_min_max(pos2(left, full.top() + 18.0), pos2(full.right() - 18.0, full.bottom() - 16.0));
+                let inner = Rect::from_min_max(pos2(left, full.top() + pad_top), pos2(full.right() - 18.0, full.bottom() - pad_bottom));
                 ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
                     // Another download selected: its details fade in rather than swap.
                     ui.multiply_opacity(t * widgets::switch_fade(ui.ctx(), Id::new("det_row_fade"), row.id, 0.18));
@@ -271,7 +278,7 @@ impl App {
                 return;
             }
             2 => {
-                log_list(ui, pal, row.id, log, Rect::from_min_max(pos2(sx, top), pos2(right, foot)));
+                log_list(ui, pal, row.id, log, Rect::from_min_max(pos2(sx, top), pos2(right, foot)), thin_bar);
                 return;
             }
             _ => {}
@@ -427,13 +434,15 @@ impl App {
 
         // Speed graph (leaves room for the hide button in the corner)
         if graph_on {
-            let graph = Rect::from_min_max(pos2(sx + col_w + COL_GAP, top), pos2(right, area.top() + 154.0 + extra));
+            let low = (area.top() + 154.0 + extra).min(area.bottom() - if thin_bar { 8.0 } else { 0.0 });
+            let graph = Rect::from_min_max(pos2(sx + col_w + COL_GAP, top), pos2(right, low));
             // The tightest of the limits on it: its own, its queue's, the overall or timed one.
             let overall = self.engine.timed_limit_now().map(|(kbps, ..)| kbps).or_else(|| self.settings.speed_limit_enabled.then_some(self.settings.speed_limit_kbps));
             let queue = self.queues.iter().find(|q| Some(q.id) == row.rec.queue_id).map(|q| q.speed_limit_kbps);
             let limit = [Some(row.rec.speed_limit_kbps), queue, overall].into_iter().flatten().filter(|k| *k > 0).min();
             let took = row.rec.active_time();
-            let average = (completed && took > 0.0 && row.downloaded > 0).then(|| (row.downloaded as f64 / took, took.round().max(1.0) as u64));
+            // Also for one that is stopped: what it has managed so far.
+            let average = (!row.running && took > 0.0 && row.downloaded > 0).then(|| (row.downloaded as f64 / took, took.round().max(1.0) as u64));
             let hover = ui.interact(graph, Id::new(("det_graph", row.id)), Sense::hover());
             let said = widgets::paint_graph(
                 &painter,
@@ -497,15 +506,16 @@ impl App {
     fn segment_map(&self, painter: &egui::Painter, ctx: &Context, pal: &Palette, row: &RowData, area: Rect, seg_top: f32, completed: bool, now: f64) {
         let painter = painter.clone();
         let ctx = ctx.clone();
+        // A finished download has no parts left, and its row already says how it went.
+        if completed {
+            return;
+        }
         paint_text(&painter, pos2(area.left(), seg_top), Align2::LEFT_TOP, tr("det.map"), 12.0, pal.text_faint, 260.0);
         let bar = Rect::from_min_max(pos2(area.left(), seg_top + 20.0), pos2(area.right(), seg_top + 36.0));
-        if completed {
-            // Finished downloads no longer keep their part map: show a full bar.
-            painter.rect_filled(bar, 4.0, if row.missing { pal.warning_bar } else { pal.success_bar });
-            paint_text(&painter, pos2(area.right(), seg_top), Align2::RIGHT_TOP, "100%", 12.0, pal.text_dim, 260.0);
-        } else if row.rec.segments.is_empty() && !row.running {
-            painter.rect_filled(bar, 4.0, pal.track);
+        if row.rec.segments.is_empty() && !row.running {
             painter.text(bar.center(), Align2::CENTER_CENTER, tr("det.map_empty"), egui::FontId::proportional(11.0), pal.text_faint);
+        } else if row.rec.status == Status::Connecting && row.downloaded == 0 {
+            widgets::paint_waiting(&painter, bar, pal.accent, pal.track, now, 1.0);
         } else {
             let pct = row.progress().map(|p| format!("{:.1}%", p * 100.0)).unwrap_or_else(|| util::NO_VALUE.into());
             let summary = trf("det.parts", &[("pct", &pct), ("n", &row.rec.segments.len())]);
@@ -616,7 +626,12 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
     for (x, h) in cols.iter().zip(heads) {
         paint_text(&painter, pos2(region.left() + x, region.top()), Align2::LEFT_TOP, h, 11.0, pal.text_faint, 160.0);
     }
-    let list = Rect::from_min_max(pos2(region.left(), region.top() + 20.0), region.max);
+    let mut list = Rect::from_min_max(pos2(region.left(), region.top() + 20.0), region.max);
+    // More parts than fit: a strip under them is the arrow's, so it covers neither a row nor
+    // the part bar below.
+    if segs.len() as f32 * (20.0 + ui.spacing().item_spacing.y) > list.height() + ui.spacing().item_spacing.y {
+        list.max.y -= 20.0;
+    }
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
         let cue = Id::new(("parts_cue", row.id));
         let mut sa = ScrollArea::vertical().id_salt(("parts", row.id)).auto_shrink([false, false]);
@@ -634,10 +649,13 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
                 paint_text(p, at(1), Align2::LEFT_CENTER, &format!("{} – {}", util::format_size(s.start), end), 12.0, pal.text_dim, cols[2] - cols[1] - 8.0);
                 let len = s.end.saturating_sub(s.start);
                 let frac = if s.is_done() { 1.0 } else if len > 0 && !s.is_open() { (s.downloaded as f32 / len as f32).clamp(0.0, 1.0) } else { 0.0 };
-                let bar = Rect::from_min_size(pos2(r.left() + cols[2], y - 3.0), vec2(bar_w, 6.0));
-                p.rect_filled(bar, 3.0, pal.track);
+                let bar = Rect::from_min_size(pos2(r.left() + cols[2], y - 2.0), vec2(bar_w, 4.0));
+                p.rect_filled(bar, 2.0, pal.track);
                 let col = if s.is_done() { pal.success } else { pal.accent };
-                p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height())), 3.0, col);
+                p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height())), 2.0, col);
+                if !s.is_done() && frac > 0.0 {
+                    p.circle_filled(pos2(bar.left() + bar.width() * frac, y), 4.0, col);
+                }
                 paint_text(p, pos2(bar.right() + 8.0, y), Align2::LEFT_CENTER, &format!("{:.0}%", frac * 100.0), 12.0, pal.text_dim, 44.0);
                 let (state, scol) = if s.is_done() {
                     (tr("det.part_done"), pal.success)
@@ -651,8 +669,7 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
             }
         });
-        // The arrow sits in the gap above the part map, so it covers no row.
-        let below = out.inner_rect.bottom() + 10.0;
+        let below = list.bottom() + 9.0;
         widgets::scroll_cue(ui, pal, cue, out.inner_rect, out.state.offset.y, out.content_size.y, pal.surface, 10.0, 28.0, below);
     });
 }
@@ -661,7 +678,7 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
 /// Width of the Log tab's time column ("23:59:59" and a gap).
 const TIME_W: f32 = 58.0;
 
-fn log_list(ui: &mut Ui, pal: &Palette, id: u64, log: &[(i64, LogEntry)], region: Rect) {
+fn log_list(ui: &mut Ui, pal: &Palette, id: u64, log: &[(i64, LogEntry)], region: Rect, bar_below: bool) {
     if log.is_empty() {
         empty_state(ui.painter(), pal, region, Icon::CatDocument, tr("det.log_empty"));
         return;
@@ -691,8 +708,8 @@ fn log_list(ui: &mut Ui, pal: &Palette, id: u64, log: &[(i64, LogEntry)], region
             }
         });
         // Scrolled up from the newest line: the arrow (in the panel's bottom margin, so it
-        // covers no line) takes you back down.
-        let below = out.inner_rect.bottom() + 9.0;
+        // covers no line) takes you back down. With the part bar there, it sits above that.
+        let below = out.inner_rect.bottom() + if bar_below { -11.0 } else { 9.0 };
         widgets::scroll_cue(ui, pal, cue, out.inner_rect, out.state.offset.y, out.content_size.y, pal.surface, 10.0, 28.0, below);
     });
 }

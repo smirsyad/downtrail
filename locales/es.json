@@ -606,6 +606,8 @@
   "err.drive_page": "Google Drive cambió su página de descarga; envía el enlace desde el navegador",
   "set.silent": "Iniciar descargas del navegador sin preguntar",
   "set.silent_sub": "Un enlace cada vez, solo desde la extensión de Downtrail, a la carpeta habitual. Varios enlaces, los que ya están en la lista y los de páginas web siguen abriendo el diálogo Nueva descarga.",
+  "set.cli_start": "Permitir que la línea de comandos inicie descargas sin preguntar",
+  "set.cli_start_sub": "Para scripts: --start añade un enlace sin diálogo. Si está desactivado, se abre el diálogo Nueva descarga. Con Downtrail abierto, la integración con el navegador debe estar activada para recibir enlaces.",
   "toast.started": "Iniciada: {name}",
   "set.zoom": "Tamaño de la interfaz",
   "set.zoom_keys": "Ctrl + / Ctrl − / Ctrl 0",

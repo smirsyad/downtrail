@@ -205,7 +205,7 @@ fn group_title(ui: &mut Ui, pal: &Palette, text: &str) {
         .horizontal(|ui| {
             let r = ui.label(RichText::new(text).font(widgets::semi(13.0)).color(pal.text));
             let y = r.rect.center().y;
-            let line = Rect::from_min_max(pos2(r.rect.right() + 10.0, y - 2.0), pos2(ui.max_rect().right(), y + 2.0));
+            let line = Rect::from_min_max(pos2(r.rect.right() + 10.0, y - 1.0), pos2(ui.max_rect().right(), y + 1.0));
             ui.painter().rect_filled(line, 0.0, pal.rail());
             r
         })
@@ -891,7 +891,7 @@ impl AddDialog {
     /// What the dialog would add for one link if nothing in it were changed: the usual folder,
     /// connections and queue, a site rule's, sorting by type and the name template. For a link
     /// that starts without the dialog (Settings → Integration, `silent_start`).
-    pub fn quick(url: String, name: Option<String>, headers: Headers, checksum: Option<String>, s: &Settings, queue: u64) -> AddResult {
+    pub fn quick(url: String, name: Option<String>, headers: Headers, checksum: Option<String>, s: &Settings, queue: u64, cli: Option<&crate::cli::CliAdd>) -> AddResult {
         let mut d = Self::new(url.clone(), name, headers, s, queue);
         if let Some(r) = crate::model::rule_for(&d.rules, &url).cloned() {
             d.apply_rule(&r);
@@ -903,7 +903,38 @@ impl AddDialog {
         if let Some(hash) = checksum {
             d.set_found_checksum(hash, ChecksumSource::Page);
         }
+        if let Some(c) = cli {
+            d.apply_cli(c, None);
+        }
         d.build(&[url], true, &ProbeState::Idle, &ChecksumLookup::Idle)
+    }
+
+    /// What the command line asked for (`--folder` and so on), over the usual choices and a
+    /// site rule's. `queue`: the queue `--queue` named.
+    pub fn apply_cli(&mut self, c: &crate::cli::CliAdd, queue: Option<u64>) {
+        // The rule first: once marked as applied, the dialog doesn't lay it over these.
+        let first = parse_urls(&self.urls).into_iter().next();
+        if let Some(r) = first.and_then(|u| crate::model::rule_for(&self.rules, &u).cloned()) {
+            if self.rule_applied.is_none() {
+                self.apply_rule(&r);
+            }
+        }
+        if let Some(folder) = &c.folder {
+            self.dir = folder.display().to_string();
+            // Keeps sorting by type from moving it.
+            self.rule_folder = true;
+        }
+        if let Some(n) = c.connections {
+            self.connections = n;
+        }
+        if let Some(q) = queue {
+            self.queue = q;
+        }
+        if let Some(hash) = &c.checksum {
+            // As if typed: it isn't one a page showed.
+            self.checksum = hash.clone();
+            self.checksum_auto = None;
+        }
     }
 
     /// Back to the usual folder, connections and queue (a rule was undone or no longer fits).
@@ -1444,7 +1475,17 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             ui.horizontal(|ui| {
                 let lbl = inline_label(ui, tr("add.save_to"));
                 let w = beside_browse(ui);
-                if widgets::named(ui.add(input(&mut self.dir).desired_width(w)), tr("add.save_to")).labelled_by(lbl.id).changed() {
+                // Not being typed in, a path too long for the box loses its middle, not the
+                // folder's own name at the end.
+                let id = Id::new("add_dir");
+                let typing = ui.memory(|m| m.has_focus(id));
+                let color = pal.text;
+                let mut layout = |ui: &Ui, text: &str, _wrap: f32| {
+                    let shown = if typing { text.to_string() } else { widgets::elide_middle(ui.painter(), text, egui::TextStyle::Body.resolve(ui.style()).size, w) };
+                    let font = egui::TextStyle::Body.resolve(ui.style());
+                    ui.fonts(|f| f.layout_job(egui::text::LayoutJob::simple_singleline(shown, font, color)))
+                };
+                if widgets::named(ui.add(input(&mut self.dir).id(id).desired_width(w).layouter(&mut layout)), tr("add.save_to")).labelled_by(lbl.id).changed() {
                     self.sort = None;
                 }
                 if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
@@ -1852,9 +1893,9 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 paint_text(&painter, left, Align2::LEFT_CENTER, tr("add.card_hint"), 12.0, fade(pal.text_faint, a), rect.width() - 32.0);
             }
             1 => {
-                widgets::paint_spinner(&painter, pos2(rect.left() + 30.0, rect.center().y), 10.0, pal.accent, now);
+                widgets::paint_shuttle(&painter, pos2(rect.left() + 28.0, rect.center().y), pal, now);
                 paint_text(&painter, pos2(tx, rect.center().y + dy), Align2::LEFT_CENTER, tr("add.fetching"), 14.0, fade(pal.text_dim, a), maxw);
-                ui.ctx().request_repaint();
+                anim::request_live_frame(ui.ctx());
             }
             2 => {
                 if let ProbeState::Done(_, Ok(info)) = probe.clone() {
@@ -2420,8 +2461,22 @@ impl SettingsDialog {
                 self.find.show_row(entry);
                 ui.ctx().request_repaint();
             }
-            let tf = anim::smooth(ui.ctx(), Id::new("settings_tab_f"), self.tab as f32, 14.0);
-            let dist = (tf - self.tab as f32).abs().min(1.0);
+            // A newly chosen page rises into place in a fixed time. An exponential approach
+            // took its last pixel well after the rest had stopped, which showed as a settle.
+            let now = ui.input(|i| i.time);
+            let page_in = Id::new("settings_page_in");
+            let (shown, mut since) = ui.data(|d| d.get_temp::<(usize, f64)>(page_in)).unwrap_or((self.tab, now - 1.0));
+            if shown != self.tab {
+                since = now;
+            }
+            ui.data_mut(|d| d.insert_temp(page_in, (self.tab, since)));
+            let dist = 1.0 - anim::ease_out_cubic(anim::progress(now, since, 0.16));
+            if dist > 0.0 {
+                anim::request_frame(ui.ctx());
+            }
+            // Whole screen pixels, so that every line of text moves together.
+            let ppp = ui.ctx().pixels_per_point();
+            let rise = (dist * 14.0 * ppp).round() / ppp;
             let body = (!searching).then(|| ui.allocate_ui(vec2(ui.available_width(), body_h), |ui| {
                 ui.set_min_height(body_h);
                 let cue_id = Id::new(("settings_cue", self.tab));
@@ -2439,7 +2494,7 @@ impl SettingsDialog {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.multiply_opacity(1.0 - dist);
-                        ui.add_space(dist * 14.0);
+                        ui.add_space(rise);
                         // Every row ends 14 px short of the edge: room for the scroll bar,
                         // and one right edge for toggles, buttons and fields alike.
                         egui::Frame::NONE.inner_margin(Margin { right: 14, ..Default::default() }).show(ui, |ui| {
@@ -2470,7 +2525,7 @@ impl SettingsDialog {
             // The rail's edge meets the header above and this rule below.
             ui.painter().vline(rail_edge, top.y - 16.0..=y, Stroke::new(2.0f32, pal.border));
             ui.add_space(14.0);
-            let footer = ui.horizontal(|ui| {
+            ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
                         close = true;
@@ -2484,7 +2539,9 @@ impl SettingsDialog {
             // bottom row, offers the rest.
             if let Some(body) = body {
                 let (cue_id, view, offset, content_h) = body.inner;
-                widgets::scroll_cue(ui, pal, cue_id, view, offset, content_h, pal.surface, 14.0, 40.0, footer.response.rect.center().y);
+                // The arrow sits on the rule under the content it speaks for, covering none of
+                // it; a short fade, so a row above isn't half there and taken for switched off.
+                widgets::scroll_cue(ui, pal, cue_id, view, offset, content_h, pal.surface, 14.0, 26.0, y);
             }
         });
         self.visible = out.visible;
@@ -3214,6 +3271,7 @@ impl SettingsDialog {
         ui.add_enabled_ui(self.s.integration, |ui| {
             toggle_row(ui, pal, tr("set.silent"), tr("set.silent_sub"), &mut self.s.silent_start);
         });
+        toggle_row(ui, pal, tr("set.cli_start"), tr("set.cli_start_sub"), &mut self.s.cli_start);
         // The browsers whose extension has been in touch since Downtrail started.
         group(ui, pal, tr("set.ext_title"));
         ui.add_space(6.0);
@@ -3539,6 +3597,19 @@ fn theme_card(ui: &mut Ui, pal: &Palette, id: ThemeId, selected: bool, accent: C
 
 // Queues & scheduler
 
+/// A setting in the queue editor: its name in the label column, its controls beside it (wrapping
+/// within their own column). Returns the whole row, for a hover text.
+fn queue_row<R>(ui: &mut Ui, pal: &Palette, label_w: f32, label: &str, add: impl FnOnce(&mut Ui) -> R) -> Response {
+    ui.horizontal_top(|ui| {
+        let (rect, resp) = ui.allocate_exact_size(vec2(label_w, 29.0), Sense::hover());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, label));
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        paint_text(ui.painter(), pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, label, font.size, pal.text_dim, label_w);
+        ui.vertical(add);
+    })
+    .response
+}
+
 pub struct QueueDialog {
     pub open: bool,
     pub visible: bool,
@@ -3633,16 +3704,19 @@ impl QueueDialog {
                         }
                         widgets::named(r, tr("q.name")).labelled_by(lbl_q_name.id);
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(tr("q.at_once")).color(pal.text_dim));
-                            widgets::named_slider(ui, pal, &mut edit.max_concurrent,1..=10, tr("q.at_once"), |s| s, |d| d);
+                        // One label column for the three settings, so their controls start at one x.
+                        let label_w = ["q.at_once", "q.limit", "q.when_done"]
+                            .iter()
+                            .map(|k| ui.painter().layout_no_wrap(tr(k).to_owned(), egui::TextStyle::Body.resolve(ui.style()), pal.text_dim).size().x)
+                            .fold(0.0, f32::max)
+                            + 14.0;
+                        queue_row(ui, pal, label_w, tr("q.at_once"), |ui| {
+                            ui.horizontal(|ui| widgets::named_slider(ui, pal, &mut edit.max_concurrent, 1..=10, tr("q.at_once"), |s| s, |d| d));
                         });
                         // One limit shared by the queue's running downloads.
                         ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
+                        queue_row(ui, pal, label_w, tr("q.limit"), |ui| ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.label(RichText::new(tr("q.limit")).color(pal.text_dim));
-                            ui.add_space(4.0);
                             let id = edit.id;
                             for (label, v) in [(tr("menu.limit_none").to_string(), 0), ("512 KB/s".into(), 512), ("2 MB/s".into(), 2048), ("10 MB/s".into(), 10240)] {
                                 if widgets::chip(ui, pal, Id::new(("q_limit", id, v)), &label, edit.speed_limit_kbps == v).clicked() {
@@ -3662,14 +3736,12 @@ impl QueueDialog {
                             }
                             mb_hint(ui, pal, edit.speed_limit_kbps);
                         })
-                        .response
+                        .response)
                         .on_hover_text(tr("q.limit_tip"));
                         // What the PC does once this queue has nothing left.
                         ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
+                        queue_row(ui, pal, label_w, tr("q.when_done"), |ui| ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.label(RichText::new(tr("q.when_done")).color(pal.text_dim));
-                            ui.add_space(4.0);
                             let id = edit.id;
                             for (v, key) in [(0u8, "tray.after_none"), (1, "tray.after_sleep"), (2, "tray.after_shutdown")] {
                                 if widgets::chip(ui, pal, Id::new(("q_when", id, v)), tr(key), edit.when_done == v).clicked() {
@@ -3677,7 +3749,7 @@ impl QueueDialog {
                                 }
                             }
                         })
-                        .response
+                        .response)
                         .on_hover_text(tr("q.when_done_tip"));
                         ui.add_space(8.0);
                         let mut timed = edit.finish_at.is_some();
@@ -3703,10 +3775,9 @@ impl QueueDialog {
                         toggle_row(ui, pal, tr("q.scheduler"), tr("q.scheduler_sub"), &mut edit.schedule.enabled);
                         let reveal = anim::bool_anim(ui.ctx(), Id::new(("sched_reveal", edit.id)), edit.schedule.enabled, 12.0);
                         ui.scope(|ui| {
-                            ui.multiply_opacity(0.35 + 0.65 * reveal);
-                            if !edit.schedule.enabled {
-                                ui.disable();
-                            }
+                            // Off, it is set back but still read, and can be filled in: the times
+                            // and days are what you look at before turning it on.
+                            ui.multiply_opacity(0.65 + 0.35 * reveal);
                             let id = edit.id;
                             let sch = &mut edit.schedule;
                             run_line(ui, pal, theme::queue_color(pal, id), sch);
@@ -4856,10 +4927,12 @@ impl ShortcutsDialog {
                     let keys_h = line * LINE + widgets::KEYCAP_H;
                     let label = painter.layout(tr(what).to_string(), FontId::proportional(13.5), pal.text_dim, label_w);
                     let label_h = label.size().y;
-                    // The label sits on the first line of keys.
+                    // The label sits on the first line of keys, so it starts a little down: a
+                    // label of two lines ends that much lower, and the divider goes under that.
                     let lx = x0 + KEYS_W + 12.0;
-                    painter.galley(pos2(lx, y + 12.0 - label.rows.first().map_or(label_h, |r| r.rect.height()) / 2.0), label, pal.text_dim);
-                    let row_h = keys_h.max(label_h);
+                    let drop = 12.0 - label.rows.first().map_or(label_h, |r| r.rect.height()) / 2.0;
+                    painter.galley(pos2(lx, y + drop), label, pal.text_dim);
+                    let row_h = keys_h.max(label_h + 2.0 * drop.max(0.0));
                     let spoken = combos.iter().map(|c| c.join("+")).collect::<Vec<_>>().join(" / ");
                     widgets::a11y_label(ui, Rect::from_min_size(pos2(x0, y), vec2(col_w, row_h)), Id::new(("keys_row", c, i)), format!("{spoken}: {}", tr(what)));
                     y += row_h + 8.0;
@@ -4875,13 +4948,13 @@ impl ShortcutsDialog {
             ui.allocate_space(vec2(w, bottom - top.y));
             });
             ui.add_space(6.0);
-            let footer = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
                     close = true;
                 }
             });
-            // More below: the round arrow sits in the bottom row, as in Settings.
-            widgets::scroll_cue(ui, pal, cue_id, body.inner_rect, body.state.offset.y, body.content_size.y, pal.surface, 14.0, 40.0, footer.response.rect.center().y);
+            // More below: the arrow sits just under the list, as on the rule in Settings.
+            widgets::scroll_cue(ui, pal, cue_id, body.inner_rect, body.state.offset.y, body.content_size.y, pal.surface, 14.0, 26.0, body.inner_rect.bottom() + 5.0);
         });
         self.visible = out.visible;
         if close || close_requested(ctx, self.open, &out) {

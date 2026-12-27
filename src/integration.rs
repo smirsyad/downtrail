@@ -93,12 +93,13 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
     let body_end = (head_end + content_len).min(buf.len());
     let body = String::from_utf8_lossy(&buf[head_end..body_end]).into_owned();
     let (path, query) = target.split_once('?').unwrap_or((target.as_str(), ""));
-    let origin = head
-        .split("\r\n")
-        .filter_map(|l| l.split_once(':'))
-        .find(|(k, _)| k.trim().eq_ignore_ascii_case("origin"))
-        .map(|(_, v)| v.trim().to_string());
-    let sender = Sender::from_origin(origin.as_deref());
+    let header = |name: &str| {
+        head.split("\r\n")
+            .filter_map(|l| l.split_once(':'))
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.trim().to_string())
+    };
+    let sender = Sender::of(header("origin").as_deref(), header("sec-fetch-site").as_deref(), header("referer").as_deref());
     // The first-run checklist notes that the extension has been in touch.
     if sender == Sender::Extension {
         inner.extension_seen.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -117,6 +118,17 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
             sock.write_all(resp.as_bytes()).await?;
             return sock.shutdown().await;
         }
+    }
+
+    // Downtrail's own command line, with options: only from a program that can read the key
+    // file (a browser's POST always carries an Origin).
+    let cli = (method == "POST" && path == "/add" && header("origin").is_none()).then(|| parse_cli(&body)).flatten();
+    if let Some((urls, add)) = cli {
+        inner.clone().deliver_cli(urls, add);
+        let payload = r#"{"ok":true}"#;
+        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}", payload.len());
+        sock.write_all(resp.as_bytes()).await?;
+        return sock.shutdown().await;
     }
 
     let (status, payload): (&str, String) = match (method.as_str(), path) {
@@ -224,7 +236,19 @@ fn parse_body(body: &str) -> Body {
     (urls, None, Headers::new(), None, Vec::new())
 }
 
-/// Who sent a request, from its `Origin` header.
+/// The links and options of a command line handed over by a second launch (`cli.rs`).
+fn parse_cli(body: &str) -> Option<(Vec<String>, crate::cli::CliAdd)> {
+    let v = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    let add = serde_json::from_value(v.get("cli")?.clone()).ok()?;
+    let key = v.get("key")?.as_str()?;
+    if crate::cli::key().as_deref() != Some(key) {
+        return None;
+    }
+    let urls: Vec<String> = serde_json::from_value(v.get("urls")?.clone()).ok()?;
+    (!urls.is_empty()).then_some((urls, add))
+}
+
+/// Who sent a request, from the headers a browser sets itself.
 #[derive(Debug, PartialEq)]
 enum Sender {
     /// The Downtrail browser extension.
@@ -236,6 +260,15 @@ enum Sender {
 }
 
 impl Sender {
+    /// A page's image or link request carries no `Origin`, but browsers still say where it
+    /// came from (`Sec-Fetch-Site`; "none" is an address typed or a bookmark).
+    fn of(origin: Option<&str>, fetch_site: Option<&str>, referer: Option<&str>) -> Self {
+        match (origin, fetch_site) {
+            (None | Some(""), Some("cross-site" | "same-site" | "same-origin")) => Self::from_origin(Some(referer.unwrap_or("null"))),
+            _ => Self::from_origin(origin),
+        }
+    }
+
     fn from_origin(origin: Option<&str>) -> Self {
         match origin {
             None | Some("") => Sender::Local,
@@ -353,7 +386,7 @@ async fn accept(
             None => silent = false,
         }
     }
-    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked, title });
+    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked, title, cli: None });
     ("200 OK", format!(r#"{{"ok":true,"accepted":{n},"started":{silent}}}"#))
 }
 
@@ -368,6 +401,12 @@ mod tests {
         assert_eq!(Sender::from_origin(Some("chrome-extension://abcdef")), Sender::Extension);
         assert_eq!(Sender::from_origin(Some("https://www.example.com")), Sender::Page("example.com".into()));
         assert_eq!(Sender::from_origin(Some("null")), Sender::Page("a local page".into()));
+        // No Origin: a page's <img> or link, told apart from curl and from a typed address.
+        assert_eq!(Sender::of(None, Some("cross-site"), Some("https://example.com/x")), Sender::Page("example.com".into()));
+        assert_eq!(Sender::of(None, Some("cross-site"), None), Sender::Page("a local page".into()));
+        assert_eq!(Sender::of(None, Some("none"), None), Sender::Local);
+        assert_eq!(Sender::of(None, None, None), Sender::Local);
+        assert_eq!(Sender::of(Some("moz-extension://1"), Some("cross-site"), None), Sender::Extension);
     }
 
     #[test]

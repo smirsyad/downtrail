@@ -435,7 +435,8 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
         let ic = if square {
             r.center()
         } else if cell {
-            painter.vline(r.left() + CELL_W - 1.0, r.y_range(), Stroke::new(2.0f32, fade(rule, alpha)));
+            // Short of the edges: a full-height rule reads as two buttons (a menu beside one).
+            painter.vline(r.left() + CELL_W - 1.0, r.y_range().shrink(8.0), Stroke::new(2.0f32, fade(rule, alpha)));
             pos2(r.left() + (CELL_W - 2.0) / 2.0, r.center().y)
         } else {
             pos2(text_c.x - width / 2.0 - icon_w / 2.0 - 1.0, r.center().y)
@@ -1249,33 +1250,65 @@ pub fn paint_progress(
             }
             let head = pos2(rect.left() + rect.width() * f, rect.center().y);
             painter.rect_filled(Rect::from_min_max(rect.min, pos2(head.x, rect.bottom())), rad, fade(color, alpha));
-            if active && anim::enabled() {
-                // The ring leaves the dot and fades as it grows; a still dot isn't moving.
-                let t = ((time % 2.8) / 2.8) as f32;
-                let out = anim::ease_out_cubic(t);
-                // Comes in gently too, so it doesn't pop onto the dot at each turn.
-                let glow = 0.32 * (1.0 - t) * (t * 6.0).min(1.0);
-                painter.circle_stroke(head, 5.0 + 4.0 * out, Stroke::new(1.5f32, fade(color, alpha * glow)));
+            if active {
+                paint_ring(painter, head, color, alpha, time);
             }
             painter.circle_filled(head, 5.0, fade(color, alpha));
         }
         None => {
             if active {
-                let t = ((time * 0.7) % 1.0) as f32;
-                let p = anim::ease_in_out(if t < 0.5 { t * 2.0 } else { 2.0 - t * 2.0 });
-                let w = rect.width() * 0.3;
-                let x = rect.left() + (rect.width() - w) * p;
-                painter.rect_filled(
-                    Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height())),
-                    rad,
-                    fade(color, alpha),
-                );
+                // With no end to measure against, a stop rides the line, fading in and out so
+                // the loop has no seam.
+                let t = if anim::enabled() { ((time % 2.2) / 2.2) as f32 } else { 0.5 };
+                let x = rect.left() + rect.width() * anim::ease_in_out(t);
+                let a = alpha * (t * 8.0).min(1.0) * ((1.0 - t) * 8.0).min(1.0);
+                let tail = Rect::from_min_max(pos2((x - 44.0).max(rect.left()), rect.top()), pos2(x, rect.bottom()));
+                painter.rect_filled(tail, rad, fade(color, a * 0.5));
+                painter.circle_filled(pos2(x, rect.center().y), 5.0, fade(color, a));
             }
         }
     }
 }
 
-/// Visualises every connection's byte range and how much of it is done.
+/// The ring a live stop sends out: it leaves the dot and fades as it grows, coming in gently so
+/// it doesn't pop on at each turn. One rhythm everywhere; a still dot isn't moving.
+pub fn paint_ring(painter: &Painter, head: Pos2, color: Color32, alpha: f32, time: f64) {
+    if !anim::enabled() {
+        return;
+    }
+    let t = ((time % 2.8) / 2.8) as f32;
+    let glow = 0.32 * (1.0 - t) * (t * 6.0).min(1.0);
+    painter.circle_stroke(head, 5.0 + 4.0 * anim::ease_out_cubic(t), Stroke::new(1.5f32, fade(color, alpha * glow)));
+}
+
+/// Connecting: an empty line with the stop still at its first station, sending out its ring.
+pub fn paint_waiting(painter: &Painter, rect: Rect, color: Color32, track: Color32, time: f64, alpha: f32) {
+    let line = Rect::from_center_size(rect.center(), vec2((rect.width() - 8.0).max(0.0), rect.height().min(4.0)));
+    painter.rect_filled(line, 2.0, fade(track, alpha));
+    let head = pos2(line.left(), line.center().y);
+    paint_ring(painter, head, color, alpha, time);
+    painter.circle_filled(head, 5.0, fade(color, alpha));
+}
+
+/// Work with nothing to measure (checking a link, looking through folders): a stop going to and
+/// fro between two stations. `center` is the middle of the 40 by 10 it takes.
+pub fn paint_shuttle(painter: &Painter, center: Pos2, pal: &Palette, time: f64) {
+    let half = 16.0;
+    painter.rect_filled(Rect::from_center_size(center, vec2(half * 2.0, 4.0)), 2.0, pal.track);
+    for x in [-half, half] {
+        painter.circle_filled(center + vec2(x, 0.0), 3.0, pal.text_dim);
+    }
+    let along = if anim::enabled() {
+        let u = ((time % 2.2) / 2.2) as f32;
+        anim::ease_in_out(if u < 0.5 { u * 2.0 } else { 2.0 - u * 2.0 })
+    } else {
+        0.5
+    };
+    painter.circle_filled(pos2(center.x - half + 2.0 * half * along, center.y), 5.0, pal.accent);
+}
+
+/// Visualises every connection's byte range and how much of it is done: one line, a tick where
+/// each part starts and a stop on each connection at work.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_segments(
     painter: &Painter,
@@ -1288,52 +1321,51 @@ pub fn paint_segments(
     active: bool,
     time: f64,
 ) {
-    painter.rect_filled(rect, 4.0, pal.track);
     let Some(total) = total.filter(|t| *t > 0) else {
         paint_progress(painter, ctx, id, rect, None, pal.accent, pal.track, active, time, 1.0);
         return;
     };
     let mut segs = segments.to_vec();
     segs.sort_by_key(|s| s.start);
-    let clip = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+    let line = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
+    let thin = rect.height() <= 6.0;
+    // Parts closer than this would turn ticks, gaps and stops into noise: then it's one line.
+    let roomy = rect.width() / segs.len().max(1) as f32 >= 24.0;
+    // The thin bar tells parts apart by a gap; the full map by ticks.
+    let gap = if thin && roomy { 3.0 } else { 0.0 };
+    if gap == 0.0 {
+        painter.rect_filled(line, 2.0, pal.track);
+    }
     let to_x = |b: u64| rect.left() + rect.width() * (b.min(total) as f64 / total as f64) as f32;
-    for (i, s) in segs.iter().enumerate() {
+    let span = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, line.top()), pos2(x1.max(x0), line.bottom()));
+    let mut heads = Vec::new();
+    for s in &segs {
         let x0 = to_x(s.start);
         let x1 = to_x(s.end);
         let len = s.end.saturating_sub(s.start).max(1);
         let target = (s.downloaded as f64 / len as f64).min(1.0) as f32;
         let f = anim::smooth_live(ctx, id.with(s.start), target, 6.0);
-        // The accent, like everything that is downloading; neighbours alternate a touch lighter.
-        let col = lerp_color(pal.accent, Color32::WHITE, if i % 2 == 0 { 0.0 } else { 0.14 });
-        let fill = Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + (x1 - x0) * f, rect.bottom()));
-        clip.rect_filled(fill, 0.0, col);
-        // A part that just finished flashes once.
-        let done_at = ctx.data_mut(|d| {
-            let st = d.get_temp_mut_or_insert_with(id.with(("seg_done", s.start)), || (s.is_done(), f64::NEG_INFINITY));
-            if s.is_done() && !st.0 {
-                st.1 = time;
-            }
-            st.0 = s.is_done();
-            st.1
-        });
-        let flash = 1.0 - ((time - done_at) / 0.6).clamp(0.0, 1.0) as f32;
-        if flash > 0.0 && anim::enabled() {
-            clip.rect_filled(fill, 0.0, fade(Color32::WHITE, 0.55 * flash));
-            ctx.request_repaint();
+        if gap > 0.0 {
+            painter.rect_filled(span(x0, x1 - gap), 0.0, pal.track);
         }
-        if active && !s.is_done() && f > 0.0 {
-            let pulse = 0.5 + 0.5 * ((time * 5.0 + i as f64 * 0.7).sin() as f32);
-            clip.rect_filled(
-                Rect::from_min_max(pos2(fill.right() - 2.0, rect.top()), pos2(fill.right() + 1.0, rect.bottom())),
-                0.0,
-                fade(Color32::WHITE, 0.35 + 0.55 * pulse),
-            );
-        }
-        if i > 0 {
-            clip.vline(x0, rect.y_range(), Stroke::new(1.5f32, pal.surface));
+        let head = x0 + (x1 - x0) * f;
+        painter.rect_filled(span(x0, head.min(x1 - gap)), 0.0, pal.accent);
+        if active && !s.is_done() && s.downloaded > 0 {
+            heads.push(pos2(head, line.center().y));
         }
     }
-    painter.rect_stroke(rect, 4.0, Stroke::new(1.0f32, pal.border), StrokeKind::Outside);
+    if thin || !roomy {
+        return;
+    }
+    for x in segs.iter().map(|s| to_x(s.start)).chain([rect.right()]) {
+        let c = pos2(x, line.center().y);
+        painter.rect_filled(Rect::from_center_size(c, vec2(4.0, 12.0)), 0.0, pal.surface);
+        painter.rect_filled(Rect::from_center_size(c, vec2(2.0, 12.0)), 0.0, pal.text_faint);
+    }
+    for (i, head) in heads.into_iter().enumerate() {
+        paint_ring(painter, head, pal.accent, 1.0, time + i as f64 * 0.3);
+        painter.circle_filled(head, 5.0, pal.accent);
+    }
 }
 
 /// Scrolling speed graph. New samples slide in from the right continuously.
@@ -1468,20 +1500,7 @@ pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, con
     if more_down < 0.01 {
         return;
     }
-    let now = ctx.input(|i| i.time);
-    // The bobbing is a hint, then the arrow rests: as long as it moves, the window is redrawn
-    // at the full rate. It moves again under the pointer.
-    let key = id.with("bob");
-    let pass = ctx.cumulative_pass_nr();
-    // Not drawn on this pass or the one before: the arrow has just appeared.
-    let mut until = match ctx.data(|d| d.get_temp::<(u64, f64)>(key)) {
-        Some((seen, until)) if seen + 1 >= pass => until,
-        _ => now + BOB_SECONDS,
-    };
-    let moving = anim::enabled() && now < until;
-    let amp = anim::smooth(&ctx, key.with("amp"), if moving { 1.0 } else { 0.0 }, 6.0);
-    let bob = if anim::enabled() { ((now * 2.4).sin() as f32) * 1.5 * amp } else { 0.0 };
-    let c = pos2(view.left() + band_w / 2.0, arrow_y + bob * more_down);
+    let c = pos2(view.left() + band_w / 2.0, arrow_y);
     // Outside the view the arrow must not be clipped to it.
     let painter = ui.painter().clone();
     let r = ui.interact(Rect::from_center_size(c, vec2(26.0, 26.0)), id.with("btn"), Sense::click());
@@ -1489,7 +1508,7 @@ pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, con
     let hover = anim::bool_anim(&ctx, r.id.with("h"), r.hovered(), 16.0);
     let plate = Rect::from_center_size(c, vec2(22.0, 22.0));
     painter.rect_filled(plate, RADIUS, fade(lerp_color(pal.surface2, pal.accent, 0.18 + 0.22 * hover), more_down));
-    painter.rect_stroke(plate, RADIUS, Stroke::new(1.0f32, fade(pal.border, more_down)), StrokeKind::Inside);
+    painter.rect_stroke(plate, RADIUS, Stroke::new(2.0f32, fade(pal.border, more_down)), StrokeKind::Inside);
     if r.has_focus() {
         focus_ring(&painter, plate, RADIUS, pal);
     }
@@ -1504,17 +1523,7 @@ pub fn scroll_cue(ui: &Ui, pal: &Palette, id: Id, view: Rect, offset_y: f32, con
         let y = (offset_y + view.height() * 0.8).min(content_h - view.height()).max(0.0);
         ctx.data_mut(|d| d.insert_temp(id.with("jump"), y));
     }
-    if r.hovered() {
-        until = until.max(now + 0.5);
-    }
-    ctx.data_mut(|d| d.insert_temp(key, (pass, until)));
-    if anim::enabled() && now < until {
-        anim::request_live_frame(&ctx);
-    }
 }
-
-/// How long a scroll cue's arrow bobs after it appears.
-const BOB_SECONDS: f64 = 3.0;
 
 /// `text` shortened in the middle with "…" to fit `max_w` at `size`, so its end (a file name)
 /// stays visible.
@@ -1647,8 +1656,7 @@ pub fn paint_graph(painter: &Painter, ctx: &Context, id: Id, rect: Rect, g: Grap
                 1.0
             };
             let head = pos2(plot.right(), mix(a.y, b.y, t));
-            let pulse = ((time * 1.4) % 1.0) as f32;
-            dot(painter, head, 3.0 + 8.0 * pulse, fade(pal.accent, 0.35 * (1.0 - pulse)));
+            paint_ring(painter, head, pal.accent, 1.0, time);
             dot(painter, head, 3.5, pal.accent);
         }
 
@@ -1693,20 +1701,6 @@ pub fn paint_graph(painter: &Painter, ctx: &Context, id: Id, rect: Rect, g: Grap
     let mut said = vec![tr("graph.label").to_string(), latest, peak_text, limit_text.unwrap_or_default()];
     said.retain(|s| !s.is_empty());
     said.join(", ")
-}
-
-pub fn paint_spinner(painter: &Painter, center: Pos2, radius: f32, color: Color32, time: f64) {
-    let t = time as f32;
-    let start = t * 4.5;
-    let sweep = 1.6 + 0.9 * (t * 2.2).sin();
-    let n = 28;
-    let pts: Vec<Pos2> = (0..=n)
-        .map(|i| {
-            let a = start + sweep * i as f32 / n as f32;
-            center + vec2(a.cos(), a.sin()) * radius
-        })
-        .collect();
-    painter.add(Shape::line(pts, Stroke::new(2.5f32, color)));
 }
 
 /// Status badge with a dot; the dot emits a pulse ring when `pulse` is Some(0..1).

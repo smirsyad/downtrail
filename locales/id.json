@@ -606,6 +606,8 @@
   "err.drive_page": "Google Drive mengubah halaman unduhannya; kirim tautan dari peramban saja",
   "set.silent": "Mulai unduhan dari peramban tanpa bertanya",
   "set.silent_sub": "Satu tautan setiap kali, hanya dari ekstensi Downtrail, ke folder biasa. Beberapa tautan, tautan yang sudah ada di daftar, dan tautan dari halaman web tetap membuka dialog Unduhan baru.",
+  "set.cli_start": "Izinkan baris perintah memulai unduhan tanpa bertanya",
+  "set.cli_start_sub": "Untuk skrip: --start menambahkan tautan tanpa dialog. Jika mati, dialog Unduhan baru dibuka. Saat Downtrail terbuka, integrasi peramban harus aktif untuk menerima tautan.",
   "toast.started": "Dimulai: {name}",
   "set.zoom": "Ukuran antarmuka",
   "set.zoom_keys": "Ctrl + / Ctrl − / Ctrl 0",

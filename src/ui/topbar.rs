@@ -76,11 +76,9 @@ impl App {
                 self.settings = s;
             }
             self.was_running = cache.any_running;
-            let mut logo_dy = logo_dy;
             if let Some(d) = self.done_at {
                 let t = anim::progress(now, d, 0.9);
                 if t < 1.0 {
-                    logo_dy -= 7.0 * (t * std::f32::consts::PI).sin() * (1.0 - t);
                     p.circle_stroke(logo.center(), 15.0 + 16.0 * t, Stroke::new(2.0 * (1.0 - t), fade(pal.success, 0.7 * (1.0 - t))));
                     ctx.request_repaint();
                 } else {
@@ -247,17 +245,6 @@ impl App {
                         queue_chip(ui, pal, Id::new("tb_queue"), icon, label.as_deref(), &tip, q.active, a)
                     })
                     .inner;
-                if q.active && cache.any_running && anim::enabled() {
-                    // A ring pulses while the queue runs.
-                    let t = ((ctx.input(|i| i.time) * 0.8) % 1.0) as f32;
-                    ui.painter().rect_stroke(
-                        resp.rect.expand(1.0 + 3.0 * t),
-                        // Follows the button's corner, which grows with the ring.
-                        widgets::RADIUS + 1.0 + 3.0 * t,
-                        Stroke::new(1.5f32, fade(pal.accent, 0.5 * (1.0 - t) * a)),
-                        StrokeKind::Outside,
-                    );
-                }
                 if resp.clicked() && show {
                     self.actions.push(if q.active { Action::StopQueue(q.id) } else { Action::StartQueue(q.id) });
                 }
@@ -636,11 +623,11 @@ impl App {
         let mut right_start: f32;
         // Integration: dot and text (dot only in narrow windows); click for settings or retry.
         {
-            let (col, text, pulse, failed) = match self.engine.integration_state() {
-                IntegrationState::Listening(p) => (pal.success, trf("sb.int_on", &[("port", &p)]), true, false),
-                IntegrationState::Starting => (pal.warning, tr("sb.int_starting").to_string(), true, false),
-                IntegrationState::Disabled => (pal.text_faint, tr("sb.int_off").to_string(), false, false),
-                IntegrationState::Failed(e) => (pal.danger, trf("sb.int_error", &[("error", &e)]), false, true),
+            let (col, text, failed) = match self.engine.integration_state() {
+                IntegrationState::Listening(p) => (pal.success, trf("sb.int_on", &[("port", &p)]), false),
+                IntegrationState::Starting => (pal.warning, tr("sb.int_starting").to_string(), false),
+                IntegrationState::Disabled => (pal.text_faint, tr("sb.int_off").to_string(), false),
+                IntegrationState::Failed(e) => (pal.danger, trf("sb.int_error", &[("error", &e)]), true),
             };
             let tip = match self.engine.integration_state() {
                 IntegrationState::Listening(p) => {
@@ -663,11 +650,6 @@ impl App {
             let dc = pos2(r.left() + 4.0, mid);
             if !narrow {
                 painter.galley(pos2(r.left() + 13.0, top), g, pal.text_dim);
-            }
-            // The ring pulses only while downloads keep the app redrawing anyway.
-            if pulse && cache.any_running && anim::enabled() {
-                let p = ((now * 0.8) % 1.0) as f32;
-                widgets::dot(&painter, dc, 3.5 + 5.0 * p, fade(col, 0.4 * (1.0 - p)));
             }
             widgets::dot(&painter, dc, 3.5, col);
             rx = r.left() - 18.0;

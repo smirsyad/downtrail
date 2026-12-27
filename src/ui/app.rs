@@ -10,7 +10,7 @@ use crate::engine::{AddOptions, Engine, Event, StateTrouble};
 use crate::i18n::{self, tr, trf, Language};
 use crate::model::*;
 use crate::util;
-use egui::{pos2, vec2, Color32, Context, Frame, Id, Key, LayerId, Margin, Order, Rect, Stroke, StrokeKind, ViewportCommand};
+use egui::{pos2, vec2, Color32, Context, Frame, Id, Key, LayerId, Margin, Order, Rect, Stroke, ViewportCommand};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) const SIDEBAR_W: f32 = 228.0;
@@ -338,7 +338,7 @@ pub struct App {
 impl App {
     /// `start_in_tray`: launched at sign-in with "Start minimized" on.
     /// `links`: from the command line; they open in the New download dialog once the window is up.
-    pub fn new(cc: &eframe::CreationContext<'_>, engine: Engine, start_in_tray: bool, links: Vec<String>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, engine: Engine, start_in_tray: bool, links: Vec<String>, command: Option<u32>) -> Self {
         crate::perf::note("startup: creating the app (window and renderer are up)");
         if let Some(rs) = &cc.wgpu_render_state {
             let i = rs.adapter.get_info();
@@ -396,7 +396,7 @@ impl App {
             crate::win32::on_session_end(move || super::tray::quit_now(&engine));
         }
         // Jump-list tasks (also one this copy was started with) and the taskbar preview buttons.
-        let commands = std::sync::Arc::new(std::sync::Mutex::new(crate::cli_command().into_iter().collect::<Vec<u32>>()));
+        let commands = std::sync::Arc::new(std::sync::Mutex::new(command.into_iter().collect::<Vec<u32>>()));
         {
             let (commands, engine, ctx) = (commands.clone(), engine.clone(), cc.egui_ctx.clone());
             crate::win32::on_command(move |c| {
@@ -713,6 +713,12 @@ impl App {
         self.add_dialog = Some(AddDialog::new(text, name, headers, &self.settings, queue));
     }
 
+    /// The queue `--queue` named, if there is one of that name.
+    fn cli_queue(&self, cli: Option<&crate::cli::CliAdd>) -> Option<u64> {
+        let wanted = cli?.queue.as_ref()?.to_lowercase();
+        self.engine.queues().iter().find(|q| q.name.to_lowercase() == wanted || q.display_name().to_lowercase() == wanted).map(|q| q.id)
+    }
+
     /// The queue the toolbar's queue button controls: the one in view, else the main queue.
     pub(crate) fn target_queue(&self) -> Option<&Queue> {
         let id = match self.filter {
@@ -918,22 +924,33 @@ impl App {
                 Event::SchedulerStopped(name) => {
                     self.toasts.push(trf("toast.sched_stopped", &[("name", &name)]), ToastKind::Info, now)
                 }
-                Event::AddRequest { urls, name, headers, checksum, checksums, silent: true, title, .. } if urls.len() == 1 => {
-                    // Settings → Integration: one link from the extension starts at once, as the
-                    // dialog would have added it, with Undo on the toast.
-                    let queue = match self.filter {
+                Event::AddRequest { urls, name, headers, checksum, checksums, silent: true, title, cli, .. } if urls.len() == 1 => {
+                    // Settings → Integration: one link from the extension (or `--start`) starts
+                    // at once, as the dialog would have added it, with Undo on the toast.
+                    let named = self.cli_queue(cli.as_ref());
+                    // A queue that isn't there: ask, rather than start it somewhere else.
+                    if let (Some(c), None) = (cli.as_ref().filter(|c| c.queue.is_some()), named) {
+                        self.open_add(urls.join("\n"), name, headers);
+                        if let Some(d) = self.add_dialog.as_mut() {
+                            d.apply_cli(c, None);
+                        }
+                        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                        ctx.send_viewport_cmd(ViewportCommand::Focus);
+                        continue;
+                    }
+                    let queue = named.unwrap_or(match self.filter {
                         Filter::Queue(q) => q,
                         _ => MAIN_QUEUE,
-                    };
+                    });
                     let _ = checksums;
                     let url = urls.into_iter().next().unwrap_or_default();
-                    if let AddResult::Add(mut req) = AddDialog::quick(url, name, headers, checksum, &self.settings, queue) {
+                    if let AddResult::Add(mut req) = AddDialog::quick(url, name, headers, checksum, &self.settings, queue, cli.as_ref()) {
                         req.silent = true;
                         req.page_title = title;
                         self.actions.push(Action::Add(req));
                     }
                 }
-                Event::AddRequest { urls, name, headers, checksum, checksums, page, silent: _, unchecked, title } => {
+                Event::AddRequest { urls, name, headers, checksum, checksums, page, silent: _, unchecked, title, cli } => {
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                     let fresh = !self.add_dialog.as_ref().is_some_and(|d| d.open);
@@ -954,6 +971,10 @@ impl App {
                         if !checksums.is_empty() {
                             d.set_page_checksums(checksums);
                         }
+                    }
+                    let queue = self.cli_queue(cli.as_ref());
+                    if let (true, Some(c), Some(d)) = (fresh, cli.as_ref(), self.add_dialog.as_mut()) {
+                        d.apply_cli(c, queue);
                     }
                 }
             }
@@ -1161,21 +1182,32 @@ impl App {
         let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("drop_overlay")));
         let screen = ctx.screen_rect();
         painter.rect_filled(screen, 0.0, anim::fade(pal.bg, 0.82 * t));
-        // A dashed border that marches around the window.
-        dashed_border(&painter, screen.shrink(12.0), if anim::enabled() { now } else { 0.0 }, Stroke::new(2.0f32, anim::fade(pal.accent, t)));
+        // Where a drop would land: a still dashed edge around the window.
+        dashed_border(&painter, screen.shrink(12.0), Stroke::new(2.0f32, anim::fade(pal.accent, t)));
         let c = screen.center();
-        let card = Rect::from_center_size(c, vec2(380.0, 176.0) * anim::mix(0.94, 1.0, t));
-        painter.rect_filled(card.translate(vec2(0.0, 6.0)), 6.0,anim::fade(pal.shadow, 0.5 * t));
+        // A station sign like every dialog: dark header, route stripe.
+        let card = Rect::from_center_size(c, vec2(380.0, 200.0) * anim::mix(0.94, 1.0, t));
+        painter.rect_filled(card.translate(vec2(0.0, 6.0)), 6.0, anim::fade(pal.shadow, 0.5 * t));
         painter.rect_filled(card, 6.0, anim::fade(pal.surface, t));
-        painter.rect_stroke(card, 6.0, Stroke::new(1.0f32, anim::fade(pal.border, t)), StrokeKind::Inside);
-        let bounce = if anim::enabled() { -6.0 * ((now * 3.2).sin().abs() as f32) } else { 0.0 };
-        let logo = Rect::from_center_size(pos2(c.x, card.top() + 54.0 + bounce), vec2(52.0, 52.0));
-        // The logo streams as if downloading while something hovers over the window.
-        super::widgets::paint_logo(&painter, logo, now, t);
+        let sign = super::theme::on_sign(pal);
+        let band = Rect::from_min_size(card.min, vec2(card.width(), 44.0));
+        painter.rect_filled(band, egui::CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 }, anim::fade(super::theme::SIGN_BAND, t));
+        painter.rect_filled(Rect::from_min_size(band.left_bottom(), vec2(card.width(), 3.0)), 0.0, anim::fade(sign.accent, t));
         let n = crate::dropzone::hover_count();
         let title = if n > 1 { trf("drop.title_n", &[("n", &n)]) } else { tr("drop.title").to_string() };
-        super::widgets::paint_text(&painter, pos2(c.x, card.top() + 108.0), egui::Align2::CENTER_CENTER, &title, 20.0, anim::fade(pal.text, t), card.width() - 32.0);
-        super::widgets::paint_text(&painter, pos2(c.x, card.top() + 136.0), egui::Align2::CENTER_CENTER, tr("drop.sub"), 12.5, anim::fade(pal.text_dim, t), card.width() - 32.0);
+        super::widgets::paint_text(&painter, band.center(), egui::Align2::CENTER_CENTER, &title, 16.0, anim::fade(sign.text, t), card.width() - 32.0);
+        // A stop rides down the line into the icon, as on the empty list.
+        let logo = Rect::from_center_size(pos2(c.x, card.top() + 134.0), vec2(52.0, 52.0));
+        let top = band.bottom() + 10.0;
+        painter.rect_filled(Rect::from_min_max(pos2(c.x - 2.0, top), pos2(c.x + 2.0, logo.top() + 4.0)), 0.0, anim::fade(pal.accent, t));
+        if anim::enabled() {
+            let ph = ((now * 0.45) % 1.0) as f32;
+            let y = egui::lerp(top..=logo.top(), anim::ease_in_out(ph));
+            painter.circle_filled(pos2(c.x, y), 5.0, anim::fade(pal.accent, t * (ph * std::f32::consts::PI).sin()));
+        }
+        // The logo streams as if downloading while something hovers over the window.
+        super::widgets::paint_logo(&painter, logo, now, t);
+        super::widgets::paint_text(&painter, pos2(c.x, card.top() + 180.0), egui::Align2::CENTER_CENTER, tr("drop.sub"), 12.5, anim::fade(pal.text_dim, t), card.width() - 32.0);
         anim::request_frame(ctx);
     }
 
@@ -2023,6 +2055,9 @@ impl eframe::App for App {
                         self.actions.push(Action::OpenAdd);
                     }
                 }
+                // Only here when this copy was started with it (`--resume-all`).
+                command::PAUSE_ALL => self.engine.pause_all(),
+                command::RESUME_ALL => self.engine.resume_all(),
                 command::OPEN_FOLDER => {
                     let dir = self.settings.download_dir.clone();
                     let _ = std::fs::create_dir_all(&dir);
@@ -2039,6 +2074,22 @@ impl eframe::App for App {
         crate::perf::time("ui.view",|| cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), &self.queues, now));
         self.shortcuts(ctx, &cache);
         self.command_palette(ctx, &pal, &cache);
+
+        // While a dialog is open the backdrop stops the pointer and Tab, but a screen reader can
+        // ask for any button by name. Its requests are held back from the window's own panels
+        // and handed on to what is drawn after them: the dialog.
+        let mut held = Vec::new();
+        if ctx.memory(|m| m.top_modal_layer().is_some()) {
+            ctx.input_mut(|i| {
+                i.events.retain(|e| {
+                    let asked = matches!(e, egui::Event::AccessKitActionRequest(_));
+                    if asked {
+                        held.push(e.clone());
+                    }
+                    !asked
+                })
+            });
+        }
 
         egui::TopBottomPanel::top("topbar")
             .exact_height(if compact { 46.0 } else { 52.0 })
@@ -2067,6 +2118,7 @@ impl eframe::App for App {
             .frame(Frame::default().fill(pal.bg))
             .show(ctx, |ui| crate::perf::time("ui.list", || self.list(ui, &pal, &cache)));
 
+        ctx.input_mut(|i| i.events.append(&mut held));
         self.dialogs(ctx, &pal, &cache);
         if let Some(links) = crate::notify::take_offer() {
             self.open_add(links, None, Headers::new());
@@ -2203,13 +2255,12 @@ impl eframe::App for App {
     }
 }
 
-/// A dashed rectangle whose dashes march along its edge as `time` advances.
-fn dashed_border(p: &egui::Painter, r: Rect, time: f64, stroke: Stroke) {
+/// A dashed rectangle.
+fn dashed_border(p: &egui::Painter, r: Rect, stroke: Stroke) {
     let (dash, gap) = (14.0f32, 10.0f32);
     let period = dash + gap;
-    let offset = ((time * 40.0) as f32) % period;
     let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-    let mut walked = -offset;
+    let mut walked = 0.0f32;
     for w in corners.windows(2) {
         let (a, b) = (w[0], w[1]);
         let len = a.distance(b);

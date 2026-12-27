@@ -9,24 +9,24 @@
 
 ## 下载
 
-适用于 Windows 10 和 11（x64）的 Downtrail 0.5.3。
+适用于 Windows 10 和 11（x64）的 Downtrail 0.5.4。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.3/Downtrail-0.5.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.3/Downtrail-0.5.3-setup-x64.exe">安装程序</a></b><br>
-      <sub>8.3 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.4/Downtrail-0.5.4-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.4/Downtrail-0.5.4-setup-x64.exe">安装程序</a></b><br>
+      <sub>8.4 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.3/Downtrail-0.5.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.3/Downtrail-0.5.3-windows-x64.zip">便携 zip</a></b><br>
-      <sub>9.2 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.4/Downtrail-0.5.4-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.4/Downtrail-0.5.4-windows-x64.zip">便携 zip</a></b><br>
+      <sub>9.3 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
-      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.3/downtrail-extension-chrome-0.1.14.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.4/downtrail-extension-chrome-0.1.14.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
     </td>
   </tr>
 </table>
@@ -116,7 +116,7 @@
 **Chrome / Edge / Brave**
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.3/downtrail-extension-chrome-0.1.14.zip)，或者使用仓库中的 `extension` 文件夹。
+3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.4/downtrail-extension-chrome-0.1.14.zip)，或者使用仓库中的 `extension` 文件夹。
 4. 将 Downtrail 图标固定到工具栏。
 
 **Firefox**
@@ -159,7 +159,11 @@
 Downtrail.exe --add https://example.com/file.zip      # 一个链接（重复 --add 可添加更多）
 Downtrail.exe links.txt                               # 文本文件或 .url 快捷方式中的所有链接
 curl -X POST http://127.0.0.1:15160/add -d '{"url":"https://example.com/file.zip"}'
+Downtrail.exe https://example.com/file.zip --start --folder D:\Backups --name nightly.zip
+Downtrail.exe --pause-all                             # 或 --resume-all
 ```
+
+链接可用的选项：`--folder`、`--name`、`--queue`、`--connections`（1 到 32）、`--checksum` 和 `--start`。开启 **设置 → 集成 → 允许命令行不经询问直接开始下载** 后，`--start` 会跳过“新建下载”对话框。选项错误时以代码 2 退出。
 
 如果 Downtrail 已在运行，链接会发送给它；否则它会启动并在“新建下载”对话框中显示这些链接。安装程序还会把 Downtrail 添加到资源管理器的 **发送到** 菜单（选择 `.url` 快捷方式或链接列表 → 发送到 → Downtrail）。
 

@@ -66,7 +66,7 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
   CJK fonts behind it. Semibold for button labels, titles, the chosen item and the wordmark.
 - Sizes: 14 body, 12 to 12.5 secondary and pills, 16 dialog titles (on the dark sign header), 13
   group titles. No monospace except for hashes and links in the log.
-- Section labels are sentence case, never uppercase. A group title in a dialog has a 4 px line
+- Section labels are sentence case, never uppercase. A group title in a dialog has a 2 px line
   running on from it.
 
 ## Shape and depth
@@ -75,7 +75,8 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
   square corners. Stations are round.
 - **Borders:** 2 px on controls.
 - **Buttons** are sign plates. Main actions (add, resume, pause, start queue, delete) carry their
-  pictogram in a divided cell. Hover runs a route stripe along the bottom; pressed darkens.
+  pictogram in a cell of its own, set off by a short divider that stops clear of the edges (a full
+  one reads as a second button). Hover runs a route stripe along the bottom; pressed darkens.
 - **Switches** are a line with two stops, with the word On or Off beside it. A choice of two to four
   is a line map with a station for each.
 - **Checkboxes** are square signs with a tick, or a bar when only some are picked. **Number fields**
@@ -124,7 +125,10 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | Motion | Why |
 |---|---|
 | Streaks behind the logo | Shows that something is downloading, and how fast |
-| Ring pulsing from the head of a running progress line | Separates "running" from "paused at the same %" |
+| Ring pulsing from a live stop (progress line, parts map, speed graph), one rhythm everywhere | Separates "running" from "paused at the same %" |
+| A stop waiting at the start of an empty line | Connecting: nothing has arrived yet |
+| A stop riding the line, or going between two stations | Work with nothing to measure: size unknown, link being checked |
+| A stop riding down into the icon (empty list, drag over the window) | Shows where a download will go |
 | Dialog grows from where it was opened, and fades | Shows what opened it; closing returns it there |
 | New download flies from the button to its row | Shows where it went in a long list |
 | Removed rows fly to the bin, rows glide on sort or filter | Keeps your place; shows what changed |
