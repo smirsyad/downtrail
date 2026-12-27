@@ -212,7 +212,11 @@ impl App {
                     // Under the name: running, when it starts, or its limit.
                     let sub = if q.active {
                         let running = cache.rows.iter().filter(|r| r.running && r.rec.queue_id == Some(q.id)).count();
-                        Some(trf("q.sub_running", &[("n", &running), ("max", &q.max_concurrent.max(1))]))
+                        Some(if q.drain {
+                            trf("q.sub_draining", &[("n", &running)])
+                        } else {
+                            trf("q.sub_running", &[("n", &running), ("max", &q.max_concurrent.max(1))])
+                        })
                     } else if q.schedule.enabled {
                         Some(trf("q.sub_starts", &[("time", &format!("{:02}:{:02}", q.schedule.start_h, q.schedule.start_m))]))
                     } else if q.speed_limit_kbps > 0 {
@@ -463,6 +467,14 @@ impl App {
                 widgets::paint_icon_anim(&painter, c, 13.0, icon, fade(lerp_color(pal.text, pal.on_accent, bh), a), bh, 0.0);
                 if b.clicked() {
                     self.actions.push(if running { Action::StopQueue(qid) } else { Action::StartQueue(qid) });
+                }
+                if running {
+                    b.context_menu(|ui| {
+                        if ui.button(tr("q.drain")).clicked() {
+                            self.actions.push(Action::DrainQueue(qid));
+                            ui.close_menu();
+                        }
+                    });
                 }
             }
         }

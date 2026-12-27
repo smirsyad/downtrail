@@ -761,10 +761,14 @@ pub type Star = (f32, f32, f32, f32);
 /// and by the About logo's easter egg; both fade the painter out and then clear `stars` to end it.
 #[allow(clippy::too_many_arguments)]
 pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, tint: Color32, stars: &mut Vec<Star>, seed: &mut u64, target: usize, warp: f32, source: f32) {
+    // With Reduce motion there is no field at all: a frozen star is just a speck.
+    if !anim::enabled() {
+        stars.clear();
+        return;
+    }
     if target == 0 && stars.is_empty() {
         return;
     }
-    let moving = anim::enabled();
     let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.05);
     let mut rnd = || {
         // xorshift64*
@@ -796,12 +800,9 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, tint: Color
     let mut keep = Vec::with_capacity(stars.len());
     let mut draws: Vec<(f32, Shape)> = Vec::with_capacity(stars.len() * 2);
     for &(a, d0, size, z) in stars.iter() {
-        let mut d = d0;
-        if moving {
-            // Faster further out, like perspective, and faster the nearer the star; at least
-            // a slow drift.
-            d += (0.12 + 1.6 * warp) * dt * (0.25 + d) * size * (0.35 + 1.3 * z);
-        }
+        // Faster further out, like perspective, and faster the nearer the star; at least a
+        // slow drift.
+        let d = d0 + (0.12 + 1.6 * warp) * dt * (0.25 + d0) * size * (0.35 + 1.3 * z);
         // A star's angle (-0.65..0.65) picks its place on the source line, end to end, and
         // how steeply it fans out from there (up to 15 degrees: any more and most leave the
         // short band before they've crossed much of it).
@@ -815,7 +816,7 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, tint: Color
             continue;
         }
         // Streaks from the start, longer the further out.
-        let len = if moving { (2.0 + 26.0 * warp) * (d + 0.15) * size * (0.35 + 1.15 * z) } else { 0.0 };
+        let len = (2.0 + 26.0 * warp) * (d + 0.15) * size * (0.35 + 1.15 * z);
         let tail = head - dir * len;
         let col = lerp_color(tint, haze, 0.45 * (1.0 - z));
         // Fully lit as soon as it clears the logo, fuller the nearer; never solid behind text.
@@ -844,7 +845,7 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, tint: Color
     draws.sort_by(|a, b| a.0.total_cmp(&b.0));
     clip.extend(draws.into_iter().map(|(_, s)| s));
     *stars = keep;
-    if moving && !stars.is_empty() {
+    if !stars.is_empty() {
         anim::request_live_frame(ctx);
     }
 }
@@ -1222,8 +1223,97 @@ pub fn paint_tick(painter: &Painter, c: Pos2, size: f32, color: Color32) {
     painter.add(Shape::line(pts, Stroke::new((size * 0.18).max(1.0), color)));
 }
 
-/// Progress as a route: a thin line with smoothed fill and a station dot at its head, which
-/// sends out a ring while active; an indeterminate sweep when the total size is unknown.
+/// What a progress line shows besides how far it is.
+#[derive(Clone, Copy)]
+pub struct Look {
+    /// Pixels per second the chevrons run along the filled part; 0 for none.
+    pub pace: f32,
+    /// The colour behind the bar, which the chevrons are drawn in.
+    pub hole: Color32,
+    /// 0..1: how far the line has come apart ahead of a failed download's stop.
+    pub broken: f32,
+}
+
+/// How fast the chevrons run for a download at `speed` bytes a second. By the logarithm, so
+/// 200 KB/s and 2 MB/s look as different as 2 MB/s and 20 MB/s.
+pub fn flow_pace(speed: f64) -> f32 {
+    if speed <= 0.0 {
+        return 0.0;
+    }
+    12.0 + 60.0 * ((speed / 50_000.0).max(1.0).log10() as f32 / 2.6).min(1.0)
+}
+
+/// The bar inside the room a progress column gives it: drawn in from the ends, so the ring
+/// of an arrival has room at 100%.
+fn progress_line(rect: Rect) -> Rect {
+    Rect::from_center_size(rect.center(), vec2((rect.width() - 8.0).max(0.0), rect.height().min(6.0)))
+}
+
+/// Corner radius of a progress bar: barely rounded, like the rest of the signs.
+const BAR_RADIUS: f32 = 2.0;
+
+/// Small direction chevrons, as on a station sign, running along the filled part of a running
+/// bar.
+fn paint_flow(painter: &Painter, ctx: &Context, id: Id, fill: Rect, pace: f32, color: Color32) {
+    const EVERY: f32 = 14.0;
+    if pace <= 0.0 || !anim::enabled() {
+        return;
+    }
+    // The distance run is kept, not worked out from the clock, so a change of speed
+    // doesn't make the chevrons jump.
+    let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 1.0 / 20.0);
+    let phase = ctx.data_mut(|d| {
+        let v: &mut f32 = d.get_temp_mut_or_default(id);
+        *v = (*v + pace * dt) % EVERY;
+        *v
+    });
+    let clipped = painter.with_clip_rect(fill.intersect(painter.clip_rect()));
+    let (mid, rise) = (fill.center().y, fill.height() / 2.0);
+    let mut x = fill.left() + phase - EVERY;
+    while x < fill.right() {
+        let chevron = vec![pos2(x, mid - rise), pos2(x + 3.0, mid), pos2(x, mid + rise)];
+        clipped.add(Shape::line(chevron, Stroke::new(1.6f32, color)));
+        x += EVERY;
+    }
+    anim::request_live_frame(ctx);
+}
+
+/// Seconds since a download whose line was on screen finished; None if it was already finished
+/// when first drawn, so opening the list replays nothing.
+pub fn since_finished(ctx: &Context, id: Id, finished: bool, time: f64) -> Option<f32> {
+    let at = ctx.data_mut(|d| {
+        let (was, at) = d.get_temp_mut_or_insert_with(id, || (finished, f64::NEG_INFINITY));
+        if finished && !*was {
+            *at = time;
+        }
+        *was = finished;
+        *at
+    });
+    (finished && at.is_finite()).then(|| (time - at) as f32)
+}
+
+/// How long `paint_arrival` takes.
+pub const ARRIVAL: f32 = 1.3;
+
+/// A download arriving, `since` seconds after it finished: the bar runs the last stretch to
+/// the end, one outline spreads from it, and it fades.
+pub fn paint_arrival(painter: &Painter, rect: Rect, color: Color32, track: Color32, since: f32, alpha: f32) {
+    let line = progress_line(rect);
+    let alpha = alpha * (1.0 - ((since - 0.9) / (ARRIVAL - 0.9)).clamp(0.0, 1.0));
+    let run = anim::ease_out_cubic((since / 0.3).min(1.0));
+    let fill = Rect::from_min_max(line.min, pos2(line.left() + line.width() * (0.85 + 0.15 * run), line.bottom()));
+    painter.rect_filled(line, BAR_RADIUS, fade(track, alpha));
+    painter.rect_filled(fill, BAR_RADIUS, fade(color, alpha));
+    let ring = (since - 0.3) / 0.55;
+    if (0.0..1.0).contains(&ring) {
+        let out = 4.0 * anim::ease_out_cubic(ring);
+        painter.rect_stroke(line.expand(out), BAR_RADIUS + out,Stroke::new(1.5f32, fade(color, alpha * (1.0 - ring) * 0.7)), egui::StrokeKind::Middle);
+    }
+}
+
+/// A progress bar with a smoothed fill and no handle, so it can't be taken for a slider.
+/// Chevrons run along it while it downloads; a stopped one is left as an outline, and
+/// picking it up again sends a light along it. An unknown size is a short stretch sliding by.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_progress(
     painter: &Painter,
@@ -1236,35 +1326,64 @@ pub fn paint_progress(
     active: bool,
     time: f64,
     alpha: f32,
+    look: Look,
 ) {
-    // A line a little thinner than the room given, so the dot stands proud of it.
-    // Drawn in from the ends, so the ring has room at 0% and 100% inside the column.
-    let rect = Rect::from_center_size(rect.center(), vec2((rect.width() - 8.0).max(0.0), rect.height().min(4.0)));
-    let rad = (rect.height() / 2.0).min(2.0);
-    painter.rect_filled(rect, rad, fade(track, alpha));
+    let rect = progress_line(rect);
+    let rad = BAR_RADIUS;
     match frac {
         Some(f) => {
             let f = anim::smooth_live(ctx, id, f.clamp(0.0, 1.0), 5.0);
+            // Never narrower than it is tall, so a download just begun still shows.
+            let head = pos2(rect.left() + (rect.width() * f).max(rect.height()), rect.center().y);
+            // A failed download's bar comes apart just past what it got, with a buffer
+            // there, so it reads without the colour.
+            let gap = head.x + 4.0;
+            if look.broken > 0.01 && gap < rect.right() {
+                let on = (gap + 7.0 * look.broken).min(rect.right());
+                painter.rect_filled(Rect::from_min_max(rect.min, pos2(gap, rect.bottom())), rad, fade(track, alpha));
+                painter.rect_filled(Rect::from_min_max(pos2(on, rect.top()), rect.max), rad, fade(track, alpha));
+                painter.rect_filled(Rect::from_center_size(pos2(gap, head.y), vec2(2.0, 10.0 * look.broken)), 0.0, fade(color, alpha));
+            } else {
+                painter.rect_filled(rect, rad, fade(track, alpha));
+            }
+            // Whether it was running when last drawn, and when it last set off again.
+            let resumed = ctx.data_mut(|d| {
+                let (was, at) = d.get_temp_mut_or_insert_with(id.with("was"), || (active, f64::NEG_INFINITY));
+                if active && !*was {
+                    *at = time;
+                }
+                *was = active;
+                (time - *at) as f32 / 0.6
+            });
+            let live = anim::bool_anim(ctx, id.with("live"), active, 10.0);
             if f <= 0.0005 && !active {
                 return;
             }
-            let head = pos2(rect.left() + rect.width() * f, rect.center().y);
-            painter.rect_filled(Rect::from_min_max(rect.min, pos2(head.x, rect.bottom())), rad, fade(color, alpha));
-            if active {
-                paint_ring(painter, head, color, alpha, time);
+            // Stopped: the fill thins to a tint inside an outline.
+            let fill = Rect::from_min_max(rect.min, pos2(head.x, rect.bottom()));
+            painter.rect_filled(fill, rad, fade(color, alpha * mix(0.3, 1.0, live)));
+            if live < 0.99 {
+                painter.rect_stroke(fill, rad, Stroke::new(1.0f32, fade(color, alpha * (1.0 - live))), egui::StrokeKind::Inside);
             }
-            painter.circle_filled(head, 5.0, fade(color, alpha));
+            if active {
+                paint_flow(painter, ctx, id.with("flow"), fill, look.pace, fade(look.hole, alpha * 0.7));
+                if resumed < 1.0 && anim::enabled() {
+                    let x = egui::lerp(fill.left()..=fill.right(), anim::ease_in_out(resumed.max(0.0)));
+                    let light = Rect::from_min_max(pos2(x - 24.0, fill.top()), pos2(x, fill.bottom())).intersect(fill);
+                    painter.rect_filled(light, rad, fade(Color32::WHITE, alpha * 0.45));
+                    anim::request_frame(ctx);
+                }
+            }
         }
         None => {
+            painter.rect_filled(rect, rad, fade(track, alpha));
             if active {
-                // With no end to measure against, a stop rides the line, fading in and out so
-                // the loop has no seam.
-                let t = if anim::enabled() { ((time % 2.2) / 2.2) as f32 } else { 0.5 };
-                let x = rect.left() + rect.width() * anim::ease_in_out(t);
-                let a = alpha * (t * 8.0).min(1.0) * ((1.0 - t) * 8.0).min(1.0);
-                let tail = Rect::from_min_max(pos2((x - 44.0).max(rect.left()), rect.top()), pos2(x, rect.bottom()));
-                painter.rect_filled(tail, rad, fade(color, a * 0.5));
-                painter.circle_filled(pos2(x, rect.center().y), 5.0, fade(color, a));
+                // With no end to measure against, a short stretch slides across, entering and
+                // leaving past the ends so the loop has no seam.
+                let t = if anim::enabled() { ((time % 1.8) / 1.8) as f32 } else { 0.5 };
+                let w = rect.width() * 0.3;
+                let x = egui::lerp(rect.left() - w..=rect.right(), anim::ease_in_out(t));
+                painter.rect_filled(Rect::from_min_max(pos2(x, rect.top()), pos2(x + w, rect.bottom())).intersect(rect), rad, fade(color, alpha));
             }
         }
     }
@@ -1281,13 +1400,40 @@ pub fn paint_ring(painter: &Painter, head: Pos2, color: Color32, alpha: f32, tim
     painter.circle_stroke(head, 5.0 + 4.0 * anim::ease_out_cubic(t), Stroke::new(1.5f32, fade(color, alpha * glow)));
 }
 
-/// Connecting: an empty line with the stop still at its first station, sending out its ring.
+/// Connecting: a call and its answer. A signal leaves the first station, reaches the far one
+/// (the server, still hollow), rings it, and comes back. With motion off only the two
+/// stations are drawn.
 pub fn paint_waiting(painter: &Painter, rect: Rect, color: Color32, track: Color32, time: f64, alpha: f32) {
     let line = Rect::from_center_size(rect.center(), vec2((rect.width() - 8.0).max(0.0), rect.height().min(4.0)));
     painter.rect_filled(line, 2.0, fade(track, alpha));
-    let head = pos2(line.left(), line.center().y);
-    paint_ring(painter, head, color, alpha, time);
-    painter.circle_filled(head, 5.0, fade(color, alpha));
+    let (from, to) = (pos2(line.left(), line.center().y), pos2(line.right(), line.center().y));
+    // Out over the first 45% of the turn, back over the last 45%, a beat at the far end.
+    let u = ((time % 1.8) / 1.8) as f32;
+    let moving = anim::enabled();
+    let tail = (line.width() * 0.3).min(48.0);
+    let signal = |x: f32, behind: f32, strength: f32| {
+        let end = (x + behind).clamp(line.left(), line.right());
+        let span = Rect::from_min_max(pos2(x.min(end), line.top()), pos2(x.max(end), line.bottom()));
+        painter.rect_filled(span, 2.0, fade(color, alpha * strength * 0.55));
+        painter.circle_filled(pos2(x, from.y), 3.5, fade(color, alpha * strength));
+    };
+    if moving && u < 0.45 {
+        let x = egui::lerp(from.x..=to.x, anim::ease_in_out(u / 0.45));
+        signal(x, -tail, 1.0);
+    } else if moving && u >= 0.55 {
+        // The answer is fainter than the call, so the two directions don't read alike.
+        let x = egui::lerp(to.x..=from.x, anim::ease_in_out((u - 0.55) / 0.45));
+        signal(x, tail, 0.7);
+    }
+    // The far station: hollow, filling for a moment as the signal gets there.
+    let hit = if moving && (0.45..0.75).contains(&u) { (u - 0.45) / 0.3 } else { 1.0 };
+    painter.circle_filled(to, 4.0, fade(track, alpha));
+    painter.circle_stroke(to, 4.0, Stroke::new(1.5f32, fade(color, alpha * 0.7)));
+    if hit < 1.0 {
+        painter.circle_filled(to, 4.0, fade(color, alpha * (1.0 - hit)));
+        painter.circle_stroke(to, 4.0 + 5.0 * anim::ease_out_cubic(hit), Stroke::new(1.5f32, fade(color, alpha * 0.5 * (1.0 - hit))));
+    }
+    painter.circle_filled(from, 5.0, fade(color, alpha));
 }
 
 /// Work with nothing to measure (checking a link, looking through folders): a stop going to and
@@ -1322,7 +1468,7 @@ pub fn paint_segments(
     time: f64,
 ) {
     let Some(total) = total.filter(|t| *t > 0) else {
-        paint_progress(painter, ctx, id, rect, None, pal.accent, pal.track, active, time, 1.0);
+        paint_progress(painter, ctx, id, rect, None, pal.accent, pal.track, active, time, 1.0, Look { pace: 0.0, hole: pal.surface, broken: 0.0 });
         return;
     };
     let mut segs = segments.to_vec();
@@ -1335,6 +1481,25 @@ pub fn paint_segments(
     painter.rect_filled(line, 2.0, pal.track);
     let to_x = |b: u64| rect.left() + rect.width() * (b.min(total) as f64 / total as f64) as f32;
     let span = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, line.top()), pos2(x1.max(x0), line.bottom()));
+    // When each part first appeared. Those there when the map was first drawn are simply
+    // there; one split off later grows its tick and stop out of the line.
+    let born: std::collections::HashMap<u64, f64> = ctx.data_mut(|d| {
+        let key = id.with("born");
+        let first = d.get_temp::<std::collections::HashMap<u64, f64>>(key).is_none();
+        let born = d.get_temp_mut_or_default::<std::collections::HashMap<u64, f64>>(key);
+        for s in &segs {
+            born.entry(s.start).or_insert(if first { f64::NEG_INFINITY } else { time });
+        }
+        born.clone()
+    });
+    let grown = |start: u64| {
+        let k = ((time - born.get(&start).copied().unwrap_or(f64::NEG_INFINITY)) / 0.45).clamp(0.0, 1.0) as f32;
+        if !anim::enabled() || k >= 1.0 {
+            return 1.0;
+        }
+        anim::request_frame(ctx);
+        anim::ease_out_cubic(k)
+    };
     let mut heads = Vec::new();
     for s in &segs {
         let x0 = to_x(s.start);
@@ -1345,20 +1510,21 @@ pub fn paint_segments(
         let head = x0 + (x1 - x0) * f;
         painter.rect_filled(span(x0, head.min(x1)), 0.0, pal.accent);
         if active && !s.is_done() && s.downloaded > 0 {
-            heads.push(pos2(head, line.center().y));
+            heads.push((pos2(head, line.center().y), grown(s.start)));
         }
     }
     if !roomy {
         return;
     }
-    for x in segs.iter().map(|s| to_x(s.start)).chain([rect.right()]) {
+    for (x, k) in segs.iter().map(|s| (to_x(s.start), grown(s.start))).chain([(rect.right(), 1.0)]) {
         let c = pos2(x, line.center().y);
+        let tick = tick * k;
         painter.rect_filled(Rect::from_center_size(c, vec2(4.0, tick)), 0.0, pal.surface);
         painter.rect_filled(Rect::from_center_size(c, vec2(2.0, tick)), 0.0, pal.text_faint);
     }
-    for (i, head) in heads.into_iter().enumerate() {
+    for (i, (head, k)) in heads.into_iter().enumerate() {
         paint_ring(painter, head, pal.accent, 1.0, time + i as f64 * 0.3);
-        painter.circle_filled(head, stop, pal.accent);
+        painter.circle_filled(head, stop * k, pal.accent);
     }
 }
 
@@ -1762,12 +1928,12 @@ pub fn paint_logo(painter: &Painter, rect: Rect, time: f64, activity: f32) {
     let tex = match cached {
         Some(mut tex) => {
             if moving {
-                tex.set(logo_image(px, time, activity), egui::TextureOptions::LINEAR);
+                tex.set(logo_image(px, time, activity, (0.0, 0.0)), egui::TextureOptions::LINEAR);
             }
             tex
         }
         None => {
-            let tex = ctx.load_texture(format!("logo-{px}"), logo_image(px, time, activity), egui::TextureOptions::LINEAR);
+            let tex = ctx.load_texture(format!("logo-{px}"), logo_image(px, time, activity, (0.0, 0.0)), egui::TextureOptions::LINEAR);
             ctx.data_mut(|d| d.insert_temp(key, tex.clone()));
             tex
         }
@@ -1798,9 +1964,67 @@ fn polygon_distance(p: Pos2, points: &[Pos2]) -> f32 {
     if inside { -nearest } else { nearest }
 }
 
+/// Seconds per turn of the empty list's logo: a rest, then one arrow leaving and one arriving.
+const DROP_PERIOD: f64 = 3.6;
+/// The part of a turn spent at rest, at its start.
+const DROP_REST: f32 = 0.55;
+
+/// How far the arrow and its platform are from where they rest, in logo units (512 to the
+/// tile), `u` (0..1) through a turn.
+fn drop_pose(u: f32) -> (f32, f32) {
+    if u < DROP_REST {
+        (0.0, 0.0)
+    } else if u < 0.70 {
+        // Down into the platform, gathering speed.
+        let k = (u - DROP_REST) / (0.70 - DROP_REST);
+        (300.0 * k * k * k, 0.0)
+    } else if u < 0.90 {
+        // The next one comes in from above the tile and slows as it lands.
+        let k = (u - 0.70) / 0.20;
+        (-340.0 * (1.0 - anim::ease_out_cubic(k)), 0.0)
+    } else {
+        // The platform takes the weight.
+        (0.0, 14.0 * ((u - 0.90) / 0.10 * std::f32::consts::PI).sin())
+    }
+}
+
+/// The logo on an empty list: every few seconds its arrow drops into the platform and a new one
+/// arrives. Still with motion off or the window asleep.
+pub fn paint_logo_drop(painter: &Painter, rect: Rect, time: f64) {
+    let ctx = painter.ctx();
+    let u = ((time % DROP_PERIOD) / DROP_PERIOD) as f32;
+    if !anim::enabled() || !anim::awake() {
+        return paint_logo(painter, rect, 0.0, 0.0);
+    }
+    if u < DROP_REST {
+        // Nothing moves until the rest is over, so nothing is redrawn until then.
+        anim::request_after(ctx, (DROP_REST - u) * DROP_PERIOD as f32);
+        return paint_logo(painter, rect, 0.0, 0.0);
+    }
+    anim::request_live_frame(ctx);
+    let ppp = ctx.pixels_per_point();
+    let px = (rect.width() * ppp).round().clamp(8.0, 512.0) as u32;
+    let image = logo_image(px, 0.0, 0.0, drop_pose(u));
+    let key = Id::new(("logo_drop", px));
+    let tex = match ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
+        Some(mut tex) => {
+            tex.set(image, egui::TextureOptions::LINEAR);
+            tex
+        }
+        None => {
+            let tex = ctx.load_texture("logo-drop", image, egui::TextureOptions::LINEAR);
+            ctx.data_mut(|d| d.insert_temp(key, tex.clone()));
+            tex
+        }
+    };
+    let snapped = Rect::from_min_size((rect.min.to_vec2() * ppp).round().to_pos2() / ppp, Vec2::splat(px as f32 / ppp));
+    painter.image(tex.id(), snapped, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+}
+
 /// The logo as `px` by `px` pixels. Edges are anti-aliased from each shape's distance to the
-/// pixel, so they stay smooth while the bands move by fractions of a pixel.
-fn logo_image(px: u32, time: f64, activity: f32) -> egui::ColorImage {
+/// pixel, so they stay smooth while the bands move by fractions of a pixel. `(dy, dip)` moves
+/// the arrow and the platform down from rest.
+fn logo_image(px: u32, time: f64, activity: f32, (dy, dip): (f32, f32)) -> egui::ColorImage {
     let unit = 512.0 / px as f32; // logo units per pixel
     let cover = |distance: f32| (0.5 - distance / unit).clamp(0.0, 1.0);
     let rect = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
@@ -1846,8 +2070,11 @@ fn logo_image(px: u32, time: f64, activity: f32) -> egui::ColorImage {
                     *c += (to as f32 - *c) * a;
                 }
             };
-            let arrow = rounded_box_distance(p, stem, 0.0).min(polygon_distance(p, &head));
-            over(Color32::WHITE, cover(arrow.min(rounded_box_distance(p, bar, 0.0))));
+            // The arrow is measured where it would be at rest, and goes out of sight at the
+            // platform's top edge.
+            let q = p - vec2(0.0, dy);
+            let arrow = rounded_box_distance(q, stem, 0.0).min(polygon_distance(q, &head)).max(p.y - bar.top() - dip);
+            over(Color32::WHITE, cover(arrow.min(rounded_box_distance(p - vec2(0.0, dip), bar, 0.0))));
             for (band, opacity) in &bands {
                 over(plate, opacity * cover(arrow) * cover(rounded_box_distance(p, *band, 8.0)));
             }
@@ -2361,8 +2588,8 @@ mod logo_tests {
         // Any time in the loop: the first moving frame must look like the still one.
         for step in 0..40 {
             let time = step as f64 * 0.137;
-            let still = logo_image(78, time, 0.0);
-            assert!(biggest_change(&still, &logo_image(78, time, 0.002)) <= 2);
+            let still = logo_image(78, time, 0.0, (0.0, 0.0));
+            assert!(biggest_change(&still, &logo_image(78, time, 0.002, (0.0, 0.0))) <= 2);
         }
     }
 }

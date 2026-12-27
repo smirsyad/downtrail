@@ -24,7 +24,7 @@ El instalador ([installer/downtrail.iss](../installer/downtrail.iss)):
 
 - instala para el usuario actual sin pedir permisos de administrador (`%LOCALAPPDATA%\Programs\Downtrail`), o para todos los usuarios en Archivos de programa si lo eliges;
 - añade un acceso en el menú Inicio (y opcionalmente en el escritorio) con el identificador de notificaciones de la aplicación, para que funcionen las notificaciones de Windows y la agrupación en la barra de tareas;
-- está en 7 idiomas y sigue el modo claro u oscuro de Windows;
+- está en 8 idiomas y sigue el modo claro u oscuro de Windows;
 - pide a un Downtrail abierto que guarde y se cierre antes de actualizar o desinstalar;
 - al desinstalar, pregunta si también borrar la lista de descargas y la configuración (los archivos descargados nunca se tocan).
 

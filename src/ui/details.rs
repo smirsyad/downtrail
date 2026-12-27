@@ -14,6 +14,8 @@ use egui::{pos2, vec2, Align, Align2, Color32, Context, CursorIcon, FontId, Fram
 const PANEL_H: f32 = 200.0;
 /// From this height the panel also has room for the connections map.
 const MAP_H: f32 = 246.0;
+/// The height a click on the thin parts bar gives the panel: the full map with room to spare.
+const MAP_PANEL_H: f32 = 270.0;
 const MIN_H: f32 = 200.0;
 /// The tallest it can be dragged; past MAP_H by enough for the connections map to breathe.
 const MAX_H: f32 = 280.0;
@@ -55,6 +57,9 @@ impl App {
         let max_h = (ctx.screen_rect().height() * 0.55).clamp(MIN_H + 20.0, MAX_H);
         let panel_h = if short { SHORT_H } else { self.details_drag.unwrap_or(self.settings.details_h).clamp(MIN_H, max_h) };
         let (pad_top, pad_bottom) = if short { (12.0, 10.0) } else { (18.0, 16.0) };
+        // A change from elsewhere (a click on the thin parts bar, a double-click on the edge)
+        // glides there; a drag is followed as it goes.
+        let panel_h = anim::smooth(ctx, Id::new("det_panel_h"), panel_h, if self.details_drag.is_some() { 400.0 } else { 14.0 });
 
         // In whole pixels: on fractions, the rows above it round different ways each frame.
         let ppp = ctx.pixels_per_point();
@@ -147,8 +152,25 @@ impl App {
         let tags = tags.join(" ");
         let title_r = if tags.is_empty() { name_r } else { name_r.union(paint_text(&painter, pos2(area.left(), area.top() + 24.0), Align2::LEFT_TOP, &tags, 12.0, pal.text_dim, name_w)) };
         widgets::a11y_label(ui, title_r, Id::new(("a11y_det_name", row.id)), format!("{}, {} {tags}", row.rec.file_name, row.status_label(&self.queues)));
+        let refresh = matches!(&row.rec.status, Status::Failed(e) if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone")));
+        let first = if row.running {
+            widgets::button_width(ui, Some(Icon::Pause), tr("det.pause"))
+        } else if !completed {
+            widgets::button_width(ui, Some(Icon::Play), tr(&row.start_key("det")))
+        } else if row.missing {
+            widgets::button_width(ui, Some(Icon::Search), tr("menu.locate"))
+        } else {
+            widgets::button_width(ui, None, tr("det.open"))
+        };
+        // In a narrow window the buttons can need more than a third even with Folder and
+        // Copy link as icons. There is no graph then, so the column takes what they need.
+        let narrow = col_w < 240.0;
+        let least = first
+            + if row.missing { 3.0 * 40.0 } else { 2.0 * 40.0 }
+            + if refresh { widgets::button_width(ui, Some(Icon::Edit), tr("menu.refresh")) + 6.0 } else { 0.0 };
+        let btn_w = if narrow { col_w.max(least) } else { col_w };
         // Info · Connections · Log head the area they switch, on the right.
-        let sx = area.left() + col_w + COL_GAP;
+        let sx = area.left() + btn_w + COL_GAP;
         self.details_tabs(ui, pal, sx, area.top() + 9.0);
         let top = area.top() + 30.0;
 
@@ -164,19 +186,9 @@ impl App {
 
         // The buttons stay in the first column. When they don't all
         // fit as words, Folder and Copy link become icon buttons, named on hover.
-        let btn_rect = Rect::from_min_size(pos2(area.left(), btn_y), vec2(col_w, 34.0));
-        let refresh = matches!(&row.rec.status, Status::Failed(e) if matches!(widgets::error_kind(e), Some("err.denied" | "err.gone")));
+        let btn_rect = Rect::from_min_size(pos2(area.left(), btn_y), vec2(btn_w, 34.0));
         // `tight`: even with those two as icons, Locate and Download again don't both fit.
         let (compact, tight) = {
-            let first = if row.running {
-                widgets::button_width(ui, Some(Icon::Pause), tr("det.pause"))
-            } else if !completed {
-                widgets::button_width(ui, Some(Icon::Play), tr(&row.start_key("det")))
-            } else if row.missing {
-                widgets::button_width(ui, Some(Icon::Search), tr("menu.locate"))
-            } else {
-                widgets::button_width(ui, None, tr("det.open"))
-            };
             let mut ws = vec![first];
             if row.missing {
                 ws.push(widgets::button_width(ui, Some(Icon::Refresh), tr("menu.again")));
@@ -241,7 +253,7 @@ impl App {
 
         // Facts in the middle column, the speed graph in the third. In a narrow window, or
         // with the file gone, there is no graph and the facts take both.
-        let graph_on = !row.missing && col_w >= 240.0;
+        let graph_on = !row.missing && !narrow;
         let facts_w = if graph_on { col_w } else { right - sx };
         let parts_left = row.rec.segments.iter().filter(|s| !s.is_done()).count();
         let max = row.rec.connections;
@@ -257,8 +269,19 @@ impl App {
             let pct = row.progress().map(|p| format!("{:.1}%", p * 100.0)).unwrap_or_else(|| util::NO_VALUE.into());
             let summary = trf("det.parts", &[("pct", &pct), ("n", &row.rec.segments.len())]);
             let spoken = format!("{}: {summary}", tr("det.map"));
-            let hit = ui.interact(bar.expand2(vec2(0.0, 3.0)), Id::new(("det_thin_map", row.id)), Sense::hover()).on_hover_text(summary);
-            hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
+            // A click makes the panel tall enough for the full map, where the window allows it.
+            let screen = ui.ctx().screen_rect().height();
+            let grows = screen >= SHORT_WINDOW && screen * 0.55 >= MAP_PANEL_H;
+            let sense = if grows { Sense::click() } else { Sense::hover() };
+            let tip = if grows { format!("{summary}\n{}", tr("det.map_open")) } else { summary };
+            let hit = ui.interact(bar.expand2(vec2(0.0, 6.0)), Id::new(("det_thin_map", row.id)), sense).on_hover_text(tip);
+            hit.widget_info(|| egui::WidgetInfo::labeled(if grows { egui::WidgetType::Button } else { egui::WidgetType::Label }, true, &spoken));
+            if grows && hit.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let mut s = self.settings.clone();
+                s.details_h = MAP_PANEL_H;
+                self.engine.update_settings(s.clone());
+                self.settings = s;
+            }
         }
         // Another tab: what it shows fades in (the underline slides meanwhile).
         let ft = widgets::switch_fade(&ctx, Id::new("det_tab_fade"), self.details_tab as u64, 0.2);
@@ -649,13 +672,16 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
                 paint_text(p, at(1), Align2::LEFT_CENTER, &format!("{} – {}", util::format_size(s.start), end), 12.0, pal.text_dim, cols[2] - cols[1] - 8.0);
                 let len = s.end.saturating_sub(s.start);
                 let frac = if s.is_done() { 1.0 } else if len > 0 && !s.is_open() { (s.downloaded as f32 / len as f32).clamp(0.0, 1.0) } else { 0.0 };
-                let bar = Rect::from_min_size(pos2(r.left() + cols[2], y - 2.0), vec2(bar_w, 4.0));
-                p.rect_filled(bar, 2.0, pal.track);
+                // The same bar as the list's: chevrons on a part at work, an outline on one
+                // that stopped part-way.
+                let bar = Rect::from_min_size(pos2(r.left() + cols[2], y - 3.0), vec2(bar_w, 6.0));
                 let col = if s.is_done() { pal.success } else { pal.accent };
-                p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height())), 2.0, col);
-                if !s.is_done() && frac > 0.0 {
-                    p.circle_filled(pos2(bar.left() + bar.width() * frac, y), 4.0, col);
-                }
+                let live = s.is_done() || (row.running && s.downloaded > 0);
+                let working = segs.iter().filter(|s| !s.is_done() && s.downloaded > 0).count().max(1);
+                let pace = if row.running && !s.is_done() { widgets::flow_pace(row.speed / working as f64) } else { 0.0 };
+                let look = widgets::Look { pace, hole: pal.surface, broken: 0.0 };
+                let id = Id::new(("part_bar", row.id, s.start));
+                widgets::paint_progress(p, ui.ctx(), id, bar, Some(frac), col, pal.track, live, ui.input(|i| i.time), 1.0, look);
                 paint_text(p, pos2(bar.right() + 8.0, y), Align2::LEFT_CENTER, &format!("{:.0}%", frac * 100.0), 12.0, pal.text_dim, 44.0);
                 let (state, scol) = if s.is_done() {
                     (tr("det.part_done"), pal.success)

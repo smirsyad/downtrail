@@ -19,16 +19,18 @@ pub enum Language {
     Fr,
     ZhCn,
     Ja,
+    PtBr,
 }
 
 impl Language {
-    pub const ALL: [Language; 8] = [
+    pub const ALL: [Language; 9] = [
         Language::System,
         Language::En,
         Language::Id,
         Language::Es,
         Language::De,
         Language::Fr,
+        Language::PtBr,
         Language::ZhCn,
         Language::Ja,
     ];
@@ -42,6 +44,7 @@ impl Language {
             Language::Es => "Español",
             Language::De => "Deutsch",
             Language::Fr => "Français",
+            Language::PtBr => "Português (Brasil)",
             Language::ZhCn => "简体中文",
             Language::Ja => "日本語",
         }
@@ -54,6 +57,7 @@ impl Language {
             Language::Es => include_str!("../locales/es.json"),
             Language::De => include_str!("../locales/de.json"),
             Language::Fr => include_str!("../locales/fr.json"),
+            Language::PtBr => include_str!("../locales/pt-BR.json"),
             Language::ZhCn => include_str!("../locales/zh-CN.json"),
             Language::Ja => include_str!("../locales/ja.json"),
         }
@@ -79,6 +83,8 @@ fn detect() -> Language {
         Language::De
     } else if prefix("fr") {
         Language::Fr
+    } else if prefix("pt") {
+        Language::PtBr
     } else if prefix("zh") {
         Language::ZhCn
     } else if prefix("ja") {

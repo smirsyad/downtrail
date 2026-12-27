@@ -92,5 +92,8 @@
   "vidNeedPack": { "message": "Turn on Video in Downtrail's settings" },
   "optVideoHeading": { "message": "Video" },
   "optVideoButton": { "message": "Show a download button on video players" },
-  "optVideoButtonSub": { "message": "It sits beside the player, never over it, in the page's own colours." }
+  "optVideoButtonSub": { "message": "It sits beside the player, never over it, in the page's own colours." },
+  "cmdSendPage": { "message": "Send this page's links to Downtrail" },
+  "cmdCapture": { "message": "Turn download capture on or off" },
+  "optHow6": { "message": "Press *Alt+Shift+L* to send a page's links, or *Alt+Shift+K* to turn capture on or off. The browser's extension shortcuts page can change both keys." }
 }

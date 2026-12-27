@@ -34,6 +34,42 @@ pub fn clock_time(ts: i64) -> String {
     chrono::Local.timestamp_opt(ts, 0).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default()
 }
 
+/// Rows as CSV, with a byte-order mark so Excel reads it as UTF-8. Names and links come from
+/// the web: a field a spreadsheet would run as a formula is kept as text.
+pub fn csv(head: &[&str], rows: impl Iterator<Item = Vec<String>>) -> String {
+    let field = |f: &str| {
+        let f = if f.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{f}") } else { f.to_string() };
+        if f.contains(['"', ',', ';', '\n', '\r']) {
+            format!("\"{}\"", f.replace('"', "\"\""))
+        } else {
+            f
+        }
+    };
+    let mut out = format!("\u{feff}{}\r\n", head.join(","));
+    for row in rows {
+        out.push_str(&row.iter().map(|f| field(f)).collect::<Vec<_>>().join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// When a "pause for" choice ends: `minutes` from now, or with 0 the next 08:00.
+pub fn pause_until(minutes: u32) -> i64 {
+    use chrono::TimeZone;
+    let now = chrono::Local::now();
+    if minutes > 0 {
+        return now.timestamp() + i64::from(minutes) * 60;
+    }
+    let at = |day: chrono::NaiveDate| day.and_hms_opt(8, 0, 0).and_then(|t| chrono::Local.from_local_datetime(&t).earliest()).map(|t| t.timestamp());
+    at(now.date_naive())
+        .filter(|t| *t > now.timestamp())
+        .or_else(|| at(now.date_naive() + chrono::Duration::days(1)))
+        .unwrap_or_else(|| now.timestamp() + 12 * 3600)
+}
+
+/// The "pause for" choices: the minutes (0: until 08:00) and the words.
+pub const PAUSE_CHOICES: [(u32, &str); 4] = [(30, "pause.30m"), (60, "pause.1h"), (120, "pause.2h"), (0, "pause.morning")];
+
 pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = bytes as f64;

@@ -24,7 +24,7 @@ Penginstal ([installer/downtrail.iss](../installer/downtrail.iss)):
 
 - memasang untuk pengguna saat ini tanpa permintaan admin (`%LOCALAPPDATA%\Programs\Downtrail`), atau untuk semua pengguna di Program Files jika Anda memilihnya;
 - menambahkan pintasan menu Start (dan opsional di desktop) yang membawa ID notifikasi aplikasi, sehingga notifikasi Windows dan pengelompokan bilah tugas berfungsi;
-- tersedia dalam 7 bahasa dan mengikuti mode terang atau gelap Windows;
+- tersedia dalam 8 bahasa dan mengikuti mode terang atau gelap Windows;
 - meminta Downtrail yang sedang berjalan untuk menyimpan dan keluar sebelum pembaruan atau pencopotan;
 - saat dicopot, menanyakan apakah daftar unduhan dan pengaturan juga ingin dihapus (berkas yang sudah diunduh tidak pernah disentuh).
 

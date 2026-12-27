@@ -92,5 +92,8 @@
   "vidNeedPack": { "message": "Downtrail の設定で「動画」をオンにしてください" },
   "optVideoHeading": { "message": "動画" },
   "optVideoButton": { "message": "動画プレーヤーにダウンロードボタンを表示" },
-  "optVideoButtonSub": { "message": "プレーヤーに重ねず横に、ページの色で表示します。" }
+  "optVideoButtonSub": { "message": "プレーヤーに重ねず横に、ページの色で表示します。" },
+  "cmdSendPage": { "message": "このページのリンクを Downtrail に送る" },
+  "cmdCapture": { "message": "ダウンロードの取り込みをオン／オフする" },
+  "optHow6": { "message": "*Alt+Shift+L* でページのリンクを送り、*Alt+Shift+K* で取り込みをオン／オフします。どちらのキーもブラウザーの拡張機能ショートカット設定で変更できます。" }
 }

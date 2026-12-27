@@ -201,13 +201,30 @@ impl App {
                 self.actions.push(Action::Start(ids.clone()));
             }
         }
-        if icon_button(ui, pal, Id::new("tb_pause"), Icon::Pause, pause_tip, can_pause, false).clicked() {
+        let pause = icon_button(ui, pal, Id::new("tb_pause"), Icon::Pause, pause_tip, can_pause, false);
+        if pause.clicked() {
             if none {
                 self.engine.pause_all();
             } else {
                 self.actions.push(Action::Pause(ids.clone()));
             }
         }
+        // Right-click: everything, for a while. A greyed button keeps the menu, since during
+        // a timed pause nothing is running and "resume now" lives here.
+        let pause = if can_pause { pause } else { ui.interact(pause.rect, Id::new("tb_pause_idle"), Sense::click()) };
+        pause.context_menu(|ui| {
+            ui.set_min_width(190.0);
+            for (minutes, key) in crate::util::PAUSE_CHOICES {
+                if ui.button(tr(key)).clicked() {
+                    self.actions.push(Action::PauseFor(crate::util::pause_until(minutes)));
+                    ui.close_menu();
+                }
+            }
+            if self.engine.snoozed_until().is_some() && ui.button(tr("sb.resume_now")).clicked() {
+                self.actions.push(Action::EndPause);
+                ui.close_menu();
+            }
+        });
         // The bin's lid bumps as removed rows land in it.
         let now = ui.ctx().input(|i| i.time);
         let bump_t = ((now - self.bin_bump_at) / 0.45) as f32;
@@ -247,6 +264,14 @@ impl App {
                     .inner;
                 if resp.clicked() && show {
                     self.actions.push(if q.active { Action::StopQueue(q.id) } else { Action::StartQueue(q.id) });
+                }
+                if q.active && !q.drain {
+                    resp.context_menu(|ui| {
+                        if ui.button(tr("q.drain")).clicked() {
+                            self.actions.push(Action::DrainQueue(q.id));
+                            ui.close_menu();
+                        }
+                    });
                 }
             }
         }
@@ -722,15 +747,27 @@ impl App {
                 (PowerAction::Pause, Reason::Metered) => Some("sb.policy_pause_metered"),
                 (PowerAction::Pause, Reason::Battery) => Some("sb.policy_pause_battery"),
                 (PowerAction::Pause, Reason::FullScreen) => Some("sb.policy_pause_fullscreen"),
+                (_, Reason::Snooze) => Some("sb.paused_until"),
+                (_, Reason::DataLimit) => Some("sb.policy_pause_limit"),
             };
-            key.map(|k| tr(k).to_string())
+            match self.engine.snoozed_until() {
+                Some(until) if policy.why == Reason::Snooze => Some(trf("sb.paused_until", &[("time", &crate::util::clock_time(until))])),
+                _ => key.map(|k| tr(k).to_string()),
+            }
         };
         if let Some((text, a)) = self.sb_fade(&ctx, "policy", policy_text) {
             let g = galley(text, fade(pal.warning, a));
             let x0 = anim::smooth(&ctx, Id::new("sb_x_policy"), rx - g.size().x, 14.0);
             let r = Rect::from_min_size(pos2(x0, top), g.size());
-            if hit(ui, "policy", r, tr("sb.policy_tip")).clicked() {
-                self.actions.push(Action::OpenSettingsTab(0));
+            // A pause the user asked for ends with a click; the others open their setting.
+            let why = self.engine.restriction().why;
+            let tip = if why == crate::engine::Reason::Snooze { tr("sb.resume_now") } else { tr("sb.policy_tip") };
+            if hit(ui, "policy", r, tip).clicked() {
+                self.actions.push(match why {
+                    crate::engine::Reason::Snooze => Action::EndPause,
+                    crate::engine::Reason::DataLimit => Action::OpenSettingsTab(1),
+                    _ => Action::OpenSettingsTab(0),
+                });
             }
             painter.galley(r.min, g, pal.warning);
             rx = r.left() - 18.0;

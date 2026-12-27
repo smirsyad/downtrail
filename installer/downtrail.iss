@@ -11,6 +11,10 @@
 #ifndef FileVersion
   #define FileVersion AppVersion
 #endif
+; x64 (also runs on ARM64 Windows 11, emulated) or arm64.
+#ifndef Arch
+  #define Arch "x64"
+#endif
 #ifndef ExePath
   #error Pass /DExePath=<path to the release downtrail.exe>
 #endif
@@ -44,12 +48,17 @@ DisableWelcomePage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 UsedUserAreasWarning=no
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 MinVersion=10.0
 
 OutputDir=..\dist
-OutputBaseFilename=Downtrail-{#AppVersion}-setup-x64
+OutputBaseFilename=Downtrail-{#AppVersion}-setup-{#Arch}
 Compression=lzma2/ultra64
 SolidCompression=yes
 
@@ -76,6 +85,7 @@ Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"
 Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [CustomMessages]
 english.RemoveData=Also delete your Downtrail download list and settings?%n%nFiles you downloaded are kept.
@@ -85,6 +95,7 @@ german.RemoveData=Auch die Downloadliste und die Einstellungen von Downtrail lö
 french.RemoveData=Supprimer aussi la liste des téléchargements et les réglages de Downtrail ?%n%nLes fichiers téléchargés sont conservés.
 chinesesimplified.RemoveData=同时删除 Downtrail 的下载列表和设置吗？%n%n已下载的文件会保留。
 japanese.RemoveData=Downtrail のダウンロード一覧と設定も削除しますか？%n%nダウンロードしたファイルは削除されません。
+brazilianportuguese.RemoveData=Excluir também a lista de downloads e os ajustes do Downtrail?%n%nOs arquivos baixados são mantidos.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

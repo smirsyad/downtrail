@@ -120,6 +120,8 @@ pub struct Tray {
     open: MenuItem,
     pause_all: MenuItem,
     resume_all: MenuItem,
+    snooze: Submenu,
+    snooze_items: Vec<MenuItem>,
     recent: Submenu,
     after: Submenu,
     recent_items: RefCell<Vec<MenuItem>>,
@@ -133,6 +135,12 @@ impl Tray {
         let pause_all = MenuItem::with_id("pause_all", tr("tray.pause_all"), true, None);
         let resume_all = MenuItem::with_id("resume_all", tr("tray.resume_all"), true, None);
         let recent = Submenu::new(tr("tray.recent"), true);
+        let snooze = Submenu::new(tr("tray.pause_for"), true);
+        let mut snooze_items: Vec<MenuItem> = crate::util::PAUSE_CHOICES.iter().map(|(m, key)| MenuItem::with_id(format!("snooze:{m}"), tr(key), true, None)).collect();
+        snooze_items.push(MenuItem::with_id("snooze:off", tr("sb.resume_now"), true, None));
+        for i in &snooze_items {
+            snooze.append(i).ok()?;
+        }
         let after = Submenu::new(tr("tray.after"), true);
         let choices = [
             CheckMenuItem::with_id("after:0", tr("tray.after_none"), true, true, None),
@@ -150,6 +158,7 @@ impl Tray {
             &PredefinedMenuItem::separator(),
             &pause_all,
             &resume_all,
+            &snooze,
             &recent,
             &after,
             &PredefinedMenuItem::separator(),
@@ -193,13 +202,17 @@ impl Tray {
                     quit_now(&engine)
                 }
             }
+            "snooze:off" => engine.end_pause(),
             id => {
+                if let Some(minutes) = id.strip_prefix("snooze:").and_then(|m| m.parse().ok()) {
+                    engine.pause_for(crate::util::pause_until(minutes));
+                }
                 if let Some(path) = id.strip_prefix("recent:").and_then(|n| n.parse().ok()).and_then(|n| engine.file_path(n)) {
                     let _ = open::that(path);
                 }
             }
         }));
-        let tray = Self { open, pause_all, resume_all, recent, after, recent_items: RefCell::new(Vec::new()), quit };
+        let tray = Self { open, pause_all, resume_all, snooze, snooze_items, recent, after, recent_items: RefCell::new(Vec::new()), quit };
         tray.set_recent(&[]);
         Some(tray)
     }
@@ -210,6 +223,11 @@ impl Tray {
         self.pause_all.set_text(tr("tray.pause_all"));
         self.resume_all.set_text(tr("tray.resume_all"));
         self.recent.set_text(tr("tray.recent"));
+        self.snooze.set_text(tr("tray.pause_for"));
+        let labels = crate::util::PAUSE_CHOICES.iter().map(|(_, key)| *key).chain(["sb.resume_now"]);
+        for (item, key) in self.snooze_items.iter().zip(labels) {
+            item.set_text(tr(key));
+        }
         self.after.set_text(tr("tray.after"));
         AFTER_ITEMS.with(|a| {
             let a = a.borrow();

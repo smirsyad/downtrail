@@ -15,10 +15,13 @@ fn main() {
         .set("ProductName", "Downtrail")
         .set("FileDescription", "Downtrail")
         .set("CompanyName", "Downtrail");
-    if let Ok(path) = std::env::var("WINDRES") {
+    // A tool set for the target (WINDRES_aarch64_pc_windows_gnullvm) wins over the plain one,
+    // so a cross build doesn't get this PC's own windres.
+    let target = std::env::var("TARGET").unwrap_or_default().replace('-', "_");
+    if let Ok(path) = std::env::var(format!("WINDRES_{target}")).or_else(|_| std::env::var("WINDRES")) {
         res.set_windres_path(&path);
     }
-    if let Ok(path) = std::env::var("AR_x86_64_pc_windows_gnu") {
+    if let Ok(path) = std::env::var(format!("AR_{target}")) {
         res.set_ar_path(&path);
     }
     if let Err(e) = res.compile() {

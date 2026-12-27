@@ -18,13 +18,17 @@ App data (download list, queues, settings) is saved in `%APPDATA%\Downtrail\Down
 ```powershell
 winget install JRSoftware.InnoSetup   # once; needs Inno Setup 6.7 or later
 scripts\build-installer.ps1           # builds the release exe, then dist\Downtrail-<version>-setup-x64.exe
+                                      # and the portable dist\Downtrail-<version>-windows-x64.zip
+scripts\build-installer.ps1 -Arch arm64   # the same pair for ARM64
 ```
+
+For ARM64, run `rustup target add aarch64-pc-windows-gnullvm`, unpack [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases) and fill in the ARM64 section of `.cargo/config.toml` (see the example file).
 
 The installer ([installer/downtrail.iss](../installer/downtrail.iss)):
 
 - installs for the current user without an admin prompt (`%LOCALAPPDATA%\Programs\Downtrail`), or for all users in Program Files if you choose that;
 - adds a Start menu shortcut (and optionally a desktop one) carrying the app's notification ID, so Windows notifications and taskbar grouping work;
-- has 7 languages and follows Windows' light or dark mode;
+- has 8 languages and follows Windows' light or dark mode;
 - asks a running Downtrail to save and quit before an upgrade or uninstall;
 - on uninstall, asks whether to also delete the download list and settings (downloaded files are never touched).
 

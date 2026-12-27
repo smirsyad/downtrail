@@ -3084,6 +3084,25 @@ impl SettingsDialog {
         field_label(ui, pal, tr("set.retries"));
         ui.horizontal(|ui| widgets::named_slider(ui, pal, &mut self.s.max_retries,0..=20, tr("set.retries"), |s| s, |d| d));
         help(ui, pal, tr("set.retries_help"));
+        ui.add_space(12.0);
+        field_label(ui, pal, tr("set.per_site"));
+        let caps = [0u32, 1, 2, 3, 5];
+        let mut idx = caps.iter().position(|c| *c == self.s.per_site_max).unwrap_or(0);
+        let labels = [tr("set.per_site_off"), "1", "2", "3", "5"];
+        if widgets::segmented(ui, pal, Id::new("per_site"), &labels, &mut idx, ui.available_width()) {
+            self.s.per_site_max = caps[idx];
+        }
+        help(ui, pal, tr("set.per_site_sub"));
+        ui.add_space(12.0);
+        field_label(ui, pal, tr("set.month"));
+        ui.horizontal(|ui| {
+            widgets::number_field(ui, pal, &mut self.s.month_limit_gb, 0..=100_000, 1.0, 80.0, tr("set.month"), |d| d.suffix(" GB"));
+        });
+        help(ui, pal, tr("set.month_sub"));
+        if self.s.month_limit_gb > 0 {
+            ui.add_space(6.0);
+            toggle_row(ui, pal, tr("set.month_pause"), tr("set.month_pause_sub"), &mut self.s.month_limit_pause);
+        }
         self.proxy(ui, pal);
     }
 
@@ -4567,6 +4586,11 @@ impl UsageDialog {
                     if widgets::button(ui, pal, tr("set.done"), Kind::Primary, true).clicked() {
                         close = true;
                     }
+                    if widgets::button(ui, pal, tr("csv.export"), Kind::Secondary, true).clicked() {
+                        // Every day counted, not only the ones in the chart.
+                        let days = engine.usage_days(400).into_iter().filter(|(_, b)| *b > 0).map(|(d, b)| vec![d.format("%Y-%m-%d").to_string(), b.to_string()]);
+                        save_csv("Downtrail-usage.csv", &["date", "bytes"], days);
+                    }
                 });
             });
             // More below: the edge fades and the round arrow sits in the bottom row, as in Settings.
@@ -4675,11 +4699,13 @@ impl HistoryDialog {
             }
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if self.clearing {
-                    ui.label(RichText::new(trf("hist.clear_ask", &[("n", &entries.len())])).size(12.0).color(pal.warning));
+                // The buttons are laid out first and the note wraps in what they leave: in
+                // some languages the three of them take most of the row.
+                let note = if self.clearing {
+                    RichText::new(trf("hist.clear_ask", &[("n", &entries.len())])).size(12.0).color(pal.warning)
                 } else {
-                    ui.label(RichText::new(tr("hist.note")).size(12.0).color(pal.text_faint));
-                }
+                    RichText::new(tr("hist.note")).size(12.0).color(pal.text_faint)
+                };
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.clearing {
                         if widgets::button(ui, pal, tr("hist.clear"), Kind::Danger, true).clicked() {
@@ -4696,7 +4722,17 @@ impl HistoryDialog {
                         if widgets::button(ui, pal, tr("hist.clear"), Kind::Secondary, !entries.is_empty()).clicked() {
                             self.clearing = true;
                         }
+                        if widgets::button(ui, pal, tr("csv.export"), Kind::Secondary, !entries.is_empty()).clicked() {
+                            let day = |t: i64| chrono::DateTime::from_timestamp(t, 0).map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+                            let rows = engine.history().into_iter().map(|e| {
+                                vec![e.file_name, e.url, e.save_dir.display().to_string(), e.size.map(|s| s.to_string()).unwrap_or_default(), e.completed_at.map(day).unwrap_or_default(), day(e.removed_at)]
+                            });
+                            save_csv("Downtrail-history.csv", &["name", "link", "folder", "bytes", "finished", "removed"], rows);
+                        }
                     }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(note).wrap());
+                    });
                 });
             });
         });
@@ -4709,6 +4745,12 @@ impl HistoryDialog {
         }
         again
     }
+}
+
+/// Asks where, and writes a spreadsheet-readable file.
+fn save_csv(name: &str, head: &[&str], rows: impl Iterator<Item = Vec<String>>) {
+    let Some(path) = super::file_dialog().set_file_name(name).add_filter("CSV", &["csv"]).save_file() else { return };
+    let _ = std::fs::write(path, util::csv(head, rows));
 }
 
 /// The changelog in Settings → About: each release's "What's new" part, as plain text.

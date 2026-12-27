@@ -24,7 +24,7 @@ Der Installer ([installer/downtrail.iss](../installer/downtrail.iss)):
 
 - installiert für den aktuellen Benutzer ohne Administratorabfrage (`%LOCALAPPDATA%\Programs\Downtrail`) oder, wenn gewählt, für alle Benutzer unter Programme;
 - legt eine Startmenü-Verknüpfung an (optional auch auf dem Desktop), die die Benachrichtigungs-ID der App trägt, damit Windows-Benachrichtigungen und die Gruppierung in der Taskleiste funktionieren;
-- gibt es in 7 Sprachen, und er folgt dem hellen oder dunklen Modus von Windows;
+- gibt es in 8 Sprachen, und er folgt dem hellen oder dunklen Modus von Windows;
 - bittet ein laufendes Downtrail vor einem Update oder einer Deinstallation, zu speichern und sich zu beenden;
 - fragt bei der Deinstallation, ob auch Downloadliste und Einstellungen gelöscht werden sollen (heruntergeladene Dateien werden nie angerührt).
 

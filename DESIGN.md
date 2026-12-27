@@ -24,7 +24,8 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
 - **Motif:** the trail. Warp streaks fly out of the logo while something downloads, across
   the whole logo area and behind the name; more parts, more streaks; faster speed, longer
   streaks. It's the one place the app is decorative, and
-  it shows state (activity and speed) rather than filling space.
+  it shows state (activity and speed) rather than filling space. Reduce motion removes the
+  streaks altogether rather than freezing them: a still dot says nothing.
 - **App icon:** a station exit sign: white arrow and platform bar on line blue (#2F7DBF, a step
   brighter than the accent so it stands out on a taskbar), with no border. At 32 px
   and below (`assets/icon-small.svg`) the arrow is larger.
@@ -83,6 +84,11 @@ Dial: ENERGY 2 / RHYTHM 1 / MOTION 3
   are plates with minus and plus cells around the value. **Dropdowns** are plates with the chevron in
   a divided cell; their choices are stops on a line. **Sliders** are a line with a round stop to
   drag, blue up to the value, with a mark for each step when there are ten or fewer.
+- **Progress bars** are 6 px with 2 px corners and no stop at the head, so they can't be taken for
+  sliders. A stopped one is a tint inside an outline; a failed one ends in a buffer, with a gap after.
+  The list and the Connections tab use the same bar. A line with stops is a map (the parts map), not
+  a progress bar.
+- **First run** is three optional steps as numbered stops down a rail; a done step gets a tick.
 - **Dialogs** have a dark station-sign header in every theme: pictogram cell, title, close cell and
   a 3 px route stripe. Settings pages are stops down a rail at the left; the footer is pinned under
   a 2 px rule.
@@ -125,10 +131,14 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | Motion | Why |
 |---|---|
 | Streaks behind the logo | Shows that something is downloading, and how fast |
-| Ring pulsing from a live stop (progress line, parts map, speed graph), one rhythm everywhere | Separates "running" from "paused at the same %" |
-| A stop waiting at the start of an empty line | Connecting: nothing has arrived yet |
-| A stop riding the line, or going between two stations | Work with nothing to measure: size unknown, link being checked |
-| A stop riding down into the icon (empty list, drag over the window) | Shows where a download will go |
+| Direction chevrons running along a progress bar, faster with the speed | Separates "running" from "paused at the same %", and fast from slow |
+| Ring pulsing from a live stop (parts map, speed graph), one rhythm everywhere | Shows which parts are at work |
+| A finished bar fills, sends out one outline and fades | The moment of arrival, then the room is given back |
+| A new tick and stop growing out of the parts map | Shows where a part was split |
+| The logo's arrow dropping into its platform every few seconds (empty list) | Says what the empty space is for |
+| A signal crossing an empty line to a hollow far station and back | Connecting: the server has been asked and hasn't answered |
+| A short stretch sliding along a bar, or a stop between two stations | Work with nothing to measure: size unknown, link being checked |
+| A stop riding down into the icon (drag over the window) | Shows where a download will go |
 | Dialog grows from where it was opened, and fades | Shows what opened it; closing returns it there |
 | New download flies from the button to its row | Shows where it went in a long list |
 | Removed rows fly to the bin, rows glide on sort or filter | Keeps your place; shows what changed |
@@ -143,7 +153,8 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | Play and pause morph; icons react a little to hover | The control's state changes in place |
 
 Not used: bounce or overshoot on things that just appear, motion stacked for its own sake
-(fade + slide + scale + bounce together), and motion while idle.
+(fade + slide + scale + bounce together), and motion while idle (the empty list's arrow is the one
+exception: it rests most of each turn, and there is nothing else on screen to compete with).
 
 ## Keyboard and screen readers
 

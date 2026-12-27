@@ -18,3 +18,13 @@ CC_x86_64_pc_windows_gnu = "<MINGW>/bin/gcc.exe"
 AR_x86_64_pc_windows_gnu = "<MINGW>/bin/ar.exe"
 # Resource compiler for the .exe icon (see build.rs).
 WINDRES = "<MINGW>/bin/windres.exe"
+
+# ARM64 (scripts/build-installer.ps1 -Arch arm64): `rustup target add aarch64-pc-windows-gnullvm`,
+# unpack llvm-mingw (github.com/mstorsjo/llvm-mingw, the ucrt-x86_64 zip) and add:
+# [target.aarch64-pc-windows-gnullvm]
+# linker = "<LLVM-MINGW>/bin/aarch64-w64-mingw32-clang.exe"
+# rustflags = ["-C", "dlltool=<LLVM-MINGW>/bin/aarch64-w64-mingw32-dlltool.exe", "-C", "target-feature=+crt-static"]
+# and under [env]:
+# CC_aarch64_pc_windows_gnullvm = "<LLVM-MINGW>/bin/aarch64-w64-mingw32-clang.exe"
+# AR_aarch64_pc_windows_gnullvm = "<LLVM-MINGW>/bin/llvm-ar.exe"
+# WINDRES_aarch64_pc_windows_gnullvm = "<LLVM-MINGW>/bin/aarch64-w64-mingw32-windres.exe"

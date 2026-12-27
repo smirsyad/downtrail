@@ -1131,24 +1131,34 @@ impl App {
                 "col.progress" if !row.running && row.downloaded == 0 && row.rec.status != Status::Completed => {}
                 // A finished download's mark already says so: its bar fades away.
                 "col.progress" => {
-                    let done = anim::bool_anim(&ctx, id.with("done"), row.rec.status == Status::Completed, 6.0);
-                    if done > 0.99 {
+                    let finished = row.rec.status == Status::Completed;
+                    // A download that finishes in view arrives at the end of its line first.
+                    let since = widgets::since_finished(&ctx, id.with("arrive"), finished, now);
+                    if finished && !(anim::enabled() && since.is_some_and(|s| s < widgets::ARRIVAL)) {
                         continue;
                     }
-                    let alpha = alpha * (1.0 - done);
                     let bar_w = c.w - 66.0;
                     let bar = Rect::from_min_size(pos2(x(c) + 6.0, cy - 3.0), vec2(bar_w, 6.0));
                     let scol = anim::smooth_color(&ctx, id.with("pc"), super::rows::status_bar_color(pal, row), 8.0);
-                    if row.rec.status == Status::Connecting && row.downloaded == 0 {
+                    let failed = matches!(row.rec.status, Status::Failed(_));
+                    let broken = anim::bool_anim(&ctx, id.with("brk"), failed, 6.0);
+                    if let Some(since) = since {
+                        widgets::paint_arrival(&painter, bar, scol, pal.track, since, alpha);
+                        anim::request_frame(&ctx);
+                    } else if row.rec.status == Status::Connecting && row.downloaded == 0 {
                         widgets::paint_waiting(&painter, bar, scol, pal.track, now, alpha);
                     } else {
-                        widgets::paint_progress(&painter, &ctx, id.with("p"), bar, row.progress(), scol, pal.track, row.running, now, alpha);
+                        let pace = if row.running { widgets::flow_pace(row.speed) } else { 0.0 };
+                        let look = widgets::Look { pace, hole: pal.surface, broken };
+                        widgets::paint_progress(&painter, &ctx, id.with("p"), bar, row.progress(), scol, pal.track, row.running, now, alpha, look);
                     }
                     let pct = row
                         .progress()
                         .map(|p| format!("{:.0}%", anim::smooth_live(&ctx, id.with("pct"), p * 100.0, 5.0).floor()))
                         .unwrap_or_else(|| util::NO_VALUE.into());
-                    paint_text(&painter, pos2(x(c) + c.w - 14.0, cy), Align2::RIGHT_CENTER, &pct, 12.5, fade(pal.text_dim, alpha), 50.0);
+                    // The figure leaves with the line it belongs to.
+                    let leaving = since.map_or(0.0, |s| ((s - 0.9) / (widgets::ARRIVAL - 0.9)).clamp(0.0, 1.0));
+                    paint_text(&painter, pos2(x(c) + c.w - 14.0, cy), Align2::RIGHT_CENTER, &pct, 12.5, fade(pal.text_dim, alpha * (1.0 - leaving)), 50.0);
                 }
                 "col.speed" => {
                     let (s, col) = if row.running && row.speed > 0.0 {
@@ -1190,7 +1200,16 @@ impl App {
                 if painter.layout_no_wrap(line.clone(), egui::FontId::proportional(12.5), faint).size().x > room {
                     line = trf("graph.average_short", &[("speed", &speed)]);
                 }
-                let done = anim::bool_anim(&ctx, id.with("done"), true, 6.0);
+                // It comes in once the bar that just arrived has left the room.
+                let done = match widgets::since_finished(&ctx, id.with("arrive"), true, now) {
+                    Some(since) if anim::enabled() => {
+                        if since < widgets::ARRIVAL + 0.2 {
+                            anim::request_frame(&ctx);
+                        }
+                        ((since - widgets::ARRIVAL + 0.1) / 0.3).clamp(0.0, 1.0)
+                    }
+                    _ => 1.0,
+                };
                 paint_text(&painter, at(&cols[first], 0.0), Align2::LEFT_CENTER, &line, 12.5, fade(faint, done), room);
             }
         }
@@ -1572,6 +1591,20 @@ impl App {
             self.actions.push(Action::CheckAgain(row.id));
             ui.close_menu();
         }
+        if crate::engine::can_order(&row.rec) {
+            let on = row.rec.in_order;
+            let icon = if on { Icon::NavDone } else { Icon::NavDown };
+            if item(ui, true, icon, tr("menu.in_order"), "") {
+                self.actions.push(Action::InOrder(ids.clone(), !on));
+                ui.close_menu();
+            }
+            // Only sound and pictures: an unfinished file of any other kind isn't to be opened.
+            let playable = matches!(row.category, crate::model::Category::Video | crate::model::Category::Music);
+            if on && playable && ids.len() == 1 && row.downloaded > 0 && item(ui, true, Icon::Play, tr("menu.play_now"), "") {
+                self.actions.push(Action::PlayNow(row.id));
+                ui.close_menu();
+            }
+        }
         ui.separator();
         // Queue and speed limit mean nothing for one finished file (Download again first).
         let transferring = !completed || ids.len() > 1;
@@ -1748,8 +1781,32 @@ impl App {
     /// First run, while the list is empty: a short, optional setup checklist.
     fn onboarding(&mut self, ui: &mut Ui, pal: &Palette, now: f64) {
         let area = ui.available_rect_before_wrap();
-        let card = Rect::from_center_size(area.center(), vec2(540.0f32.min(area.width() - 32.0), 404.0));
-        let painter = ui.painter().clone();
+        // Seconds since the card came on screen: the card arrives, then its stops in turn.
+        let age = {
+            let id = Id::new("ob_arrive");
+            let pass = ui.ctx().cumulative_pass_nr();
+            let (since, _) = ui.ctx().data_mut(|d| {
+                let slot = d.get_temp_mut_or_insert_with(id, || (now, pass));
+                if pass > slot.1 + 1 {
+                    slot.0 = now;
+                }
+                slot.1 = pass;
+                *slot
+            });
+            if anim::enabled() {
+                ((now - since) as f32 * anim::speed()).max(0.0)
+            } else {
+                1.0
+            }
+        };
+        if age < 0.8 {
+            anim::request_frame(ui.ctx());
+        }
+        let arrive = |delay: f32| anim::ease_out_cubic(((age - delay) / 0.3).clamp(0.0, 1.0));
+        let card_t = arrive(0.0);
+        let card = Rect::from_center_size(area.center() + vec2(0.0, (1.0 - card_t) * 16.0), vec2(600.0f32.min(area.width() - 32.0), 404.0));
+        let mut painter = ui.painter().clone();
+        painter.multiply_opacity(card_t);
         painter.rect_filled(card.translate(vec2(0.0, 6.0)), 6.0,fade(pal.shadow, 0.35));
         painter.rect_filled(card, 6.0, pal.surface);
         painter.rect_stroke(card, 6.0,Stroke::new(1.0f32, pal.border), StrokeKind::Inside);
@@ -1762,20 +1819,38 @@ impl App {
         let mut s = self.settings.clone();
         let mut changed = false;
         let (rows_top, row_h) = (card.top() + 148.0, 62.0);
+        let row_rect = |k: usize, t: f32| Rect::from_min_size(pos2(card.left() + 20.0, rows_top + k as f32 * row_h + (1.0 - t) * 10.0), vec2(card.width() - 40.0, row_h - 8.0));
+        let row_t = |k: usize| arrive(0.12 + k as f32 * 0.09);
         for k in 0..3 {
-            let r = Rect::from_min_size(pos2(card.left() + 20.0, rows_top + k as f32 * row_h), vec2(card.width() - 40.0, row_h - 8.0));
-            painter.rect_filled(r, super::widgets::RADIUS, pal.surface2);
+            let mut p = painter.clone();
+            p.multiply_opacity(row_t(k));
+            p.rect_filled(row_rect(k, row_t(k)), super::widgets::RADIUS, pal.surface2);
+        }
+        // The steps are stops on one line, which draws downward as they arrive.
+        let stop = |k: usize| pos2(card.left() + 44.0, row_rect(k, row_t(k)).center().y);
+        let drawn = anim::ease_in_out(((age - 0.16) / 0.4).clamp(0.0, 1.0));
+        let (first, last) = (stop(0), stop(2));
+        painter.line_segment([first, pos2(first.x, egui::lerp(first.y..=last.y, drawn))], Stroke::new(3.0f32, pal.accent));
+        for k in 0..3 {
+            let r = row_rect(k, row_t(k));
+            let mut painter = painter.clone();
+            painter.multiply_opacity(row_t(k));
             let done = match k {
                 0 => ext,
                 1 => false,
                 _ => s.start_with_windows,
             };
-            let mc = pos2(r.left() + 24.0, r.center().y);
-            widgets::dot(&painter, mc, 12.0, if done { fade(pal.success, 0.2) } else { pal.accent_soft });
-            if done {
-                widgets::paint_tick(&painter, mc, 12.0, pal.success);
-            } else {
-                painter.text(mc, Align2::CENTER_CENTER, (k + 1).to_string(), FontId::proportional(12.0), pal.accent);
+            // Seeded with what is true already, so only a step completed here pops.
+            let done_t = anim::bool_anim(ui.ctx(), Id::new(("ob_done", k)), done, 10.0);
+            let mc = stop(k);
+            painter.circle_filled(mc, 12.0, pal.surface2);
+            painter.circle_stroke(mc, 11.0, Stroke::new(2.5f32, pal.accent));
+            painter.text(mc, Align2::CENTER_CENTER, (k + 1).to_string(), FontId::proportional(12.0), fade(pal.text, 1.0 - done_t));
+            if done_t > 0.0 {
+                // Grows a little past its size and settles.
+                let radius = 12.5 * (done_t + (done_t * std::f32::consts::PI).sin() * 0.25);
+                painter.circle_filled(mc, radius, pal.success);
+                widgets::paint_tick(&painter, mc, radius, pal.surface);
             }
             let (title, sub) = match k {
                 0 => (tr("ob.ext"), tr("ob.ext_sub").to_string()),
@@ -1787,15 +1862,16 @@ impl App {
                 0 if ext => 90.0,
                 0 => 150.0,
                 1 => 110.0,
-                _ => 64.0,
+                _ => widgets::toggle_width(ui),
             };
             let (tx, text_w) = (r.left() + 48.0, r.width() - 48.0 - ctl_w - 12.0);
             paint_text(&painter, pos2(tx, r.center().y - 9.0), Align2::LEFT_CENTER, title, 14.0, pal.text, text_w);
             paint_text(&painter, pos2(tx, r.center().y + 10.0), Align2::LEFT_CENTER, &sub, 12.0, pal.text_dim, text_w);
             let ctl = Rect::from_min_max(pos2(r.right() - 12.0 - ctl_w, r.top()), pos2(r.right() - 12.0, r.bottom()));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| match k {
+            let shown = row_t(k);
+            let mut controls = |ui: &mut Ui| match k {
                 0 if ext => {
-                    ui.label(RichText::new(tr("ob.ext_ok")).size(12.0).color(pal.success));
+                    ui.label(RichText::new(tr("ob.ext_ok")).size(12.0).color(fade(pal.success, done_t)));
                 }
                 0 => {
                     if widgets::button(ui, pal, tr("ob.ext_get"), Kind::Secondary, true).clicked() {
@@ -1815,11 +1891,16 @@ impl App {
                         changed = true;
                     }
                 }
+            };
+            ui.scope_builder(egui::UiBuilder::new().max_rect(ctl).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+                ui.multiply_opacity(shown);
+                controls(ui);
             });
         }
         let fy = rows_top + 3.0 * row_h + 18.0;
         let footer = Rect::from_min_max(pos2(card.left() + 20.0, fy), pos2(card.right() - 20.0, fy + 36.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(footer).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+            ui.multiply_opacity(arrive(0.36));
             if widgets::icon_text_button(ui, pal, Icon::Plus, tr("ob.add"), Kind::Primary, true).clicked() {
                 self.actions.push(Action::OpenAdd);
             }
@@ -1835,28 +1916,19 @@ impl App {
 
     /// `appear` (0..1): fades and rises in as the list empties.
     fn empty_state(&mut self, ui: &mut Ui, pal: &Palette, now: f64, appear: f32) {
-        if !self.settings.onboarding_done && self.filter == Filter::All && self.search.is_empty() {
+        let first_run = !self.settings.onboarding_done && self.filter == Filter::All && self.search.is_empty();
+        // Leaving the first-run card (Skip, another view) fades into the usual empty list.
+        let after_card = anim::bool_anim(ui.ctx(), Id::new("ob_gone"), !first_run, 6.0);
+        if first_run {
             self.onboarding(ui, pal, now);
             return;
         }
+        let appear = appear * after_card;
         ui.multiply_opacity(appear);
         let rect = ui.available_rect_before_wrap();
         let c = rect.center() - vec2(0.0, 50.0 - (1.0 - appear) * 14.0);
         let painter = ui.painter();
-        let t = if anim::enabled() { now } else { 0.0 };
-        // The line comes down and ends at the icon, as the trail does.
-        let logo = Rect::from_center_size(c, vec2(76.0, 76.0));
-        let top = (logo.top() - 90.0).max(rect.top());
-        painter.rect_filled(Rect::from_min_max(pos2(c.x - 3.0, top), pos2(c.x + 3.0, logo.top() + 4.0)), 0.0, pal.accent);
-        // A stop rides down the line into the icon, fading in and out so the loop has no seam.
-        if anim::enabled() {
-            let ph = ((now * 0.45) % 1.0) as f32;
-            let y = egui::lerp(top..=logo.top(), anim::ease_in_out(ph));
-            let a = (ph * std::f32::consts::PI).sin();
-            painter.circle_filled(pos2(c.x, y), 7.0, fade(pal.accent, a));
-            painter.circle_filled(pos2(c.x, y), 3.5, fade(egui::Color32::WHITE, a));
-        }
-        widgets::paint_logo(painter, logo, t, 0.0);
+        widgets::paint_logo_drop(painter, Rect::from_center_size(c, vec2(76.0, 76.0)), now);
         // Each view says what would be there, and offers the one useful next step.
         let searching = !self.search.trim().is_empty();
         let (title, sub): (String, &str) = if searching {
@@ -1893,11 +1965,6 @@ impl App {
                 self.actions.push(Action::OpenAdd);
             }
         }
-        if anim::enabled() && anim::awake() {
-            // 30 fps is plenty for this gentle loop and keeps an empty, idle app cheap.
-            anim::request_after(&ui.ctx().clone(), 1.0 / 30.0);
-        }
-        let _: Pos2 = c;
     }
 }
 

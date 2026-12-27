@@ -92,5 +92,8 @@
   "vidNeedPack": { "message": "Aktifkan Video di pengaturan Downtrail" },
   "optVideoHeading": { "message": "Video" },
   "optVideoButton": { "message": "Tampilkan tombol unduh pada pemutar video" },
-  "optVideoButtonSub": { "message": "Letaknya di samping pemutar, tidak menutupinya, dengan warna halaman itu." }
+  "optVideoButtonSub": { "message": "Letaknya di samping pemutar, tidak menutupinya, dengan warna halaman itu." },
+  "cmdSendPage": { "message": "Kirim tautan halaman ini ke Downtrail" },
+  "cmdCapture": { "message": "Aktifkan atau matikan penangkapan unduhan" },
+  "optHow6": { "message": "Tekan *Alt+Shift+L* untuk mengirim tautan sebuah halaman, atau *Alt+Shift+K* untuk mengaktifkan atau mematikan penangkapan. Kedua tombol bisa diubah di halaman pintasan ekstensi peramban." }
 }

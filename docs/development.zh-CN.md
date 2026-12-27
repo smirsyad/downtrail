@@ -24,7 +24,7 @@ scripts\build-installer.ps1           # 先构建发布版 exe，再生成 dist\
 
 - 默认为当前用户安装，无需管理员权限（`%LOCALAPPDATA%\Programs\Downtrail`），也可选择为所有用户安装到 Program Files；
 - 添加带有应用通知 ID 的开始菜单快捷方式（可选桌面快捷方式），让 Windows 通知和任务栏分组正常工作；
-- 支持 7 种语言，并跟随 Windows 的浅色或深色模式；
+- 支持 8 种语言，并跟随 Windows 的浅色或深色模式；
 - 在更新或卸载前，请正在运行的 Downtrail 保存并退出；
 - 卸载时会询问是否同时删除下载列表和设置（已下载的文件永远不会被删除）。
 

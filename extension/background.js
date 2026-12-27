@@ -179,6 +179,31 @@ function createMenus() {
 chrome.runtime.onInstalled.addListener(createMenus);
 if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(createMenus);
 
+/** Sends every file link on the page to the app's list (menu and keyboard). */
+async function sendPageLinks(tab, referrer) {
+  const { urls, unchecked } = await grabLinks(tab.id);
+  if (!urls.length) {
+    notify("Downtrail", BR.t("notifyNoLinks"));
+    return;
+  }
+  handoff(urls, { referrer, tabId: tab.id, unchecked, clicked: true });
+}
+
+// Keyboard shortcuts (manifest "commands")
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command === "toggle-capture") {
+    const on = !(await BR.settings()).capture;
+    await chrome.storage.local.set({ capture: on });
+    // The keys work with no window of ours open, so the change is said out loud.
+    notify("Downtrail", BR.t(on ? "toastCaptureOn" : "toastCaptureOff"));
+    return;
+  }
+  if (command !== "send-page") return;
+  if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab && tab.id !== undefined) sendPageLinks(tab, tab.url);
+});
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const referrer = info.pageUrl || (tab && tab.url);
   if (info.menuItemId === "br-link" && info.linkUrl) {
@@ -186,12 +211,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   } else if (info.menuItemId === "br-media" && info.srcUrl) {
     handoff([info.srcUrl], { referrer, clicked: true });
   } else if (info.menuItemId === "br-all" && tab && tab.id !== undefined) {
-    const { urls, unchecked } = await grabLinks(tab.id);
-    if (!urls.length) {
-      notify("Downtrail", BR.t("notifyNoLinks"));
-      return;
-    }
-    handoff(urls, { referrer, tabId: tab.id, unchecked, clicked: true });
+    sendPageLinks(tab, referrer);
   } else if (info.menuItemId === "br-selection" && tab && tab.id !== undefined) {
     const { urls, unchecked } = await selectionLinks(tab.id);
     if (!urls.length) {

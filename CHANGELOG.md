@@ -2,8 +2,34 @@
 
 ## Unreleased
 
+## 0.5.5 (2026-12-27)
+
+### New
+- Download in order: right-click a download and it fills from the front, so a video can be played before it finishes.
+- Pause for a while: right-click Pause on the toolbar, or use the tray menu or Ctrl+K, to stop everything for 30 minutes, 1 hour, 2 hours or until 8:00. Click the status bar to resume sooner.
+- Stop a queue after the running downloads finish: right-click the running queue.
+- Settings → Network: limit how many downloads run from one site at once.
+- Settings → Network: a monthly data limit that warns at 80% and can pause downloads at 100%.
+- Export download usage and history as CSV.
+- Click the thin parts bar in the details panel to open the parts map.
+- Browser extension shortcuts: Alt+Shift+L sends this page's links, Alt+Shift+K turns capture on and off. Change them in your browser's extension shortcut settings.
+- Portuguese (Brazil) for the app, the installer and the browser extension.
+- An installer and a portable zip for ARM64 PCs.
+
 ### Changed
+- With the proxy set to "Same as Windows", setup scripts (PAC) are now read.
+- An empty list shows the app icon without the line and dot above it; every few seconds its arrow drops into the platform and a new one arrives.
+- The progress bar is thicker and has no dot at its head, so it no longer looks like a slider. While downloading, direction chevrons run along it, faster with the speed; paused, it is a tint inside an outline; failed, it ends in a buffer.
+- The part bars in the details panel's Connections tab match the list's.
+- A download that finishes fills its bar, sends out one outline and fades. A part split off grows its mark in the parts map.
+- While a download is connecting, a signal runs along its empty line to the far end and back, in place of a dot pulsing at the start.
+- The first-run card arrives step by step, with its three steps as stops on a line, and fades into the list when you skip it.
 - The thin parts bar under the details panel has the same ticks and stops as the parts map, in place of plain dashes.
+
+### Fixed
+- With reduced motion on, the streaks behind the logo are gone instead of frozen as dots.
+- The "Start with Windows" switch on the first-run card no longer overlaps its description.
+- In the smallest window, the Copy link button in the details panel no longer runs into the facts beside it.
 
 ## 0.5.4 (2026-12-27)
 

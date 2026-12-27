@@ -92,5 +92,8 @@
   "vidNeedPack": { "message": "Activa Vídeo en los ajustes de Downtrail" },
   "optVideoHeading": { "message": "Vídeo" },
   "optVideoButton": { "message": "Mostrar un botón de descarga en los reproductores de vídeo" },
-  "optVideoButtonSub": { "message": "Se coloca junto al reproductor, nunca encima, con los colores de la página." }
+  "optVideoButtonSub": { "message": "Se coloca junto al reproductor, nunca encima, con los colores de la página." },
+  "cmdSendPage": { "message": "Enviar los enlaces de esta página a Downtrail" },
+  "cmdCapture": { "message": "Activar o desactivar la captura de descargas" },
+  "optHow6": { "message": "Pulsa *Alt+Shift+L* para enviar los enlaces de una página, o *Alt+Shift+K* para activar o desactivar la captura. Puedes cambiar ambas teclas en los atajos de extensiones del navegador." }
 }

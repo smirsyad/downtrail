@@ -92,5 +92,8 @@
   "vidNeedPack": { "message": "Aktiviere Video in den Einstellungen von Downtrail" },
   "optVideoHeading": { "message": "Video" },
   "optVideoButton": { "message": "Download-Schaltfläche bei Videoplayern anzeigen" },
-  "optVideoButtonSub": { "message": "Sie steht neben dem Player, nie darüber, in den Farben der Seite." }
+  "optVideoButtonSub": { "message": "Sie steht neben dem Player, nie darüber, in den Farben der Seite." },
+  "cmdSendPage": { "message": "Links dieser Seite an Downtrail senden" },
+  "cmdCapture": { "message": "Abfangen von Downloads ein- oder ausschalten" },
+  "optHow6": { "message": "Drücke *Alt+Shift+L*, um die Links einer Seite zu senden, oder *Alt+Shift+K*, um das Abfangen ein- oder auszuschalten. Beide Tasten lassen sich in den Tastenkürzeln für Erweiterungen des Browsers ändern." }
 }

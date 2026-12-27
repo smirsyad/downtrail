@@ -198,6 +198,9 @@ pub struct DownloadRecord {
     pub connections: u8,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub speed_limit_kbps: u64,
+    /// Fetch the file from the front, in small parts, so it can be played while it arrives.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_order: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -654,6 +657,9 @@ pub struct Queue {
     pub when_done: u8,
     #[serde(skip)]
     pub active: bool,
+    /// Stopping: what is running finishes, nothing more is started.
+    #[serde(skip)]
+    pub drain: bool,
     /// A download of this queue ran since it was started (a queue started with nothing to do
     /// doesn't sleep or shut down the PC).
     #[serde(skip)]
@@ -675,6 +681,7 @@ impl Queue {
             finish_at: None,
             when_done: 0,
             active: false,
+            drain: false,
             ran: false,
             last_start_key: None,
             last_stop_key: None,
@@ -910,6 +917,12 @@ pub struct Settings {
     pub proxy_bypass: String,
     /// Remember downloads removed from the list.
     pub keep_history: bool,
+    /// Queues don't start more than this many downloads from one site at once (0: no limit).
+    pub per_site_max: u32,
+    /// Data to download in a calendar month, in GB (0: no limit).
+    pub month_limit_gb: u32,
+    /// At the monthly limit, pause downloads (else only say so).
+    pub month_limit_pause: bool,
 }
 
 /// A speed limit that applies at set hours on set days.
@@ -1073,6 +1086,9 @@ impl Default for Settings {
             proxy_user: String::new(),
             proxy_bypass: String::new(),
             keep_history: true,
+            per_site_max: 0,
+            month_limit_gb: 0,
+            month_limit_pause: false,
         }
     }
 }

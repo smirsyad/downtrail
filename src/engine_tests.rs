@@ -2995,5 +2995,157 @@ fn removed_downloads_are_remembered() {
     assert!(again.history().is_empty());
 }
 
+#[test]
+fn what_is_left_is_cut_into_pieces_in_file_order() {
+    let mut parts = vec![
+        Segment { start: 0, end: 100, downloaded: 30 },
+        Segment { start: 100, end: 200, downloaded: 100 },
+        Segment { start: 200, end: 260, downloaded: 0 },
+    ];
+    cut_in_order(&mut parts, 40);
+    let spans: Vec<(u64, u64, u64)> = parts.iter().map(|s| (s.start, s.end, s.downloaded)).collect();
+    assert_eq!(spans, [(0, 70, 30), (70, 100, 0), (100, 200, 100), (200, 240, 0), (240, 260, 0)]);
+}
+
+#[test]
+fn downloading_in_order_fills_the_file_from_the_front() {
+    let e = env("inorder");
+    let data = Arc::new(pattern(4 * 1024 * 1024));
+    let port = e.rt.block_on(serve(data.clone(), true, 8));
+    let id = add(&e, port, 4);
+    wait(&e, id, 20, |i| i.rec.lock().downloaded() > 0);
+    e.engine.set_in_order(&[id], true);
+    let part = order_part(data.len() as u64);
+    let half = wait(&e, id, 40, |i| i.rec.lock().downloaded() > data.len() as u64 / 2);
+    assert!(half.in_order);
+    // Everything from the start up to the first gap: all but the pieces still arriving (one per
+    // connection), the last piece (fetched early) and what arrived before the switch.
+    let mut front = 0;
+    for s in &half.segments {
+        if s.start > front {
+            break;
+        }
+        front = s.start + s.downloaded;
+        if !s.is_done() {
+            break;
+        }
+    }
+    assert!(front > data.len() as u64 / 8, "only {front} bytes from the front; {:?}", half.segments);
+    assert!(half.segments.iter().all(|s| s.end - s.start <= data.len() as u64 / 4), "parts of {part}: {:?}", half.segments);
+    let rec = wait(&e, id, 60, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+}
+
+/// Runs the queue tick until `cond` holds.
+fn tick_until(e: &Env, cond: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !cond() {
+        e.engine.0.tick_queues();
+        assert!(Instant::now() < deadline, "timed out");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn running(e: &Env) -> usize {
+    e.engine.items().iter().filter(|i| i.is_running()).count()
+}
+
+fn status(e: &Env, id: u64) -> Status {
+    e.engine.0.find(id).unwrap().rec.lock().status.clone()
+}
+
+/// A queue of two downloads from one site, three at once.
+fn two_in_a_queue(e: &Env, port: u16) -> (u64, u64, u64) {
+    let qid = e.engine.add_queue("Pair");
+    let mut q = e.engine.queues().into_iter().find(|q| q.id == qid).unwrap();
+    q.max_concurrent = 3;
+    e.engine.update_queue(&q);
+    let a = add_to(e, format!("http://127.0.0.1:{port}/files/a.bin"), Some(qid));
+    let b = add_to(e, format!("http://127.0.0.1:{port}/files/b.bin"), Some(qid));
+    (qid, a, b)
+}
+
+#[test]
+fn a_queue_holds_back_a_site_that_is_already_at_its_limit() {
+    let e = env("persite");
+    let data = Arc::new(pattern(512 * 1024));
+    let port = e.rt.block_on(serve(data.clone(), true, 10));
+    let mut s = e.engine.settings();
+    s.per_site_max = 1;
+    e.engine.update_settings(s);
+    let (qid, a, b) = two_in_a_queue(&e, port);
+    e.engine.start_queue(qid);
+    assert_eq!(running(&e), 1);
+    e.engine.0.tick_queues();
+    assert_eq!(running(&e), 1);
+    tick_until(&e, || status(&e, a) == Status::Completed && status(&e, b) == Status::Completed);
+}
+
+#[test]
+fn a_draining_queue_finishes_what_runs_and_starts_nothing_more() {
+    let e = env("drain");
+    let data = Arc::new(pattern(512 * 1024));
+    let port = e.rt.block_on(serve(data.clone(), true, 10));
+    let (qid, a, b) = two_in_a_queue(&e, port);
+    let mut q = e.engine.queues().into_iter().find(|q| q.id == qid).unwrap();
+    q.max_concurrent = 1;
+    e.engine.update_queue(&q);
+    e.engine.start_queue(qid);
+    e.engine.drain_queue(qid);
+    tick_until(&e, || !e.engine.queues().iter().find(|q| q.id == qid).unwrap().active);
+    assert_eq!(status(&e, a), Status::Completed);
+    assert_eq!(status(&e, b), Status::Stopped);
+}
+
+#[test]
+fn a_pause_for_a_while_stops_everything_and_picks_it_up_again() {
+    let e = env("snooze");
+    let data = Arc::new(pattern(4 * 1024 * 1024));
+    let port = e.rt.block_on(serve(data.clone(), true, 8));
+    let id = add(&e, port, 4);
+    wait(&e, id, 20, |i| i.rec.lock().downloaded() > 0);
+    e.engine.pause_for(util::now_unix() + 3600);
+    assert_eq!(e.engine.restriction().why, Reason::Snooze);
+    wait(&e, id, 10, |i| !i.is_running());
+    assert!(e.engine.snoozed_until().is_some());
+    e.engine.end_pause();
+    assert_eq!(e.engine.restriction().action, PowerAction::Continue);
+    let rec = wait(&e, id, 60, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+}
+
+#[test]
+fn the_monthly_limit_warns_once_at_eighty_percent_and_pauses_at_all_of_it() {
+    let e = env("month");
+    let mut s = e.engine.settings();
+    s.month_limit_gb = 10;
+    s.month_limit_pause = true;
+    e.engine.update_settings(s);
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let use_gb = |gb: u64| {
+        e.engine.0.usage.lock().insert(today.clone(), gb << 30);
+        e.engine.0.tick_restriction();
+        e.engine.drain_events().iter().filter(|ev| matches!(ev, Event::DataLimit { .. })).count()
+    };
+    assert_eq!(use_gb(7), 0);
+    assert_eq!(use_gb(8), 1);
+    assert_eq!(use_gb(9), 0);
+    assert_eq!(e.engine.restriction().action, PowerAction::Continue);
+    use_gb(10);
+    assert_eq!(e.engine.restriction().why, Reason::DataLimit);
+    // A higher limit lets things go on again.
+    let mut s = e.engine.settings();
+    s.month_limit_gb = 20;
+    e.engine.update_settings(s);
+    use_gb(10);
+    assert_eq!(e.engine.restriction().action, PowerAction::Continue);
+}
+
+#[test]
+fn an_exported_sheet_quotes_fields_and_disarms_formulas() {
+    let text = util::csv(&["name", "bytes"], vec![vec!["=1+1".to_string(), "5".to_string()], vec!["a,\"b\"".to_string(), "6".to_string()]].into_iter());
+    assert_eq!(text, "\u{feff}name,bytes\r\n'=1+1,5\r\n\"a,\"\"b\"\"\",6\r\n");
+}
+
 #[path = "engine_resilience_tests.rs"]
 mod resilience;

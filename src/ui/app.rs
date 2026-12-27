@@ -130,6 +130,15 @@ pub(crate) enum Action {
     OpenTidy,
     StartQueue(u64),
     StopQueue(u64),
+    /// Stop the queue once what it is downloading has finished.
+    DrainQueue(u64),
+    /// Pause everything until then (Unix seconds).
+    PauseFor(i64),
+    EndPause,
+    /// "Download in order" on or off.
+    InOrder(Vec<u64>, bool),
+    /// Open a media file that is still downloading in order.
+    PlayNow(u64),
     ToggleDetails,
     /// Select it and open the details panel on its Log tab.
     ShowLog(u64),
@@ -827,8 +836,18 @@ impl App {
                         (PowerAction::Pause, Reason::Metered) => "toast.policy_pause_metered",
                         (PowerAction::Pause, Reason::Battery) => "toast.policy_pause_battery",
                         (PowerAction::Pause, Reason::FullScreen) => "toast.policy_pause_fullscreen",
+                        // Only ever a pause; the user's own one is named in the status bar.
+                        (_, Reason::Snooze) => "toast.policy_pause_snooze",
+                        (_, Reason::DataLimit) => "toast.policy_pause_limit",
                     };
                     self.toasts.push(tr(key), ToastKind::Info, now);
+                }
+                Event::DataLimit { percent } => {
+                    let key = if percent >= 100 { "toast.limit_full" } else { "toast.limit_near" };
+                    self.toasts.push(trf(key, &[("n", &self.settings.month_limit_gb)]), ToastKind::Info, now);
+                    if desktop {
+                        crate::notify::show(crate::notify::Kind::Error, tr("notif.limit").into(), trf(key, &[("n", &self.settings.month_limit_gb)]));
+                    }
                 }
                 Event::ChecksumChecked { id, name, ok, algo, source } => {
                     let what = super::dialogs::checksum_what(algo, source.as_ref());
@@ -1641,6 +1660,15 @@ impl App {
                 }
                 Action::StartQueue(q) => self.engine.start_queue(q),
                 Action::StopQueue(q) => self.engine.stop_queue(q),
+                Action::DrainQueue(q) => self.engine.drain_queue(q),
+                Action::PauseFor(until) => self.engine.pause_for(until),
+                Action::EndPause => self.engine.end_pause(),
+                Action::InOrder(ids, on) => self.engine.set_in_order(&ids, on),
+                Action::PlayNow(id) => {
+                    if let Some(path) = self.engine.file_path(id) {
+                        let _ = open::that(path);
+                    }
+                }
                 Action::ToggleDetails => self.details_open = !self.details_open,
                 Action::ShowLog(id) => {
                     if !cache.visible_ids.contains(&id) {
@@ -2431,6 +2459,10 @@ enum PaletteCmd {
     PauseAll,
     StartQueue(u64),
     StopQueue(u64),
+    DrainQueue(u64),
+    /// Minutes, as in `util::PAUSE_CHOICES`.
+    PauseFor(u32),
+    EndPause,
 }
 
 /// How well `q` matches `text`: higher is better, None if it doesn't. A substring beats
@@ -2493,9 +2525,18 @@ impl App {
             let ready = cache.counts.queue_ready.get(&qu.id).copied().unwrap_or(0);
             if qu.active {
                 items.push((trf("tb.stop_queue_tip", &[("name", &qu.display_name())]), "", PaletteCmd::StopQueue(qu.id)));
+                if !qu.drain {
+                    items.push((trf("pal.drain", &[("name", &qu.display_name())]), "", PaletteCmd::DrainQueue(qu.id)));
+                }
             } else if ready > 0 {
                 items.push((trf("tb.start_queue_tip", &[("name", &qu.display_name())]), "", PaletteCmd::StartQueue(qu.id)));
             }
+        }
+        for (minutes, key) in crate::util::PAUSE_CHOICES {
+            items.push((tr(key).into(), "", PaletteCmd::PauseFor(minutes)));
+        }
+        if self.engine.snoozed_until().is_some() {
+            items.push((tr("sb.resume_now").into(), "", PaletteCmd::EndPause));
         }
         for (t, _) in &cache.counts.tags {
             items.push((trf("pal.go", &[("place", &format!("#{t}"))]), "", PaletteCmd::Go(Filter::Tag(crate::model::tag_id(t)))));
@@ -2651,6 +2692,9 @@ impl App {
                 PaletteCmd::RetryFailed => self.engine.retry_failed(),
                 PaletteCmd::StartQueue(q) => self.actions.push(Action::StartQueue(q)),
                 PaletteCmd::StopQueue(q) => self.actions.push(Action::StopQueue(q)),
+                PaletteCmd::DrainQueue(q) => self.actions.push(Action::DrainQueue(q)),
+                PaletteCmd::PauseFor(minutes) => self.actions.push(Action::PauseFor(crate::util::pause_until(minutes))),
+                PaletteCmd::EndPause => self.actions.push(Action::EndPause),
                 PaletteCmd::PauseAll => {
                     let ids: Vec<u64> = cache.running_rows().map(|r| r.id).collect();
                     self.actions.push(Action::Pause(ids));

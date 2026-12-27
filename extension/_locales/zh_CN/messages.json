@@ -92,5 +92,8 @@
   "vidNeedPack": { "message": "请在 Downtrail 设置中开启视频功能" },
   "optVideoHeading": { "message": "视频" },
   "optVideoButton": { "message": "在视频播放器旁显示下载按钮" },
-  "optVideoButtonSub": { "message": "按钮位于播放器旁边，不会遮挡画面，并使用网页本身的配色。" }
+  "optVideoButtonSub": { "message": "按钮位于播放器旁边，不会遮挡画面，并使用网页本身的配色。" },
+  "cmdSendPage": { "message": "将本页链接发送到 Downtrail" },
+  "cmdCapture": { "message": "开启或关闭下载接管" },
+  "optHow6": { "message": "按 *Alt+Shift+L* 发送页面上的链接，按 *Alt+Shift+K* 开启或关闭接管。两个按键都可在浏览器的扩展快捷键页面中修改。" }
 }

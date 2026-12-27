@@ -47,6 +47,11 @@ const WRITE_BUF: usize = 256 * 1024;
 const FLUSH_EVERY: Duration = Duration::from_millis(150);
 /// Minimum size of an initial part.
 const MIN_PART: u64 = 256 * 1024;
+/// Downloading in order: the file is cut into parts of this size (bigger for huge files, so
+/// there are about `ORDER_PARTS` of them), taken from the front.
+const ORDER_PART: u64 = if cfg!(test) { 64 * 1024 } else { 2 * 1024 * 1024 };
+const ORDER_PART_MAX: u64 = 32 * 1024 * 1024;
+const ORDER_PARTS: u64 = 200;
 
 pub enum Event {
     Completed { id: u64, name: String, path: std::path::PathBuf },
@@ -97,6 +102,8 @@ pub enum Event {
     NetworkResumed { names: Vec<String> },
     /// Metered connection / battery: downloads slowed down, paused, or back to normal.
     Restriction(Restriction),
+    /// This month's downloads reached 80 or 100 percent of the limit set in Settings.
+    DataLimit { percent: u8 },
     /// The download list couldn't be read at startup.
     StateTrouble(StateTrouble),
 }
@@ -116,6 +123,10 @@ pub enum Reason {
     Battery,
     /// A full-screen game, video or presentation.
     FullScreen,
+    /// "Pause for a while" was chosen.
+    Snooze,
+    /// The month's data limit is used up.
+    DataLimit,
 }
 
 /// Why a finished download's file couldn't be moved or found again.
@@ -456,6 +467,8 @@ pub struct Item {
     net_failed: AtomicBool,
     /// Paused because of a metered connection, battery or full screen: resumes when that ends.
     policy_paused: AtomicBool,
+    /// Start again as soon as the current run has stopped (its parts are to be laid out anew).
+    restart: AtomicBool,
     /// Finished, but the file is no longer where it was saved (see `check_files`).
     missing: AtomicBool,
     /// Mirrors `task.is_some()` so the UI can check it every frame without locking.
@@ -490,6 +503,7 @@ impl Item {
             user_paused: AtomicBool::new(false),
             net_failed: AtomicBool::new(false),
             policy_paused: AtomicBool::new(false),
+            restart: AtomicBool::new(false),
             missing: AtomicBool::new(false),
             running: AtomicBool::new(false),
             version: AtomicU64::new(0),
@@ -593,6 +607,9 @@ struct Persist {
     /// Downloads removed from the list, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     history: Vec<HistoryEntry>,
+    /// The data-limit warning already given ("YYYY-MM:limit:percent").
+    #[serde(skip_serializing_if = "String::is_empty")]
+    month_warned: String,
 }
 
 pub struct Inner {
@@ -634,6 +651,10 @@ pub struct Inner {
     history: Mutex<Vec<HistoryEntry>>,
     update:Mutex<UpdateState>,
     restriction: Mutex<Restriction>,
+    /// "Pause for a while" ends then (Unix seconds, 0: not on). Kept until the app quits.
+    snooze_until: AtomicI64,
+    /// See `Persist::month_warned`.
+    month_warned: Mutex<String>,
     /// A reconnection check is in flight.
     net_probe: AtomicBool,
     /// The timed speed limit (Settings → Network) applies right now.
@@ -800,6 +821,7 @@ impl Engine {
 
         let usage = persist.usage;
         let history = persist.history;
+        let month_warned = persist.month_warned;
         let mut logs = persist.logs;
         let mut queues = persist.queues;
         if !queues.iter().any(|q| q.id == MAIN_QUEUE) {
@@ -875,6 +897,8 @@ impl Engine {
             history: Mutex::new(history),
             update: Mutex::new(UpdateState::Unknown),
             restriction: Mutex::new(Restriction::default()),
+            snooze_until: AtomicI64::new(0),
+            month_warned: Mutex::new(month_warned),
             net_probe: AtomicBool::new(false),
             settings: RwLock::new(settings),
             global,
@@ -1037,6 +1061,7 @@ impl Engine {
             logs: Default::default(),
             // An export is often moved to another PC or shared; what was removed stays here.
             history: Vec::new(),
+            month_warned: String::new(),
         };
         std::fs::write(path, serde_json::to_vec_pretty(&persist)?).with_context(|| format!("cannot write {}", path.display()))
     }
@@ -1509,7 +1534,9 @@ impl Engine {
                     }
                 })
             };
-            let installer = asset(&|n| n.ends_with("-setup-x64.exe"));
+            // The installer built for this processor.
+            let setup = if cfg!(target_arch = "aarch64") { "-setup-arm64.exe" } else { "-setup-x64.exe" };
+            let installer = asset(&|n| n.ends_with(setup));
             let sums = asset(&|n| n.starts_with("SHA256SUMS") && n.ends_with(".txt"));
             Some((tag, url, installer, sums))
         });
@@ -1702,6 +1729,7 @@ impl Engine {
             active_ms: 0,
             connections: o.connections.clamp(1, 32),
             speed_limit_kbps: 0,
+            in_order: false,
             queue_id: o.queue_id,
             headers: o.headers,
             validator: None,
@@ -2061,6 +2089,58 @@ impl Engine {
         self.0.stop_queue(id);
     }
 
+    /// Stops a queue once what it is downloading has finished.
+    pub fn drain_queue(&self, id: u64) {
+        let running = self.0.items.read().iter().any(|i| i.is_running() && i.rec.lock().queue_id == Some(id));
+        if !running {
+            self.0.stop_queue(id);
+            return;
+        }
+        if let Some(q) = self.0.queues.write().iter_mut().find(|q| q.id == id && q.active) {
+            q.drain = true;
+        }
+        self.0.repaint();
+    }
+
+    /// Pauses everything until `until` (Unix seconds); what was running continues then.
+    pub fn pause_for(&self, until: i64) {
+        self.0.snooze_until.store(until, Relaxed);
+        self.0.tick_restriction();
+        self.0.repaint();
+    }
+
+    pub fn end_pause(&self) {
+        self.pause_for(0);
+    }
+
+    /// When the "pause for a while" ends, while one is on.
+    pub fn snoozed_until(&self) -> Option<i64> {
+        Some(self.0.snooze_until.load(Relaxed)).filter(|t| *t > util::now_unix())
+    }
+
+    /// Download these from the front (so they can be played while arriving), or as usual.
+    pub fn set_in_order(&self, ids: &[u64], on: bool) {
+        for id in ids {
+            let Some(item) = self.0.find(*id) else { continue };
+            {
+                let mut r = item.rec.lock();
+                if r.in_order == on || !can_order(&r) {
+                    continue;
+                }
+                r.in_order = on;
+            }
+            item.touch();
+            // The parts are laid out when a download starts: a running one starts again.
+            let task = item.task.lock();
+            if let Some(t) = task.as_ref() {
+                item.restart.store(true, Relaxed);
+                t.cancel();
+            }
+        }
+        self.0.mark_dirty();
+        self.0.repaint();
+    }
+
     /// Checks a new link (name, size, resume support) into `slot`, then, with Settings → Find
     /// checksums on, looks for its published checksum into `lookup`.
     pub fn probe(&self, url: String, headers: Headers, slot: Arc<Mutex<ProbeState>>, lookup: Arc<Mutex<ChecksumLookup>>) {
@@ -2230,15 +2310,26 @@ impl Inner {
         if now.action == PowerAction::Continue {
             now.why = Reason::default();
         }
+        if self.check_data_limit(&s) && s.month_limit_pause {
+            now = Restriction { action: PowerAction::Pause, why: Reason::DataLimit };
+        }
+        let until = self.snooze_until.load(Relaxed);
+        if until > util::now_unix() {
+            now = Restriction { action: PowerAction::Pause, why: Reason::Snooze };
+        } else if until != 0 {
+            self.snooze_until.store(0, Relaxed);
+        }
         let before = std::mem::replace(&mut *self.restriction.lock(), now);
         if before == now {
             return;
         }
         self.apply_global_rate();
-        if now.action == PowerAction::Pause && before.action != PowerAction::Pause {
+        if now.action == PowerAction::Pause && (before.action != PowerAction::Pause || before.why != now.why) {
             // Settings → Network can limit this to big downloads: smaller ones (of a known size)
-            // go on, since they cost little data or power.
-            let min_bytes = u64::from(s.policy_min_mb) * 1024 * 1024;
+            // go on, since they cost little data or power. A pause the user asked for, or the
+            // data limit, takes everything.
+            let all = matches!(now.why, Reason::Snooze | Reason::DataLimit);
+            let min_bytes = if all { 0 } else { u64::from(s.policy_min_mb) * 1024 * 1024 };
             let running: Vec<Arc<Item>> = self
                 .items
                 .read()
@@ -2262,6 +2353,39 @@ impl Inner {
             }
         }
         self.push_event(Event::Restriction(now));
+    }
+
+    fn month_bytes(&self) -> u64 {
+        let month = chrono::Local::now().format("%Y-%m").to_string();
+        self.usage.lock().iter().filter(|(d, _)| d.starts_with(&month)).map(|(_, b)| *b).sum()
+    }
+
+    /// Says so once when the month passes 80 and 100 percent of the data limit. True once the
+    /// limit is used up.
+    fn check_data_limit(&self, s: &Settings) -> bool {
+        let limit = u64::from(s.month_limit_gb) << 30;
+        if limit == 0 {
+            return false;
+        }
+        let used = self.month_bytes();
+        let percent: u8 = if used >= limit {
+            100
+        } else if used >= limit / 5 * 4 {
+            80
+        } else {
+            return false;
+        };
+        // The limit is part of the mark: a raised or lowered limit is a new one to warn about.
+        let mark = format!("{}:{}:{percent}", chrono::Local::now().format("%Y-%m"), s.month_limit_gb);
+        let told = std::mem::replace(&mut *self.month_warned.lock(), mark.clone());
+        if told != mark {
+            self.mark_dirty();
+            // At 100% with pausing on, the pause itself says it.
+            if percent < 100 || !s.month_limit_pause {
+                self.push_event(Event::DataLimit { percent });
+            }
+        }
+        percent == 100
     }
 
     /// Checks off the tick loop whether finished files are still there: a network drive can
@@ -2781,6 +2905,7 @@ impl Inner {
         if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == id) {
             q.active = true;
             q.ran = false;
+            q.drain = false;
         }
         for item in self.items.read().iter() {
             if item.rec.lock().queue_id == Some(id) {
@@ -2794,6 +2919,7 @@ impl Inner {
     fn stop_queue(&self, id: u64) {
         if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == id) {
             q.active = false;
+            q.drain = false;
         }
         for item in self.items.read().iter() {
             if item.rec.lock().queue_id == Some(id) {
@@ -2809,20 +2935,28 @@ impl Inner {
         if self.restriction.lock().action == PowerAction::Pause {
             return;
         }
-        let active: Vec<(u64, usize, String)> = self
+        let active: Vec<(u64, usize, String, bool)> = self
             .queues
             .read()
             .iter()
             .filter(|q| q.active)
-            .map(|q| (q.id, q.max_concurrent.max(1), q.display_name().to_string()))
+            .map(|q| (q.id, q.max_concurrent.max(1), q.display_name().to_string(), q.drain))
             .collect();
         if active.is_empty() {
             return;
         }
+        // How many downloads each site has running, when Settings caps that.
+        let per_site = self.settings.read().per_site_max as usize;
+        let mut busy: std::collections::HashMap<String, usize> = Default::default();
+        if per_site > 0 {
+            for item in self.items.read().iter().filter(|i| i.is_running()) {
+                *busy.entry(site_of(&item.rec.lock().url)).or_insert(0) += 1;
+            }
+        }
         // Only downloads in some queue: most of a long history is in none, and copying the
         // whole list for each tick cost more than the rest of it.
         let items: Vec<Arc<Item>> = self.items.read().iter().filter(|i| i.rec.lock().queue_id.is_some()).cloned().collect();
-        for (qid, max, name) in active {
+        for (qid, max, name, drain) in active {
             let mut members: Vec<&Arc<Item>> = items
                 .iter()
                 .filter(|i| i.rec.lock().queue_id == Some(qid))
@@ -2853,11 +2987,37 @@ impl Inner {
                 self.push_event(Event::QueueFinished(name, then));
                 continue;
             }
-            if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
-                q.ran = true;
+            if drain {
+                // Stopped by hand once the last one is done: nothing to announce.
+                if running == 0 {
+                    if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
+                        (q.active, q.drain) = (false, false);
+                    }
+                }
+                continue;
             }
-            for id in candidates.into_iter().take(max.saturating_sub(running)) {
+            let mut free = max.saturating_sub(running);
+            let mut started = false;
+            for id in candidates {
+                if free == 0 {
+                    break;
+                }
+                if per_site > 0 {
+                    let Some(item) = self.find(id) else { continue };
+                    let count = busy.entry(site_of(&item.rec.lock().url)).or_insert(0);
+                    if *count >= per_site {
+                        continue;
+                    }
+                    *count += 1;
+                }
                 self.start(id);
+                free -= 1;
+                started = true;
+            }
+            if started || running > 0 {
+                if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
+                    q.ran = true;
+                }
             }
         }
     }
@@ -3008,6 +3168,7 @@ impl Inner {
                 })
                 .collect(),
             history: self.history.lock().clone(),
+            month_warned: self.month_warned.lock().clone(),
         };
         if let Some(dir) = self.data_file.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -3625,6 +3786,47 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
     }
 }
 
+/// The site a download comes from, for the per-site limit.
+fn site_of(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default()
+}
+
+/// Whether a download's parts can be fetched from the front: a plain file Downtrail splits
+/// itself, not finished.
+pub fn can_order(r: &DownloadRecord) -> bool {
+    r.status != Status::Completed
+        && r.zip.is_none()
+        && r.stream.is_none()
+        && r.video.is_none()
+        && !streams::looks_like_stream(&r.url)
+        && (r.resumable || r.segments.is_empty())
+}
+
+fn order_part(size: u64) -> u64 {
+    (size / ORDER_PARTS).clamp(ORDER_PART, ORDER_PART_MAX)
+}
+
+/// Cuts what is left of every part into pieces of `part` bytes, in file order. What has
+/// already arrived stays where it is.
+fn cut_in_order(segments: &mut Vec<Segment>, part: u64) {
+    let mut out = Vec::with_capacity(segments.len());
+    for s in segments.drain(..) {
+        if s.is_done() || s.is_open() || s.remaining() <= part {
+            out.push(s);
+            continue;
+        }
+        let mut at = s.pos() + part;
+        out.push(Segment { start: s.start, end: at, downloaded: s.downloaded });
+        while at < s.end {
+            let end = (at + part).min(s.end);
+            out.push(Segment { start: at, end, downloaded: 0 });
+            at = end;
+        }
+    }
+    out.sort_by_key(|s| s.start);
+    *segments = out;
+}
+
 fn build_segments(size: Option<u64>, resumable: bool, conns: u64) -> Vec<Segment> {
     match size {
         Some(sz) if resumable && sz > 0 => {
@@ -3792,6 +3994,9 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
         None => inner.repaint(),
     }
     inner.tick_queues();
+    if item.restart.swap(false, Relaxed) {
+        inner.start(item.id);
+    }
 }
 
 /// Before a download writes for the first time: a file that took its name after it was added
@@ -3954,7 +4159,15 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         item.log(LogEntry::Info { size: info.size, resumable: info.resumable, parts });
     }
 
-    item.rec.lock().status = Status::Downloading;
+    {
+        let mut r = item.rec.lock();
+        if r.in_order && r.resumable {
+            if let Some(size) = r.total_size {
+                cut_in_order(&mut r.segments, order_part(size));
+            }
+        }
+        r.status = Status::Downloading;
+    }
     item.touch();
     inner.mark_dirty();
     inner.repaint();
@@ -4157,16 +4370,20 @@ impl Scheduler {
     /// then by splitting the largest remaining part.
     fn refill(&mut self, delay: Duration) {
         while self.active.len() < self.limit {
-            let orphan = self
-                .item
-                .rec
-                .lock()
-                .segments
-                .iter()
-                .enumerate()
-                .find(|(i, s)| !s.is_done() && !self.active.contains_key(i))
-                .map(|(i, _)| i);
-            let split = || split_largest(&self.item, MIN_SPLIT).or_else(|| split_largest(&self.item, ENDGAME_SPLIT));
+            let (orphan, in_order) = {
+                let r = self.item.rec.lock();
+                let open = |i: &usize| !r.segments[*i].is_done() && !self.active.contains_key(i);
+                // In order: the last part first (many videos keep their index at the end, and a
+                // player needs it), then from the front.
+                let last = r.segments.len().checked_sub(1).filter(|i| r.in_order && open(i));
+                (last.or_else(|| (0..r.segments.len()).find(open)), r.in_order)
+            };
+            let split = || {
+                if in_order {
+                    return None;
+                }
+                split_largest(&self.item, MIN_SPLIT).or_else(|| split_largest(&self.item, ENDGAME_SPLIT))
+            };
             match orphan.or_else(split) {
                 Some(idx) => self.launch(idx, delay),
                 None => break,
