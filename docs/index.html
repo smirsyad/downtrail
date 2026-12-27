@@ -55,7 +55,7 @@
       nav { display: flex; gap: 22px; font-size: 15px; font-weight: 600; }
       nav a { color: #fff; text-decoration: none; padding: 6px 0 3px; border-bottom: 3px solid transparent; }
       nav a:hover { border-bottom-color: #97b2c8; }
-      @media (max-width: 640px) { nav a:not(:last-child) { display: none; } }
+      @media (max-width: 640px) { nav a.wide { display: none; } nav { gap: 16px; } }
       section { scroll-margin-top: 84px; }
 
       .hero { text-align: center; padding-top: 56px; }
@@ -85,6 +85,37 @@
       @media (max-width: 720px) { .route li { grid-template-columns: 1fr; } }
       .more { margin: 28px 0 0 44px; }
 
+      .stops { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); list-style: none; margin: 0; padding: 0; }
+      .stops::before { content: ""; position: absolute; left: 10%; right: 10%; top: 12px; height: 6px; background: var(--line); }
+      .stops li { position: relative; text-align: center; padding: 42px 8px 0; }
+      .stops li::before { content: ""; position: absolute; left: 50%; top: 0; box-sizing: border-box; width: 30px; height: 30px; margin-left: -15px; border: 5px solid var(--line); border-radius: 50%; background: var(--bg); }
+      .stops li:last-child::before { background: var(--line); }
+      .stops p { margin: 0; color: var(--dim); font-size: 15px; line-height: 1.45; }
+      .train { position: absolute; top: 8px; left: 10%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; border: 3px solid #12161d; animation: ride 8s ease-in-out infinite; }
+      @keyframes ride { 0% { left: 10%; opacity: 0; } 6% { opacity: 1; } 18%, 24% { left: 30%; } 38%, 52% { left: 50%; } 66%, 72% { left: 70%; } 88% { left: 90%; opacity: 1; } 96%, 100% { left: 90%; opacity: 0; } }
+      @media (max-width: 720px) {
+        .stops { display: block; }
+        .stops::before { display: none; }
+        .stops li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 28px; bottom: -2px; width: 6px; background: var(--line); }
+        .stops li { text-align: left; padding: 0 0 22px 46px; }
+        .stops li:last-child { padding-bottom: 0; }
+        .stops li::before { left: 0; margin: 0; }
+        .train { display: none; }
+      }
+      @media (prefers-reduced-motion: reduce) { .train { display: none; } }
+
+      .themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; list-style: none; margin: 0; padding: 0; }
+      .themes li { display: flex; align-items: center; gap: 10px; padding: 14px; border: 2px solid var(--border); border-radius: 4px; font-weight: 600; font-size: 15px; background: var(--w); color: var(--t); }
+      .themes li::before { content: ""; flex: none; width: 14px; height: 14px; border: 4px solid var(--a); border-radius: 50%; }
+      @media (max-width: 720px) { .themes { grid-template-columns: repeat(2, 1fr); gap: 8px; } .themes li { padding: 12px 10px; gap: 8px; } }
+
+      .keys { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; margin: 0; }
+      @media (max-width: 720px) { .keys { grid-template-columns: 1fr; } }
+      .keys div { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 11px 0; border-bottom: 2px solid var(--border); }
+      .keys dt { color: var(--dim); }
+      .keys dd { margin: 0; white-space: nowrap; }
+      kbd { display: inline-block; min-width: 30px; text-align: center; padding: 1px 8px; border: 2px solid var(--border); border-bottom-width: 4px; border-radius: 4px; background: var(--surface); font: 600 14px/1.5 Overpass, system-ui, sans-serif; }
+
       video { width: 100%; aspect-ratio: 16 / 9; background: #12161d; border: 2px solid var(--border); border-radius: 6px; }
 
       .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 28px 20px; }
@@ -94,7 +125,7 @@
       figure a:hover .shot { border-color: var(--line); }
       figcaption { color: var(--dim); font-size: 15px; margin-top: 8px; }
 
-      .get { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+      .get { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
       .sign { display: flex; flex-direction: column; background: var(--surface); border: 2px solid var(--border); border-radius: 4px; }
       .sign h3 { background: #12161d; color: #fff; padding: 12px 18px; border-bottom: 3px solid var(--line); }
       .sign p { margin: 0; padding: 14px 18px; color: var(--dim); flex: 1; }
@@ -118,8 +149,8 @@
         <svg viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="80" fill="#2F7DBF"/><rect x="224" y="92" width="64" height="198" fill="#FFFFFF"/><path d="M172.6 179.4L256 262.7L339.4 179.4L384.6 224.6L256 353.3L127.4 224.6Z" fill="#FFFFFF"/><rect x="128" y="376" width="256" height="48" fill="#FFFFFF"/></svg>
         <div class="wordmark">Down<span>trail</span></div>
         <nav>
-          <a href="#features">Features</a>
-          <a href="#screenshots">Screenshots</a>
+          <a class="wide" href="#features">Features</a>
+          <a class="wide" href="#screenshots">Screenshots</a>
           <a href="#download">Download</a>
           <a href="https://github.com/smirsyad/downtrail">GitHub</a>
         </nav>
@@ -155,6 +186,20 @@
         <p class="more"><a href="https://github.com/smirsyad/downtrail/blob/main/docs/features.md">See every feature</a></p>
       </section>
 
+      <section id="journey">
+        <h2>How a download travels</h2>
+        <div style="position: relative">
+          <ol class="stops">
+            <li><h3>Queued</h3><p>Waits for its turn, its queue or its start time.</p></li>
+            <li><h3>Connecting</h3><p>Checks the link, the size and whether it can resume.</p></li>
+            <li><h3>Downloading</h3><p>Splits the file and keeps every connection busy.</p></li>
+            <li><h3>Checking</h3><p>Verifies the published checksum, then scans if you ask.</p></li>
+            <li><h3>Completed</h3><p>Lands in its folder with the time taken and average speed.</p></li>
+          </ol>
+          <span class="train" aria-hidden="true"></span>
+        </div>
+      </section>
+
       <section id="tour">
         <h2>Watch the tour</h2>
         <video controls preload="none" poster="video/poster.jpg" aria-label="A 54-second tour of Downtrail">
@@ -171,7 +216,37 @@
           <figure><a href="screenshots/context-menu.png"><img class="shot" src="screenshots/context-menu.png" width="1280" height="800" loading="lazy" alt="Right-click menu on a finished download."></a><figcaption>Right-click shows what applies to that download</figcaption></figure>
           <figure><a href="screenshots/usage.png"><img class="shot" src="screenshots/usage.png" width="1280" height="800" loading="lazy" alt="Usage page with totals, a bar per day and the top sites and file types."></a><figcaption>See how much you downloaded, and from where</figcaption></figure>
           <figure><a href="screenshots/settings.png"><img class="shot" src="screenshots/settings.png" width="1280" height="800" loading="lazy" alt="Settings with a search box and pages listed as stops down the left side."></a><figcaption>Search finds any setting</figcaption></figure>
+          <figure><a href="screenshots/history.png"><img class="shot" src="screenshots/history.png" width="1280" height="800" loading="lazy" alt="History window listing removed downloads, each with a Download again button."></a><figcaption>Fetch again what you removed</figcaption></figure>
+          <figure><a href="screenshots/sorting-rules.png"><img class="shot" src="screenshots/sorting-rules.png" width="1280" height="800" loading="lazy" alt="Three sorting rules, each a file name pattern and a folder."></a><figcaption>Rules send files to folders by name</figcaption></figure>
         </div>
+      </section>
+
+      <section id="themes">
+        <h2>Eight themes</h2>
+        <ul class="themes">
+          <li style="--w:#14171c;--t:#dee2e8;--a:#4f7fa8">Graphite</li>
+          <li style="--w:#000000;--t:#eceef3;--a:#4f7fa8">Midnight</li>
+          <li style="--w:#0b1220;--t:#e3e9f5;--a:#4f7fa8">Abyss</li>
+          <li style="--w:#17120f;--t:#f1e9e2;--a:#4f7fa8">Ember</li>
+          <li style="--w:#f3f4f5;--t:#20262e;--a:#2f6590">Daylight</li>
+          <li style="--w:#f6f1e7;--t:#2b2520;--a:#2f6590">Paper</li>
+          <li style="--w:#eef3f8;--t:#142033;--a:#2f6590">Frost</li>
+          <li style="--w:#000000;--t:#ffffff;--a:#6f9fc8">High contrast</li>
+        </ul>
+      </section>
+
+      <section id="keyboard">
+        <h2>Keyboard shortcuts</h2>
+        <dl class="keys">
+          <div><dt>Add a download</dt><dd><kbd>Ctrl</kbd> <kbd>N</kbd></dd></div>
+          <div><dt>Search the list</dt><dd><kbd>Ctrl</kbd> <kbd>F</kbd></dd></div>
+          <div><dt>Pause or resume</dt><dd><kbd>Space</kbd></dd></div>
+          <div><dt>Command palette</dt><dd><kbd>Ctrl</kbd> <kbd>K</kbd></dd></div>
+          <div><dt>Details panel</dt><dd><kbd>Ctrl</kbd> <kbd>D</kbd></dd></div>
+          <div><dt>Queues</dt><dd><kbd>Ctrl</kbd> <kbd>Q</kbd></dd></div>
+          <div><dt>Settings</dt><dd><kbd>Ctrl</kbd> <kbd>,</kbd></dd></div>
+          <div><dt>All shortcuts</dt><dd><kbd>F1</kbd></dd></div>
+        </dl>
       </section>
 
       <section id="download">
@@ -181,6 +256,7 @@
           <div class="sign"><h3>Portable zip</h3><p>No setup: unzip and run Downtrail.exe. Works from a USB stick.</p><a href="https://github.com/smirsyad/downtrail/releases/latest">Get the zip</a></div>
           <div class="sign"><h3>Browser extension</h3><p>Install from Firefox Add-ons, or load the zip from the release in Chrome or Edge.</p><a href="https://github.com/smirsyad/downtrail#browser-extension">How to install</a></div>
         </div>
+        <p class="note">Current version 0.5.3, free and without an account. <a href="https://github.com/smirsyad/downtrail/releases/latest">What changed and checksums</a></p>
       </section>
 
       <section id="questions">
@@ -198,6 +274,7 @@
         <a href="https://github.com/smirsyad/downtrail/releases">All releases</a>
         <a href="https://github.com/smirsyad/downtrail/issues">Report a problem</a>
         <a href="privacy-policy.html">Privacy policy</a>
+        <a href="Downtrail-design-guideline.pdf">Design guideline (PDF)</a>
       </div>
     </footer>
   </body>

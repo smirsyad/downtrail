@@ -40,6 +40,8 @@ Downtrail 0.5.3 para Windows 10 y 11 (x64).
 
 ## Funciones destacadas
 
+<p align="center"><img src="assets/readme/journey.es.svg" width="800" alt="Las paradas de una descarga: En cola, Conectando, Descargando, Comprobando, Completada."></p>
+
 - **Rápido.** Hasta 32 conexiones por archivo. La conexión que termina se queda con la mitad de la parte más grande que queda, así que ninguna espera sin trabajo. Las descargas continúan tras reiniciar y tras una caída de la red.
 - **Vídeo.** Los flujos HLS y DASH se descargan sin nada adicional. Un paquete de vídeo opcional añade YouTube y otros sitios de vídeo, con calidades y tamaños a la vista, y listas de reproducción que marcas en una lista.
 - **Extensión del navegador.** Chrome, Edge y Firefox envían las descargas con las cookies de la página, muestran los vídeos y flujos que reproduce una página y envían los enlaces del texto seleccionado.
@@ -96,12 +98,14 @@ Todas las funciones están en [Funciones](docs/features.es.md).
   </tr>
 </table>
 
-<a id="browser-extension"></a>
+<p align="center"><img src="assets/readme/themes.svg" width="800" alt="Los ocho temas: Graphite, Midnight, Abyss, Ember, Daylight, Paper, Frost y High contrast."></p>
 
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="De ByteRush a Downtrail: el nuevo nombre, el nuevo icono y el diseño tipo plano de transporte, antes y después." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4">El cambio de nombre y de diseño, con sonido (MP4, 48 s)</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
+<a id="browser-extension"></a>
 
 ## Extensión de navegador
 

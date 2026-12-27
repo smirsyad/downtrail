@@ -40,6 +40,8 @@ Déjà installé ? Paramètres → À propos → **Mettre à jour** installe la 
 
 ## Points forts
 
+<p align="center"><img src="assets/readme/journey.fr.svg" width="800" alt="Les arrêts d'un téléchargement : En file, Connexion, En cours, Vérification, Terminé."></p>
+
 - **Rapide.** Jusqu'à 32 connexions par fichier. Une connexion qui termine reprend la moitié de la plus grande partie restante, donc aucune ne reste inactive. Les téléchargements reprennent après un redémarrage et après une coupure réseau.
 - **Vidéo.** Les flux HLS et DASH se téléchargent sans rien d'autre. Un pack vidéo facultatif ajoute YouTube et d'autres sites de vidéo, avec les qualités et les tailles affichées, et des listes de lecture que vous cochez dans une liste.
 - **Extension de navigateur.** Chrome, Edge et Firefox envoient les téléchargements avec les cookies de la page, listent les vidéos et les flux qu'une page lit, et envoient les liens du texte sélectionné.
@@ -96,12 +98,14 @@ Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.
   </tr>
 </table>
 
-<a id="browser-extension"></a>
+<p align="center"><img src="assets/readme/themes.svg" width="800" alt="Les huit thèmes : Graphite, Midnight, Abyss, Ember, Daylight, Paper, Frost et High contrast."></p>
 
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="De ByteRush à Downtrail : le nouveau nom, la nouvelle icône et le design façon plan de transport, avant et après." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4">Le nouveau nom et le nouveau design, avec le son (MP4, 48 s)</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
+<a id="browser-extension"></a>
 
 ## Extension de navigateur
 

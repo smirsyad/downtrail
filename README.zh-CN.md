@@ -40,6 +40,8 @@
 
 ## 功能亮点
 
+<p align="center"><img src="assets/readme/journey.zh-CN.svg" width="800" alt="下载经过的站点：排队中、连接中、下载中、正在检查、已完成。"></p>
+
 - **快。** 每个文件最多 32 个连接。完成的连接会接手剩余最大分段的一半，没有连接闲着。重启后和断网后，下载都会继续。
 - **视频。** HLS 和 DASH 流无需额外组件即可下载。可选的视频包加入 YouTube 等视频网站，列出画质和大小，播放列表可在列表中勾选。
 - **浏览器扩展。** Chrome、Edge 和 Firefox 会连同页面的 Cookie 发送下载，列出页面播放的视频和流，并发送所选文字中的链接。
@@ -96,12 +98,14 @@
   </tr>
 </table>
 
-<a id="browser-extension"></a>
+<p align="center"><img src="assets/readme/themes.svg" width="800" alt="八种主题：Graphite、Midnight、Abyss、Ember、Daylight、Paper、Frost 和 High contrast。"></p>
 
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="从 ByteRush 到 Downtrail：新名称、新图标和线路图风格的新设计，前后对比。" width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4">改名与全新设计，有声版（MP4，48 秒）</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
+<a id="browser-extension"></a>
 
 ## 浏览器扩展
 

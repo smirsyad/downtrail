@@ -40,6 +40,8 @@ Schon installiert? Einstellungen → Über → **Jetzt aktualisieren** installie
 
 ## Highlights
 
+<p align="center"><img src="assets/readme/journey.de.svg" width="800" alt="Die Stationen eines Downloads: Wartend, Verbinde, Lädt, Wird geprüft, Fertig."></p>
+
 - **Schnell.** Bis zu 32 Verbindungen pro Datei. Eine Verbindung, die fertig ist, übernimmt die Hälfte des größten verbleibenden Teils, sodass keine leer läuft. Downloads setzen nach einem Neustart und nach einem Netzausfall fort.
 - **Video.** HLS- und DASH-Streams lädt Downtrail ohne Zusatz herunter. Ein optionales Videopaket bringt YouTube und andere Videoseiten dazu, mit Qualitäten und Größen in der Liste und Playlists, die du in einer Liste abhakst.
 - **Browser-Erweiterung.** Chrome, Edge und Firefox senden Downloads mit den Cookies der Seite, zeigen die Videos und Streams einer Seite und senden die Links aus markiertem Text.
@@ -96,12 +98,14 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
   </tr>
 </table>
 
-<a id="browser-extension"></a>
+<p align="center"><img src="assets/readme/themes.svg" width="800" alt="Die acht Designs: Graphite, Midnight, Abyss, Ember, Daylight, Paper, Frost und High contrast."></p>
 
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Von ByteRush zu Downtrail: neuer Name, neues Symbol und das neue Liniennetz-Design, vorher und nachher." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4">Neuer Name und neues Design, mit Ton (MP4, 48 s)</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
+<a id="browser-extension"></a>
 
 ## Browser-Erweiterung
 

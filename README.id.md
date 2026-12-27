@@ -40,6 +40,8 @@ Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi
 
 ## Sorotan fitur
 
+<p align="center"><img src="assets/readme/journey.id.svg" width="800" alt="Perhentian sebuah unduhan: Mengantre, Menghubungkan, Mengunduh, Memeriksa, Selesai."></p>
+
 - **Cepat.** Hingga 32 koneksi per berkas. Koneksi yang selesai mengambil alih separuh bagian terbesar yang tersisa, jadi tidak ada yang menganggur. Unduhan berlanjut setelah aplikasi dimulai ulang dan setelah jaringan putus.
 - **Video.** Aliran HLS dan DASH diunduh tanpa tambahan apa pun. Paket video opsional menambahkan YouTube dan situs video lain, dengan kualitas dan ukuran yang terdaftar, serta daftar putar yang Anda centang dari sebuah daftar.
 - **Ekstensi peramban.** Chrome, Edge, dan Firefox mengirim unduhan beserta cookie halaman, menampilkan video dan aliran yang diputar halaman, dan mengirim tautan dalam teks yang dipilih.
@@ -96,12 +98,14 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
   </tr>
 </table>
 
-<a id="browser-extension"></a>
+<p align="center"><img src="assets/readme/themes.svg" width="800" alt="Delapan tema: Graphite, Midnight, Abyss, Ember, Daylight, Paper, Frost, dan High contrast."></p>
 
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="Dari ByteRush ke Downtrail: nama baru, ikon baru, dan desain ala peta transit, sebelum dan sesudah." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4">Ganti nama dan desain ulang, dengan suara (MP4, 48 dtk)</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
+<a id="browser-extension"></a>
 
 ## Ekstensi peramban
 

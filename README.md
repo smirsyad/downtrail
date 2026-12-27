@@ -40,6 +40,8 @@ Already installed? Settings → About → **Update now** installs the latest ver
 
 ## Highlights
 
+<p align="center"><img src="assets/readme/journey.svg" width="800" alt="The stops a download passes: Queued, Connecting, Downloading, Checking, Completed."></p>
+
 - **Fast.** Up to 32 connections per file. A connection that finishes takes over half of the largest part left, so none sits idle. Downloads resume after a restart and after the network drops.
 - **Video.** HLS and DASH streams download with nothing extra. An optional video pack adds YouTube and other video sites, with qualities and sizes listed, and playlists you tick from a list.
 - **Browser extension.** Chrome, Edge and Firefox send downloads with the page's cookies, list the videos and streams a page plays, and send the links in selected text.
@@ -95,6 +97,8 @@ Every feature is listed in [Features](docs/features.md).
     <td colspan="2" align="center">8 themes, light and dark; here Daylight</td>
   </tr>
 </table>
+
+<p align="center"><img src="assets/readme/themes.svg" width="800" alt="The eight themes: Graphite, Midnight, Abyss, Ember, Daylight, Paper, Frost and High contrast."></p>
 
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="From ByteRush to Downtrail: the new name, the new icon and the move to a transit design, before and after." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4">The rename and redesign, with sound (MP4, 48 s)</a></p>

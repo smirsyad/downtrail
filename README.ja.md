@@ -40,6 +40,8 @@ Windows 10 / 11（x64）向け Downtrail 0.5.3。
 
 ## 主な機能の紹介
 
+<p align="center"><img src="assets/readme/journey.ja.svg" width="800" alt="ダウンロードがたどる駅：待機中、接続中、ダウンロード中、確認中、完了。"></p>
+
 - **速い。** 1 ファイルあたり最大 32 本の接続。終わった接続は残りで最大の区間の半分を引き継ぐので、遊んでいる接続はありません。再起動後も、ネットワークが切れたあとも、ダウンロードは続きます。
 - **動画。** HLS と DASH のストリームは追加なしでダウンロードできます。任意の動画パックで YouTube などの動画サイトにも対応し、画質とサイズが一覧に出て、プレイリストは一覧から選べます。
 - **ブラウザー拡張機能。** Chrome、Edge、Firefox がページの Cookie と一緒にダウンロードを送り、ページが再生する動画とストリームを一覧にし、選択したテキスト内のリンクも送ります。
@@ -96,12 +98,14 @@ Windows 10 / 11（x64）向け Downtrail 0.5.3。
   </tr>
 </table>
 
-<a id="browser-extension"></a>
+<p align="center"><img src="assets/readme/themes.svg" width="800" alt="8 つのテーマ：Graphite、Midnight、Abyss、Ember、Daylight、Paper、Frost、High contrast。"></p>
 
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4"><img src="docs/video/rebrand-preview.webp" alt="ByteRush から Downtrail へ。新しい名前、新しいアイコン、路線図風のデザインを、変更前と変更後で紹介します。" width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-rebrand.mp4">名前とデザインの刷新、音声あり（MP4、48秒）</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
+<a id="browser-extension"></a>
 
 ## ブラウザー拡張機能
 
