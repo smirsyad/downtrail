@@ -488,6 +488,10 @@ pub struct Item {
     /// The address its connections fetch, worked out at each start (`share_links::resolve`):
     /// the file behind a share link. None until then, or for an ordinary link: `rec.url`.
     fetch_url: Mutex<Option<String>>,
+    /// Tags other than the record's whose replies turned out to be the same file.
+    same_file_tags: Mutex<Vec<String>>,
+    /// Times in a row the file changed under a running download.
+    file_changes: AtomicU32,
 }
 
 impl Item {
@@ -513,6 +517,8 @@ impl Item {
             retry_from: AtomicI64::new(0),
             post_jobs: AtomicU32::new(0),
             fetch_url: Mutex::new(None),
+            same_file_tags: Mutex::new(Vec::new()),
+            file_changes: AtomicU32::new(0),
         })
     }
 
@@ -3151,9 +3157,11 @@ impl Inner {
             return;
         }
         let _one_at_a_time = self.saving.lock();
+        let downloads: Vec<DownloadRecord> = self.items.read().iter().map(|i| i.rec.lock().clone()).collect();
+        self.sync_running();
         let persist = Persist {
             next_id: self.next_id.load(Relaxed),
-            downloads: self.items.read().iter().map(|i| i.rec.lock().clone()).collect(),
+            downloads,
             queues: self.queues.read().clone(),
             settings: self.settings.read().clone(),
             usage: self.usage.lock().clone(),
@@ -3182,6 +3190,18 @@ impl Inner {
         }
     }
 
+    /// Has the running downloads' data reach the disk. Without it a power cut could leave
+    /// progress saved for bytes that were still only in memory, and zeros in their place.
+    fn sync_running(&self) {
+        let paths: Vec<PathBuf> = self.items.read().iter().filter(|i| i.is_running()).map(|i| i.rec.lock().path()).collect();
+        for path in paths {
+            // Windows only flushes a handle that may write.
+            if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) {
+                let _ = file.sync_data();
+            }
+        }
+    }
+
     /// Saves just how far the running downloads got (`PROGRESS_FILE`), so a crash loses little
     /// without rewriting the whole history every 15 s. Loading applies it over the state.
     fn save_progress(&self) {
@@ -3199,6 +3219,8 @@ impl Inner {
                 (!r.segments.is_empty()).then(|| (r.id, state_file::Progress::of(&r)))
             })
             .collect();
+        // After the counts were read: everything they count is on the disk before they are.
+        self.sync_running();
         if let Ok(bytes) = serde_json::to_vec(&parts) {
             crate::perf::note(&format!("save progress: {} downloads, {:.1} KB", parts.len(), bytes.len() as f64 / 1024.0));
             let _ = state_file::write(&self.data_file.with_file_name(PROGRESS_FILE), &bytes, false);
@@ -3220,8 +3242,14 @@ pub struct TransferSummary {
 
 async fn tick_loop(inner: Arc<Inner>) {
     let mut iv = tokio::time::interval(Duration::from_millis(500));
+    // After the PC has slept, carry on from now instead of replaying every missed tick.
+    iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // The save under way, if any. The tick doesn't wait for it: a slow disk would freeze
+    // the speeds and the queues.
+    let mut saving: Option<tokio::task::JoinHandle<()>> = None;
     let mut last = Instant::now();
     let mut n: u64 = 0;
+    let mut progress_due = false;
     loop {
         iv.tick().await;
         let now = Instant::now();
@@ -3267,18 +3295,22 @@ async fn tick_loop(inner: Arc<Inner>) {
             }
             // Structural changes are saved within 2 s; bare progress every 15 s, so a crash
             // loses little without rewriting the whole history twice a second.
-            let structural = inner.dirty.swap(false, Relaxed);
-            let progress = n % 30 == 0 && inner.progress_dirty.load(Relaxed);
-            if structural {
-                inner.progress_dirty.store(false, Relaxed);
-                let i = inner.clone();
-                let _ = tokio::task::spawn_blocking(move || crate::perf::time("engine.save", || i.save())).await;
-            } else if progress {
-                // Only the running downloads' parts, in a small file of their own: the whole
-                // history isn't rewritten for it.
-                inner.progress_dirty.store(false, Relaxed);
-                let i = inner.clone();
-                let _ = tokio::task::spawn_blocking(move || crate::perf::time("engine.save_progress", || i.save_progress())).await;
+            progress_due |= n % 30 == 0;
+            // While one save is running the flags are left as they are, for the next tick.
+            if saving.as_ref().is_none_or(|s| s.is_finished()) {
+                let structural = inner.dirty.swap(false, Relaxed);
+                let progress = std::mem::take(&mut progress_due) && inner.progress_dirty.load(Relaxed);
+                if structural {
+                    inner.progress_dirty.store(false, Relaxed);
+                    let i = inner.clone();
+                    saving = Some(tokio::task::spawn_blocking(move || crate::perf::time("engine.save", || i.save())));
+                } else if progress {
+                    // Only the running downloads' parts, in a small file of their own: the whole
+                    // history isn't rewritten for it.
+                    inner.progress_dirty.store(false, Relaxed);
+                    let i = inner.clone();
+                    saving = Some(tokio::task::spawn_blocking(move || crate::perf::time("engine.save_progress", || i.save_progress())));
+                }
             }
         }
     }
@@ -3321,6 +3353,9 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
         .await
         .context("connection failed")?;
     let status = resp.status();
+    if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE {
+        return Err(Throttled(status, retry_after(resp.headers())).into());
+    }
     if !status.is_success() {
         bail!("server responded {status}");
     }
@@ -3340,15 +3375,12 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
     } else {
         (resp.content_length(), false)
     };
-    // Weak ETags (W/"…") only promise "equivalent", not the same bytes, so they don't count.
-    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).filter(|e| !e.starts_with("W/")).map(|e| format!("etag {e}"));
-    let modified = headers.get(LAST_MODIFIED).and_then(|v| v.to_str().ok()).map(|d| format!("date {d}"));
     let info = ProbeInfo {
         size,
         resumable,
         file_name: cd_name.or(url_name).map(|n| util::sanitize_filename(&n)),
         checksum: checksum::from_headers(headers),
-        validator: etag.or(modified),
+        validator: validator_of(headers),
         page: crate::share_links::is_web_page(headers),
         playlist: is_playlist_type(headers) || streams::looks_like_stream(resp.url().as_str()),
     };
@@ -3873,6 +3905,18 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
     let started = Instant::now();
     let result = download(&inner, &item, &token).await;
     item.rec.lock().add_active(started.elapsed());
+    // The file changed while its parts were coming: start over, as on a resume. Twice at
+    // most, so a server that never settles can't loop.
+    let changed = result.as_ref().is_err_and(|e| e.is::<FileChanged>()) && !token.is_cancelled();
+    if changed && item.file_changes.fetch_add(1, Relaxed) < 2 {
+        item.log(LogEntry::ServerFileChanged);
+        item.rec.lock().segments.clear();
+        item.restart.store(true, Relaxed);
+    }
+    let starting_over = changed && item.restart.load(Relaxed);
+    if result.is_ok() {
+        item.file_changes.store(0, Relaxed);
+    }
     let (name, path, url, referrer) = {
         let rec = item.rec.lock();
         let referrer = rec.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.clone());
@@ -3901,7 +3945,7 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
                 rec.segments.clear();
                 Some(Event::Completed { id: item.id, name, path })
             }
-            Err(_) if token.is_cancelled() => {
+            Err(_) if token.is_cancelled() || starting_over => {
                 rec.status = Status::Stopped;
                 None
             }
@@ -3953,6 +3997,7 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
         Some(Event::Failed { retry_minutes: Some(_), .. }) => {}
         Some(Event::Failed { .. }) if item.net_failed.load(Relaxed) => item.log(LogEntry::NetworkLost),
         Some(Event::Failed { error, .. }) => item.log(LogEntry::Failed(error.clone())),
+        _ if starting_over => {}
         _ => item.log(LogEntry::Paused),
     }
     // Count what arrived since the last stats tick (the usage line would miss it otherwise).
@@ -4120,7 +4165,8 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
                     if attempt > max_retries || is_final_reply(&e) {
                         return Err(e);
                     }
-                    let delay = Duration::from_millis(400 * (1u64 << attempt.min(5)));
+                    let asked = e.downcast_ref::<Throttled>().and_then(|t| t.1).unwrap_or_default();
+                    let delay = Duration::from_millis(400 * (1u64 << attempt.min(5))).max(asked);
                     tokio::select! {
                         _ = tokio::time::sleep(delay) => {}
                         _ = token.cancelled() => bail!("cancelled"),
@@ -4128,18 +4174,23 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
                 }
             }
         };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("cannot create folder {}", parent.display()))?;
-        }
-        let file = std::fs::File::create(&path)
-            .with_context(|| format!("cannot create {}", path.display()))?;
-        if let Some(size) = info.size {
-            if info.resumable {
-                util::set_sparse(&file, true);
+        // Off the async threads: on a network drive these can take seconds.
+        tokio::task::block_in_place(|| -> Result<()> {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("cannot create folder {}", parent.display()))?;
             }
-            file.set_len(size).context("cannot allocate file")?;
-        }
+            let file = std::fs::File::create(&path)
+                .with_context(|| format!("cannot create {}", path.display()))?;
+            if let Some(size) = info.size {
+                if info.resumable {
+                    util::set_sparse(&file, true);
+                }
+                file.set_len(size).context("cannot allocate file")?;
+            }
+            Ok(())
+        })?;
+        item.same_file_tags.lock().clear();
         let mut r = item.rec.lock();
         if r.checksum_lookup && r.checksum.is_none() {
             if let Some(h) = info.checksum.clone() {
@@ -4190,6 +4241,7 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
 
     let mut first_error = None;
     let mut throttle_streak = 0u32;
+    let mut asked_wait = Duration::ZERO;
     let mut tick = tokio::time::interval(stall::TICK);
     loop {
         let joined = tokio::select! {
@@ -4219,8 +4271,11 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
             Ok(Exit::Done) => throttle_streak = 0,
             // Its part is picked up again below.
             Ok(Exit::Slow) => {}
-            Ok(Exit::Throttled) => {
+            Ok(Exit::Throttled(after)) => {
                 sched.throttled_at = Instant::now();
+                asked_wait = after.unwrap_or_default();
+                // Not even one more connection is tried before the time the server named.
+                sched.try_more_after = sched.try_more_after.max(asked_wait);
                 if sched.active.is_empty() {
                     // Even a single connection is refused: back off, and eventually give up.
                     throttle_streak += 1;
@@ -4247,7 +4302,7 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
         }
         if first_error.is_none() && !job.is_cancelled() {
             let delay = if sched.active.is_empty() && throttle_streak > 0 {
-                Duration::from_millis(500 * (1u64 << throttle_streak.min(5)))
+                Duration::from_millis(500 * (1u64 << throttle_streak.min(5))).max(asked_wait)
             } else {
                 Duration::ZERO
             };
@@ -4273,7 +4328,81 @@ async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToke
 
 /// A server answered 429 Too Many Requests or 503 Service Unavailable.
 #[derive(Debug)]
-struct Throttled(StatusCode);
+struct Throttled(StatusCode, Option<Duration>);
+
+/// The longest a server's `Retry-After` is waited for.
+const RETRY_AFTER_AT_MOST: Duration = Duration::from_secs(600);
+
+/// How long the server asks to be left alone: seconds, or the date to come back at.
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    let value = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim();
+    let secs = value.parse::<u64>().ok().or_else(|| {
+        let at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+        u64::try_from(at.timestamp() - util::now_unix()).ok()
+    })?;
+    Some(Duration::from_secs(secs).min(RETRY_AFTER_AT_MOST))
+}
+
+/// The server now hands out a different file than the parts already fetched came from.
+#[derive(Debug)]
+struct FileChanged;
+
+impl std::fmt::Display for FileChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the file on the server keeps changing")
+    }
+}
+
+impl std::error::Error for FileChanged {}
+
+/// A file's version: a strong ETag, else its Last-Modified date. Weak ETags (W/"…") only
+/// promise "equivalent", not the same bytes, so they don't count.
+fn validator_of(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).filter(|e| !e.starts_with("W/")).map(|e| format!("etag {e}"));
+    etag.or_else(|| headers.get(LAST_MODIFIED).and_then(|v| v.to_str().ok()).map(|d| format!("date {d}")))
+}
+
+/// The first byte and the whole file's size in `Content-Range: bytes 5-9/100`.
+fn content_range(headers: &reqwest::header::HeaderMap) -> Option<(u64, Option<u64>)> {
+    let value = headers.get(CONTENT_RANGE)?.to_str().ok()?.trim().strip_prefix("bytes")?.trim();
+    let (range, total) = value.split_once('/')?;
+    Some((range.split_once('-')?.0.trim().parse().ok()?, total.trim().parse().ok()))
+}
+
+/// Checks that a part's reply is the bytes that were asked for, from the file the other parts
+/// came from. A different tag alone isn't proof (load balancers can differ), so then the
+/// bytes already fetched are compared.
+async fn check_part(inner: &Inner, item: &Item, url: &str, headers: &reqwest::header::HeaderMap, pos: u64) -> Result<()> {
+    let Some((from, total)) = content_range(headers) else { return Ok(()) };
+    if from != pos {
+        bail!("server sent the wrong part of the file");
+    }
+    let (known_size, known) = {
+        let r = item.rec.lock();
+        (r.total_size, r.validator.clone())
+    };
+    if let (Some(a), Some(b)) = (known_size, total) {
+        if a != b {
+            return Err(FileChanged.into());
+        }
+    }
+    let Some(tag) = validator_of(headers) else { return Ok(()) };
+    if known.is_none_or(|k| k == tag) || item.same_file_tags.lock().contains(&tag) {
+        return Ok(());
+    }
+    let mut rec = item.rec.lock().clone();
+    rec.url = url.to_string();
+    if rec.segments.iter().all(|s| s.downloaded == 0) {
+        // Nothing to compare yet; the next reply with this tag is looked at again.
+        return Ok(());
+    }
+    let info = ProbeInfo { size: total, resumable: true, file_name: None, checksum: None, validator: Some(tag.clone()), page: false, playlist: false };
+    if server_file_changed(&inner.parts, &rec, &info).await {
+        return Err(FileChanged.into());
+    }
+    item.same_file_tags.lock().push(tag);
+    Ok(())
+}
 
 impl std::fmt::Display for Throttled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -4286,8 +4415,9 @@ impl std::error::Error for Throttled {}
 enum Exit {
     /// The part is complete.
     Done,
-    /// The server refused this connection; the part is left for another one.
-    Throttled,
+    /// The server refused this connection; the part is left for another one. With how long
+    /// it asked to be left alone, if it said.
+    Throttled(Option<Duration>),
     /// Stopped for being far behind the others; the part is left for a fresh connection.
     Slow,
 }
@@ -4418,8 +4548,11 @@ async fn worker(
                 if token.is_cancelled() {
                     bail!("cancelled");
                 }
-                if e.is::<Throttled>() {
-                    return Ok(Exit::Throttled);
+                if let Some(t) = e.downcast_ref::<Throttled>() {
+                    return Ok(Exit::Throttled(t.1));
+                }
+                if e.is::<FileChanged>() {
+                    return Err(e);
                 }
                 let (resumable, after) = {
                     let r = item.rec.lock();
@@ -4479,13 +4612,19 @@ async fn fetch_segment(
     };
     let status = resp.status();
     if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE {
-        return Err(Throttled(status).into());
+        return Err(Throttled(status, retry_after(resp.headers())).into());
     }
     if !status.is_success() {
         bail!("server responded {status}");
     }
     if resumable && pos > 0 && status != StatusCode::PARTIAL_CONTENT {
         bail!("server ignored the range request");
+    }
+    if resumable && status == StatusCode::PARTIAL_CONTENT {
+        tokio::select! {
+            r = check_part(inner, item, &url, resp.headers(), pos) => r?,
+            _ = token.cancelled() => bail!("cancelled"),
+        }
     }
 
     let file = std::fs::OpenOptions::new()
@@ -4562,7 +4701,7 @@ async fn fetch_segment_ftp(inner: &Inner, item: &Item, idx: usize, token: &Cance
     // A connection limit is handled like HTTP 429: carry on with fewer connections.
     let (_control, mut data) = opened.map_err(|e| {
         if e.downcast_ref::<crate::ftp::TooMany>().is_some() {
-            anyhow::Error::from(Throttled(StatusCode::SERVICE_UNAVAILABLE))
+            anyhow::Error::from(Throttled(StatusCode::SERVICE_UNAVAILABLE, None))
         } else {
             e
         }

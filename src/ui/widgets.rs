@@ -362,6 +362,17 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 
 #[allow(clippy::too_many_arguments)]
 fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool, height: f32, font_size: f32) -> Response {
+    button_morphing(ui, pal, icon, text, kind, enabled, height, font_size, None)
+}
+
+/// A button that is turning into another: `width` eases from the old one's to this one's, so
+/// its neighbours slide instead of jumping, and the new face comes in (`appear`, 0..1).
+pub fn morph_button(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, width: f32, appear: f32) -> Response {
+    button_morphing(ui, pal, icon, text, kind, true, 34.0, 14.0, Some((width, appear)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn button_morphing(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool, height: f32, font_size: f32, morph: Option<(f32, f32)>) -> Response {
     let font = semi(font_size);
     let width = text_width(ui, text, &font);
     let small = height < 34.0;
@@ -377,6 +388,7 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
     } else {
         vec2(width + pad + if icon.is_some() { icon_w } else { 0.0 }, height)
     };
+    let size = morph.map_or(size, |(w, _)| vec2(w, size.y));
     let (rect, resp) =
         ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     // Screen readers (Narrator, NVDA) get the button's name.
@@ -385,7 +397,7 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
     let hover = anim::bool_anim(ctx, resp.id.with("h"), enabled && resp.hovered(), 16.0);
     let press = anim::bool_anim(ctx, resp.id.with("p"), enabled && resp.is_pointer_button_down_on(), 30.0);
     let en = anim::bool_anim(ctx, resp.id.with("e"), enabled, 9.0);
-    let alpha = mix(0.4, 1.0, en);
+    let alpha = mix(0.4, 1.0, en) * morph.map_or(1.0, |(_, appear)| mix(0.3, 1.0, appear));
     let r = rect;
 
     // Fill, text, sign border, the pictogram cell's divider, the route stripe.
@@ -424,6 +436,8 @@ fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind
     if resp.has_focus() {
         focus_ring(painter, r, RADIUS, pal);
     }
+    // While the width is still on its way, the face stays inside it.
+    let painter = &painter.with_clip_rect(r.intersect(painter.clip_rect()));
     let col = fade(txt, alpha);
     let dy = text_center_dy(ui.ctx(), font_size);
     let text_c = if cell {
@@ -1243,6 +1257,73 @@ pub fn flow_pace(speed: f64) -> f32 {
     12.0 + 60.0 * ((speed / 50_000.0).max(1.0).log10() as f32 / 2.6).min(1.0)
 }
 
+/// Seconds a cross-fade takes.
+const CHANGE_SECS: f32 = 0.25;
+
+/// What `change_fade` keeps: the key and value last drawn, the value on its way out, and how
+/// far the change has got.
+#[derive(Clone)]
+struct Change<T> {
+    key: u64,
+    value: T,
+    old: Option<T>,
+    t: f32,
+}
+
+impl<T: Clone> Change<T> {
+    /// Takes this frame's key and value, `step` of a change further on.
+    fn advance(&mut self, key: u64, value: T, step: f32) {
+        if key != self.key {
+            self.old = Some(std::mem::replace(&mut self.value, value));
+            self.key = key;
+            self.t = 0.0;
+        } else {
+            self.value = value;
+        }
+        self.t = (self.t + step).min(1.0);
+        if self.t >= 1.0 {
+            self.old = None;
+        }
+    }
+}
+
+/// For what would otherwise swap in one frame. Call it each frame with what is drawn and a
+/// `key` that differs when it is something else (not merely newer). Returns the thing on its
+/// way out, while there is one, and how far the change has got (0..1).
+pub fn change_fade<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, key: u64, value: T) -> (Option<T>, f32) {
+    let sp = anim::speed();
+    let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 1.0 / 20.0);
+    let step = if sp <= 0.01 { 1.0 } else { dt * sp / CHANGE_SECS };
+    let (old, t) = ctx.data_mut(|d| {
+        let c = d.get_temp_mut_or_insert_with(id, || Change { key, value: value.clone(), old: None, t: 1.0 });
+        c.advance(key, value, step);
+        (c.old.clone(), c.t)
+    });
+    if t < 1.0 {
+        anim::request_frame(ctx);
+    }
+    (old, t)
+}
+
+/// Words that change place don't overlap: the old ones leave in the first half of a change
+/// and the new ones arrive in the second. Their opacities at `t`.
+pub fn swap_alpha(t: f32) -> (f32, f32) {
+    ((1.0 - 2.0 * t).clamp(0.0, 1.0), (2.0 * t - 1.0).clamp(0.0, 1.0))
+}
+
+/// A value that may go away (`None`) and fades instead of vanishing: what to draw, and its
+/// opacity.
+pub fn lingering<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, value: Option<T>) -> Option<(T, f32)> {
+    let a = anim::ease_in_out(anim::timed_toggle(ctx, id, value.is_some(), 0.2));
+    let shown = ctx.data_mut(|d| {
+        if let Some(v) = value {
+            d.insert_temp(id.with("last"), v);
+        }
+        d.get_temp::<T>(id.with("last"))
+    });
+    shown.filter(|_| a > 0.0).map(|v| (v, a))
+}
+
 /// The bar inside the room a progress column gives it: drawn in from the ends, so the ring
 /// of an arrival has room at 100%.
 fn progress_line(rect: Rect) -> Rect {
@@ -1610,6 +1691,7 @@ pub fn error_kind(raw: &str) -> Option<&'static str> {
         _ if l.contains("google drive: this file needs a sign-in") => "err.drive_sign_in",
         _ if l.contains("google drive: unreadable download page") => "err.drive_page",
         _ if l.contains("rate limited") => "err.server",
+        _ if l.contains("keeps changing") => "err.changing",
         _ if ["dns error", "connection failed", "connection lost", "connection closed", "timed out", "error sending request"]
             .iter()
             .any(|t| l.contains(t)) =>
@@ -1783,7 +1865,11 @@ pub fn paint_graph(painter: &Painter, ctx: &Context, id: Id, rect: Rect, g: Grap
     // Barely a step off the panel's card, so the graph sits in it rather than on it.
     painter.rect_filled(rect, RADIUS, lerp_color(pal.surface, pal.surface2, 0.35));
     // Nothing to plot yet: words only, with no grid running through them.
-    if history.len() < 2 {
+    // The words leave and then the plot arrives, rather than one replacing the other.
+    let ready = history.len() >= 2;
+    let shown = anim::timed_toggle(ctx, id.with("plot"), ready, 0.4);
+    let (words, plotted) = swap_alpha(shown);
+    if !ready || words > 0.0 {
         let said = match average {
             Some((avg, secs)) => trf("graph.average", &[("speed", &util::format_speed(avg)), ("time", &util::format_eta(secs as f64))]),
             None if finished => tr("graph.none").to_string(),
@@ -1793,10 +1879,22 @@ pub fn paint_graph(painter: &Painter, ctx: &Context, id: Id, rect: Rect, g: Grap
         let color = if average.is_some() { pal.text_dim } else { pal.text_faint };
         let mut job = egui::text::LayoutJob::simple(said.clone(), FontId::proportional(12.0), color, (rect.width() - 24.0).max(40.0));
         job.halign = egui::Align::Center;
-        let text = painter.layout_job(job);
-        painter.galley(pos2(rect.center().x, rect.center().y - text.size().y / 2.0), text, color);
-        return said;
+        let mut leaving = painter.clone();
+        leaving.multiply_opacity(if ready { words } else { 1.0 });
+        let text = leaving.layout_job(job);
+        leaving.galley(pos2(rect.center().x, rect.center().y - text.size().y / 2.0), text, color);
+        if !ready || plotted <= 0.0 {
+            return said;
+        }
     }
+    if !ready {
+        return String::new();
+    }
+    let mut faded = painter.clone();
+    if shown < 1.0 {
+        faded.multiply_opacity(plotted);
+    }
+    let painter = &faded;
 
     // Labels sit above and below the plot, so the curve never crosses one.
     let plot = Rect::from_min_max(rect.min + vec2(12.0, 28.0), rect.max - vec2(12.0, 24.0));
@@ -2044,11 +2142,55 @@ pub fn paint_logo_drop(painter: &Painter, rect: Rect, time: f64) {
         anim::request_after(ctx, (DROP_REST - u) * DROP_PERIOD as f32);
         return paint_logo(painter, rect, 0.0, 0.0);
     }
+    paint_drop(painter, rect, u);
+}
+
+/// Where the logo of a download in progress is in its turn: `start` is when the run of turns
+/// began, None at rest. A turn begins shortly before the arrow drops, so it answers at once,
+/// and one that is under way when the downloading stops is finished first.
+fn drop_turn(start: Option<f64>, time: f64, active: bool) -> (Option<f64>, f32) {
+    let Some(start) = start.or_else(|| active.then(|| time - (DROP_REST - 0.05) as f64 * DROP_PERIOD)) else {
+        return (None, 0.0);
+    };
+    let u = (((time - start) % DROP_PERIOD) / DROP_PERIOD) as f32;
+    if !active && u < DROP_REST {
+        return (None, 0.0);
+    }
+    (Some(start), u)
+}
+
+/// The logo in the wordmark and on About: while `active` it does what the empty list's does, its
+/// arrow dropping into the platform turn after turn.
+pub fn paint_logo_live(painter: &Painter, rect: Rect, time: f64, active: bool, id: Id) {
+    let ctx = painter.ctx();
+    if !anim::enabled() || !anim::awake() {
+        return paint_logo(painter, rect, 0.0, 0.0);
+    }
+    let u = ctx.data_mut(|d| {
+        let start = d.get_temp::<Option<f64>>(id).flatten();
+        let (start, u) = drop_turn(start, time, active);
+        d.insert_temp(id, start);
+        start.map(|_| u)
+    });
+    match u {
+        None => paint_logo(painter, rect, 0.0, 0.0),
+        Some(u) if u < DROP_REST => {
+            anim::request_after(ctx, (DROP_REST - u) * DROP_PERIOD as f32);
+            paint_logo(painter, rect, 0.0, 0.0);
+        }
+        Some(u) => paint_drop(painter, rect, u),
+    }
+}
+
+/// The logo `u` (0..1) through a turn of the drop.
+fn paint_drop(painter: &Painter, rect: Rect, u: f32) {
+    let ctx = painter.ctx();
     anim::request_live_frame(ctx);
     let ppp = ctx.pixels_per_point();
     let px = (rect.width() * ppp).round().clamp(8.0, 512.0) as u32;
     let image = logo_image(px, 0.0, 0.0, drop_pose(u));
-    let key = Id::new(("logo_drop", px));
+    // A texture per layer, so a dialog's logo and the one behind it don't overwrite each other.
+    let key = Id::new(("logo_drop", px, painter.layer_id()));
     let tex = match ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
         Some(mut tex) => {
             tex.set(image, egui::TextureOptions::LINEAR);
@@ -2619,7 +2761,20 @@ pub fn rolling_text(painter: &Painter, ctx: &Context, id: Id, pos: Pos2, text: &
 
 #[cfg(test)]
 mod logo_tests {
-    use super::logo_image;
+    use super::{drop_turn, logo_image, DROP_PERIOD, DROP_REST};
+
+    #[test]
+    fn a_download_s_logo_finishes_its_drop_and_then_rests() {
+        // Idle: nothing moves.
+        assert_eq!(drop_turn(None, 10.0, false), (None, 0.0));
+        // Starting: just before the arrow drops.
+        let (start, u) = drop_turn(None, 10.0, true);
+        assert!(start.is_some() && u < DROP_REST && u > DROP_REST - 0.1);
+        // Stopping in the middle of a drop finishes it; at the next rest it is over.
+        let mid = start.unwrap() + 0.8 * DROP_PERIOD;
+        assert_eq!(drop_turn(start, mid, false).0, start);
+        assert_eq!(drop_turn(start, start.unwrap() + 1.1 * DROP_PERIOD, false), (None, 0.0));
+    }
 
     fn biggest_change(a: &egui::ColorImage, b: &egui::ColorImage) -> u8 {
         let channels = |c: &egui::Color32| c.to_array();
@@ -2639,7 +2794,24 @@ mod logo_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{error_kind, named_slider, number_field, signal_span, Palette};
+    use super::{error_kind, named_slider, number_field, signal_span, swap_alpha, Change, Palette};
+
+    #[test]
+    fn a_change_keeps_the_old_value_until_it_is_over() {
+        let mut c = Change { key: 1, value: "a", old: None, t: 1.0 };
+        // Newer, not different: nothing to fade.
+        c.advance(1, "a2", 0.5);
+        assert_eq!((c.value, c.old, c.t), ("a2", None, 1.0));
+        // Different: the old one stays for the length of the change.
+        c.advance(2, "b", 0.25);
+        assert_eq!((c.value, c.old, c.t), ("b", Some("a2"), 0.25));
+        c.advance(2, "b", 0.75);
+        assert_eq!((c.old, c.t), (None, 1.0));
+        // Words leave before the new ones come.
+        assert_eq!(swap_alpha(0.0), (1.0, 0.0));
+        assert_eq!(swap_alpha(0.5), (0.0, 0.0));
+        assert_eq!(swap_alpha(1.0), (0.0, 1.0));
+    }
     use crate::model::ThemeId;
     use eframe::egui::{self, pos2, Color32, Event, Modifiers, PointerButton, Pos2, Rect};
 

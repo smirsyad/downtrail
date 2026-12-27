@@ -2,9 +2,18 @@
 
 ## Unreleased
 
+### Changed
+- While something downloads, the logo beside the name and on About drops its arrow into the platform, as the logo on an empty list does.
+
 ### Fixed
 - The connecting animation is smooth: the signal's tail runs into each station instead of vanishing, and the line morphs into the download bar when the server answers.
 - The progress bar no longer snaps when a download changes state: it fades in and out, its chevrons and live dots fade on pause, resume and finish, and a finishing bar runs on from where it was instead of jumping ahead.
+- Speed, time left, status words and marks, the details panel's buttons and facts, the speed graph and the status bar's progress line now fade between states instead of switching at once.
+- A file that changes on the server partway through a download is no longer mixed from two versions: the download starts over. A part sent from the wrong place in the file is refused.
+- Downloaded data is written to disk before the saved progress counts it, so a power cut can't leave blank stretches marked as done.
+- When a busy server says how long to wait, Downtrail waits that long, up to 10 minutes.
+- A slow disk no longer freezes speeds and queues while progress is saved, and creating a large file no longer holds up other downloads.
+- After the PC wakes from sleep, the speed graph is no longer padded with a burst of readings.
 
 ## 0.5.5 (2026-12-27)
 

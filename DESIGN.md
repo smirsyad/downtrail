@@ -135,8 +135,9 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | Ring pulsing from a live stop (parts map, speed graph), one rhythm everywhere | Shows which parts are at work |
 | A finished bar fills, sends out one outline and fades | The moment of arrival, then the room is given back |
 | A new tick and stop growing out of the parts map | Shows where a part was split |
-| The logo's arrow dropping into its platform every few seconds (empty list) | Says what the empty space is for |
+| The logo's arrow dropping into its platform every few seconds (empty list; wordmark and About while something downloads) | Says what the empty space is for; says a download is arriving |
 | A signal crossing an empty line to a hollow far station and back, its tail leaving and entering the stations; it morphs into the bar when the answer comes (stations close, line thickens). No bar changes state in one frame | Connecting: the server has been asked and hasn't answered |
+| Words, marks and buttons that change with a download's state cross-fade: the old leaves, then the new arrives. A button eases to its new width | The same thing in a new state, not a swapped screen |
 | A short stretch sliding along a bar, or a stop between two stations | Work with nothing to measure: size unknown, link being checked |
 | A stop riding down into the icon (drag over the window) | Shows where a download will go |
 | Dialog grows from where it was opened, and fades | Shows what opened it; closing returns it there |

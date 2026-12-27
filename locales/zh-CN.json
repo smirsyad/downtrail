@@ -773,6 +773,7 @@
   "err.gone": "服务器上已没有该文件",
   "err.denied": "服务器拒绝了请求，链接可能已过期",
   "err.server": "服务器出现问题，稍后可能可以",
+  "err.changing": "服务器上的文件一直在变化",
   "err.network": "无法连接到服务器",
   "err.access": "无法写入下载文件夹",
   "det.finished": "完成时间",

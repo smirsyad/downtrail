@@ -279,7 +279,9 @@ fn about(ui: &mut Ui, pal: &Palette, s: &mut Settings, engine: &Engine, changelo
             d.insert_temp(id.with("stars"), stars);
             d.insert_temp(id.with("seed"), seed);
         });
-        widgets::paint_logo(ui.painter(), logo, now, activity);
+        // As in the wordmark: the arrow drops while something downloads.
+        let downloading = ui.ctx().data(|d| d.get_temp::<bool>(Id::new("downloading"))).unwrap_or(false);
+        widgets::paint_logo_live(ui.painter(), logo, now, downloading || now < until, id.with("logo"));
         ui.add_space(8.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;

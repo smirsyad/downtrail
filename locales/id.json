@@ -773,6 +773,7 @@
   "err.gone": "File sudah tidak ada di server",
   "err.denied": "Server menolaknya; tautan mungkin sudah kedaluwarsa",
   "err.server": "Server sedang bermasalah; mungkin berhasil nanti",
+  "err.changing": "File di server terus berubah",
   "err.network": "Tidak dapat menjangkau server",
   "err.access": "Tidak dapat menulis ke folder unduhan",
   "det.finished": "Selesai",

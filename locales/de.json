@@ -773,6 +773,7 @@
   "err.gone": "Die Datei ist nicht mehr auf dem Server",
   "err.denied": "Der Server hat abgelehnt; der Link ist vielleicht abgelaufen",
   "err.server": "Der Server hatte ein Problem; später klappt es vielleicht",
+  "err.changing": "Die Datei auf dem Server ändert sich ständig",
   "err.network": "Der Server war nicht erreichbar",
   "err.access": "In den Download-Ordner kann nicht geschrieben werden",
   "det.finished": "Fertig",

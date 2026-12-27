@@ -205,19 +205,24 @@ impl App {
         };
         ui.scope_builder(UiBuilder::new().max_rect(btn_rect).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            if row.running {
-                if widgets::icon_text_button(ui, pal, Icon::Pause, tr("det.pause"), Kind::Secondary, true).clicked() {
-                    self.actions.push(Action::Pause(vec![row.id]));
-                }
+            // The first button is Pause, Resume, Open or Locate by turns. It eases from one
+            // into the next, width and all, so the buttons beside it don't jump.
+            let (icon, label, kind, action) = if row.running {
+                (Some(Icon::Pause), tr("det.pause"), Kind::Secondary, Action::Pause(vec![row.id]))
             } else if !completed {
-                let label = tr(&row.start_key("det"));
-                if widgets::icon_text_button(ui, pal, Icon::Play, label, Kind::Primary, true).clicked() {
-                    self.actions.push(Action::Start(vec![row.id]));
-                }
+                (Some(Icon::Play), tr(&row.start_key("det")), Kind::Primary, Action::Start(vec![row.id]))
             } else if row.missing {
-                if widgets::icon_text_button(ui, pal, Icon::Search, tr("menu.locate"), Kind::Primary, true).clicked() {
-                    self.actions.push(Action::LocateFile(row.id));
-                }
+                (Some(Icon::Search), tr("menu.locate"), Kind::Primary, Action::LocateFile(row.id))
+            } else {
+                (None, tr("det.open"), Kind::Primary, Action::OpenFile(row.id))
+            };
+            let target = widgets::button_width(ui, icon, label);
+            let width = anim::smooth(ui.ctx(), Id::new(("det_first_w", row.id)), target, 16.0);
+            let (_, t) = widgets::change_fade(ui.ctx(), Id::new(("det_first", row.id)), Id::new(&label).value(), ());
+            if widgets::morph_button(ui, pal, icon, label, kind, width, anim::ease_in_out(t)).clicked() {
+                self.actions.push(action);
+            }
+            if row.missing {
                 let again = if tight {
                     widgets::icon_square_button(ui, pal, Icon::Refresh, tr("menu.again"), Kind::Secondary, true)
                 } else {
@@ -226,8 +231,6 @@ impl App {
                 if again.clicked() {
                     self.actions.push(Action::Restart(vec![row.id]));
                 }
-            } else if widgets::button(ui, pal, tr("det.open"), Kind::Primary, true).clicked() {
-                self.actions.push(Action::OpenFile(row.id));
             }
             // A refused or missing file usually needs a fresh link from the site.
             if refresh && widgets::icon_text_button(ui, pal, Icon::Edit, tr("menu.refresh"), Kind::Secondary, true).clicked() {
@@ -417,16 +420,50 @@ impl App {
             facts.push(("", text.clone(), col, Some(text)));
         }
         let label_w = 84.0;
+        // The facts cross-fade when the download's state changes: lines come and go and their
+        // values change together, and rows would otherwise jump.
+        let state = Id::new((std::mem::discriminant(&row.rec.status), row.running, row.missing, facts.len())).value();
+        let lines: Vec<(String, String, Color32)> = facts.iter().map(|(k, v, c, _)| (k.to_string(), v.clone(), *c)).collect();
+        let (old, t) = widgets::change_fade(&ctx, Id::new(("det_facts", row.id)), state, lines);
+        let (out, into) = widgets::swap_alpha(t);
+        if let Some(old) = old {
+            let mut ghost = painter.clone();
+            ghost.multiply_opacity(out);
+            let mut y = top + 4.0;
+            for (k, v, col) in &old {
+                let x = if k.is_empty() { sx } else { sx + label_w };
+                if !k.is_empty() {
+                    paint_text(&ghost, pos2(sx, y), Align2::LEFT_TOP, k, 12.0, pal.text_dim, label_w - 6.0);
+                }
+                // The status sentence may take two lines, as it did.
+                let room = sx + facts_w - x;
+                // Cut as it was while it stood there.
+                let text = if k == tr("col.status") { v.clone() } else { widgets::elide_middle(&ghost, v, 12.0, room) };
+                let mut job = egui::text::LayoutJob::simple(text, FontId::proportional(12.0), *col, room);
+                job.wrap.max_rows = if k == tr("col.status") { 2 } else { 1 };
+                let galley = ghost.layout_job(job);
+                let rows = galley.rows.len().max(1);
+                ghost.galley(pos2(x, y), galley, *col);
+                y += 18.0 + (rows - 1) as f32 * 15.0;
+            }
+        }
+        // For the facts only: the graph and the parts map below keep their own.
+        let fading = {
+            let mut p = painter.clone();
+            // Never quite gone while nothing is leaving.
+            p.multiply_opacity(if t < 1.0 { into } else { 1.0 });
+            p
+        };
         let mut y = top + 4.0;
         for (i, (k, v, col, tip)) in facts.iter().enumerate() {
             let labelled = !k.is_empty();
-            let a = labelled.then(|| paint_text(&painter, pos2(sx, y), Align2::LEFT_TOP, k, 12.0, pal.text_dim, label_w - 6.0));
+            let a = labelled.then(|| paint_text(&fading, pos2(sx, y), Align2::LEFT_TOP, k, 12.0, pal.text_dim, label_w - 6.0));
             let mut x = if labelled { sx + label_w } else { sx };
             if let Some(ok) = row.rec.checksum_ok.filter(|_| *k == tr("det.checksum") && row.rec.checksum.is_some()) {
                 // Stamps in when the check finishes (the list's mark does the same).
                 let st = widgets::appear_t(&ctx, Id::new(("ck_stamp_det", row.id)), Some(ok), now);
                 let scale = if ok && st < 1.0 { anim::ease_out_back(st).max(0.05) } else { 1.0 };
-                widgets::paint_mark(&painter, pos2(x + 4.5, y + 8.0), 9.0 * scale, ok, *col);
+                widgets::paint_mark(&fading, pos2(x + 4.5, y + 8.0), 9.0 * scale, ok, *col);
                 x += 15.0;
             }
             let room = sx + facts_w - x;
@@ -434,15 +471,15 @@ impl App {
             let (shown, b, rows) = if *k == tr("col.status") {
                 let mut job = egui::text::LayoutJob::simple(v.clone(), FontId::proportional(12.0), *col, room);
                 job.wrap.max_rows = 2;
-                let galley = painter.layout_job(job);
+                let galley = fading.layout_job(job);
                 let shown = if galley.elided { String::new() } else { v.clone() };
                 let b = Rect::from_min_size(pos2(x, y), galley.size());
                 let rows = galley.rows.len().max(1);
-                painter.galley(b.min, galley, *col);
+                fading.galley(b.min, galley, *col);
                 (shown, b, rows)
             } else {
-                let shown = widgets::elide_middle(&painter, v, 12.0, room);
-                let b = paint_text(&painter, pos2(x, y), Align2::LEFT_TOP, &shown, 12.0, *col, room);
+                let shown = widgets::elide_middle(&fading, v, 12.0, room);
+                let b = paint_text(&fading, pos2(x, y), Align2::LEFT_TOP, &shown, 12.0, *col, room);
                 (shown, b, 1)
             };
             y += 18.0 + (rows - 1) as f32 * 15.0;
@@ -690,6 +727,8 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
                 let pace = if row.running && !s.is_done() { widgets::flow_pace(row.speed / working as f64) } else { 0.0 };
                 let look = widgets::Look { pace, hole: pal.surface, broken: 0.0 };
                 let id = Id::new(("part_bar", row.id, s.start));
+                // A part finishing turns green rather than switching to it.
+                let col = anim::smooth_color(ui.ctx(), id.with("col"), col, 8.0);
                 widgets::paint_progress(p, ui.ctx(), id, bar, Some(frac), col, pal.track, live, ui.input(|i| i.time), 1.0, look);
                 paint_text(p, pos2(bar.right() + 8.0, y), Align2::LEFT_CENTER, &format!("{:.0}%", frac * 100.0), 12.0, pal.text_dim, 44.0);
                 let (state, scol) = if s.is_done() {
@@ -699,7 +738,12 @@ fn parts_table(ui: &mut Ui, pal: &Palette, row: &RowData, region: Rect) {
                 } else {
                     (tr("det.part_waiting"), pal.text_faint)
                 };
-                paint_text(p, at(3), Align2::LEFT_CENTER, state, 12.0, scol, 120.0);
+                let (old, t) = widgets::change_fade(ui.ctx(), id.with("state"), Id::new(state).value(), (state, scol));
+                let (out, into) = widgets::swap_alpha(t);
+                if let Some((was, col)) = old {
+                    paint_text(p, at(3), Align2::LEFT_CENTER, was, 12.0, anim::fade(col, out), 120.0);
+                }
+                paint_text(p, at(3), Align2::LEFT_CENTER, state, 12.0, anim::fade(scol, if t < 1.0 { into } else { 1.0 }), 120.0);
                 let spoken = trf("det.part_a11y", &[("n", &(i + 1)), ("from", &util::format_size(s.start)), ("to", &end), ("pct", &format!("{:.0}", frac * 100.0)), ("state", &state)]);
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
             }

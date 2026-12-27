@@ -185,6 +185,23 @@ pub fn mark(p: &Painter, pal: &Palette, c: Pos2, r: f32, stop: Stop, back: Color
     }
 }
 
+/// `mark` that fades from what it showed into what it shows now. Each mark lays down its own
+/// backing disc, so drawing the new one over the old is a true cross-fade, with no dip.
+#[allow(clippy::too_many_arguments)]
+pub fn mark_changing(p: &Painter, ctx: &egui::Context, id: egui::Id, pal: &Palette, c: Pos2, r: f32, stop: Stop, back: Color32, alpha: f32) {
+    // A running queue's line has a dot an idle one hasn't: a change of its own.
+    let dot = matches!(stop, Stop::Line(_, true));
+    let key = egui::Id::new((std::mem::discriminant(&stop), dot)).value();
+    let (old, t) = super::widgets::change_fade(ctx, id, key, stop);
+    match old {
+        Some(old) => {
+            mark(p, pal, c, r, old, back, alpha);
+            mark(p, pal, c, r, stop, back, alpha * super::anim::ease_in_out(t));
+        }
+        None => mark(p, pal, c, r, stop, back, alpha),
+    }
+}
+
 /// Whether a mark of radius `r` centred at height `y` fits inside `clip` without being cut.
 pub fn whole(clip: Rect, y: f32, r: f32) -> bool {
     y - r >= clip.top() - 0.5 && y + r <= clip.bottom() + 0.5

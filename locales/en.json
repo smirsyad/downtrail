@@ -773,6 +773,7 @@
   "err.gone": "The file isn't on the server any more",
   "err.denied": "The server refused it; the link may have expired",
   "err.server": "The server had a problem; it may work later",
+  "err.changing": "The file on the server keeps changing",
   "err.network": "Couldn't reach the server",
   "err.access": "Can't write to the download folder",
   "det.finished": "Finished",

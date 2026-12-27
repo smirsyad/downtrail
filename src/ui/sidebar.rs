@@ -400,7 +400,7 @@ impl App {
         let icon_col = lerp_color(idle, pal.accent, s);
         let pop = widgets::press_pop(&ctx, &resp);
         match state {
-            Some(stop) => trail::mark(&painter, pal, icon_at, 8.0 * pop, stop, if selected { pal.accent_soft } else { pal.sidebar }, alpha),
+            Some(stop) => trail::mark_changing(&painter, &ctx, id.with("mark"), pal, icon_at, 8.0 * pop, stop,if selected { pal.accent_soft } else { pal.sidebar }, alpha),
             None => widgets::paint_icon_anim(&painter, icon_at, 15.0 * pop, item.icon, fade(icon_col, alpha), hover, 0.0),
         }
         // The count rolls smoothly towards its new value.

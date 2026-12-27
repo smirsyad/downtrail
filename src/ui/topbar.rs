@@ -49,7 +49,8 @@ impl App {
             p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0f32, pal.border));
             p.rect_filled(Rect::from_min_max(pos2(brand.left(), brand.bottom() - 3.0), brand.max), 0.0, sign.accent);
             let active = cache.any_running;
-            let act = anim::bool_anim(&ctx, Id::new("brand_act"), active, 4.0);
+            // About's logo (in Settings) moves with this one.
+            ctx.data_mut(|d| d.insert_temp(Id::new("downloading"), active));
             let logo = Rect::from_center_size(pos2(brand.left() + 30.0, brand.center().y), vec2(28.0, 28.0));
             // Intro, once per start: the logo drops in with a little overshoot, then the
             // wordmark slides in beside it.
@@ -89,7 +90,7 @@ impl App {
             if wide > 0.01 {
                 self.brand_starfield(&ctx, p, brand, logo, sign.accent_text, cache);
             }
-            widgets::paint_logo(p, logo, now, act);
+            widgets::paint_logo_live(p, logo, now, active, Id::new("brand_logo"));
             // Wordmark above, a small status line below.
             let text_x = logo.right() + 10.0 + text_dx;
             let mut text_p = p.clone();
@@ -621,8 +622,11 @@ impl App {
         // A thin line along the top edge: all running downloads together. On a track the whole
         // way across, so that a first percent reads as progress and not as a stray mark (under
         // the details panel the track goes with the divider, and only the progress is left).
-        if size > 0 && lit > 0.01 {
-            let f = anim::smooth_live(&ctx, Id::new("sb_progress"), got as f32 / size as f32, 4.0);
+        // When the last download stops there is nothing to add up any more: the line keeps
+        // the figure it had and fades.
+        let known = (size > 0).then(|| got as f32 / size as f32);
+        if let Some((target, lit)) = widgets::lingering(&ctx, Id::new("sb_line"), known) {
+            let f = anim::smooth_live(&ctx, Id::new("sb_progress"), target, 4.0);
             let track = Rect::from_min_max(full.left_top(), pos2(full.right(), full.top() + 2.0));
             painter.rect_filled(track, 0.0, fade(pal.track, lit * divided));
             painter.rect_filled(track.with_max_x(full.left() + full.width() * f), 0.0, fade(pal.accent, lit));

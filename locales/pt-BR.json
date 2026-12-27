@@ -774,6 +774,7 @@
   "err.gone": "O arquivo não está mais no servidor",
   "err.denied": "O servidor recusou; o link pode ter expirado",
   "err.server": "O servidor teve um problema; pode funcionar mais tarde",
+  "err.changing": "O arquivo no servidor muda o tempo todo",
   "err.network": "Não foi possível acessar o servidor",
   "err.access": "Não é possível gravar na pasta de downloads",
   "det.finished": "Concluído",

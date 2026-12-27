@@ -3149,3 +3149,101 @@ fn an_exported_sheet_quotes_fields_and_disarms_formulas() {
 
 #[path = "engine_resilience_tests.rs"]
 mod resilience;
+
+/// Like `serve_versioned`, but with faults: at most `cut` bytes of each reply are sent before
+/// the connection drops, every part's `Content-Range` starts `shift` bytes off, and the
+/// requests whose numbers (from 1) are in `busy` get 429 with `Retry-After: 2`.
+async fn serve_faulty(version: Version, cut: usize, shift: usize, busy: &'static [usize]) -> u16 {
+    let l = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else { return };
+            let (version, count) = (version.clone(), count.clone());
+            tokio::spawn(async move {
+                let mut buf = [0u8; 8192];
+                let mut req = Vec::new();
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    req.extend_from_slice(&buf[..n]);
+                }
+                if busy.contains(&(count.fetch_add(1, Relaxed) + 1)) {
+                    let _ = s.write_all(b"HTTP/1.1 429 Busy\r\nRetry-After: 2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                    return;
+                }
+                let text = String::from_utf8_lossy(&req).to_lowercase();
+                let (data, etag) = version.lock().clone();
+                let total = data.len();
+                let range = text.lines().find_map(|l| l.strip_prefix("range: bytes=")).and_then(|r| r.trim().split_once('-'));
+                let Some((a, b)) = range else { return };
+                let a: usize = a.parse().unwrap();
+                let b = if b.is_empty() { total - 1 } else { b.parse::<usize>().unwrap().min(total - 1) };
+                // The probe asks for one byte and is answered truthfully.
+                let off = if b == 0 { 0 } else { shift };
+                let mut head = format!("HTTP/1.1 206 X\r\nContent-Length: {}\r\nConnection: close\r\n", b + 1 - a);
+                head += &format!("Content-Range: bytes {}-{}/{}\r\n", a + off, b + off, total);
+                if let Some(tag) = etag {
+                    head += &format!("ETag: \"{tag}\"\r\n");
+                }
+                head += "\r\n";
+                if s.write_all(head.as_bytes()).await.is_err() {
+                    return;
+                }
+                for chunk in data[a..(b + 1).min(a.saturating_add(cut))].chunks(16 * 1024) {
+                    if s.write_all(chunk).await.is_err() {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+        }
+    });
+    port
+}
+
+#[test]
+fn a_part_from_the_wrong_place_is_refused() {
+    let e = env("wrongpart");
+    let mut s = e.engine.settings();
+    s.max_retries = 1;
+    e.engine.update_settings(s);
+    let version: Version = Arc::new(parking_lot::Mutex::new((Arc::new(pattern(2 * 1024 * 1024)), None)));
+    let port = e.rt.block_on(serve_faulty(version, usize::MAX, 16, &[]));
+    let id = add(&e, port, 4);
+    assert!(wait_error(&e, id, 30).contains("wrong part"));
+}
+
+#[test]
+fn a_file_that_changes_during_the_download_starts_over() {
+    let e = env("midswap");
+    let old = pattern(6 * 1024 * 1024);
+    let new: Vec<u8> = old.iter().map(|b| b ^ 0x5a).collect();
+    let version: Version = Arc::new(parking_lot::Mutex::new((Arc::new(old), Some("v1"))));
+    // Connections drop every 512 KB, so the download keeps asking again.
+    let port = e.rt.block_on(serve_faulty(version.clone(), 512 * 1024, 0, &[]));
+    let id = add(&e, port, 2);
+    wait(&e, id, 20, |i| i.rec.lock().downloaded() > 1024 * 1024);
+    *version.lock() = (Arc::new(new.clone()), Some("v2"));
+    let rec = wait(&e, id, 60, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), new);
+    let item = e.engine.items().into_iter().find(|i| i.id == id).unwrap();
+    assert!(item.log_entries().iter().any(|(_, l)| matches!(l, LogEntry::ServerFileChanged)));
+}
+
+#[test]
+fn a_busy_server_is_left_alone_for_as_long_as_it_asks() {
+    let e = env("retryafter");
+    let data = pattern(512 * 1024);
+    let version: Version = Arc::new(parking_lot::Mutex::new((Arc::new(data.clone()), None)));
+    // The probe is refused once, then the first part.
+    let port = e.rt.block_on(serve_faulty(version, usize::MAX, 0, &[1, 3]));
+    let started = Instant::now();
+    let id = add(&e, port, 1);
+    let rec = wait(&e, id, 40, |i| i.rec.lock().status == Status::Completed);
+    assert!(started.elapsed() >= Duration::from_secs(4), "came back after {:?}", started.elapsed());
+    assert_eq!(std::fs::read(rec.path()).unwrap(), data);
+}

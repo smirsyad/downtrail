@@ -984,7 +984,7 @@ impl App {
         // Drawn whole or not at all: a row cut off at the list's foot shows no half a mark.
         let stop_r = if compact { 10.0 } else { trail::STOP_R };
         if trail::whole(ui.clip_rect(), dot_at.y, stop_r) {
-            trail::mark(&painter, pal, dot_at, stop_r, stop, behind, alpha);
+            trail::mark_changing(&painter, &ctx, id.with("mark"), pal, dot_at, stop_r, stop, behind, alpha);
         }
         ui.interact(trail::mark_rect(dot_at).intersect(ui.clip_rect()), id.with("stop"), Sense::hover())
             .on_hover_text(row.busy.map_or_else(|| row.status_label(&self.queues), |key| tr(key).to_string()));
@@ -1055,7 +1055,9 @@ impl App {
                     };
                     let st = widgets::appear_t(&ctx, Id::new(("ck_stamp", row.id)), row.rec.checksum_ok, now);
                     let shake = if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(false) { stamp(st, false).1 } else { 0.0 };
-                    let sr = paint_text(&painter, pos2(tx + shake, cy + 10.0), Align2::LEFT_CENTER, &sub, 11.5, sub_col, c.w - 52.0);
+                    // The line cross-fades when it comes to say something else; a countdown or
+                    // an expected time moving on isn't that.
+                    let says = Id::new((std::mem::discriminant(&row.rec.status), std::mem::discriminant(&stop), row.missing, row.unpacked, row.retry_at.is_some())).value();
                     // What the mark can't say by itself, after the host.
                     let note = match stop {
                         _ if has_status => None,
@@ -1079,13 +1081,25 @@ impl App {
                         }
                         (text, col)
                     });
-                    if let Some((note, col)) = note {
-                        let dot = paint_text(&painter, pos2(sr.right() + 5.0, cy + 10.0), Align2::LEFT_CENTER, "·", 11.5, faint, 10.0);
-                        let room = tx + c.w - 46.0 - (dot.right() + 5.0);
-                        if room > 24.0 {
-                            paint_text(&painter, pos2(dot.right() + 5.0, cy + 10.0), Align2::LEFT_CENTER, &note, 11.5, fade(col, alpha), room);
+                    let draw = |sub: &str, sub_col: eframe::egui::Color32, note: &Option<(String, eframe::egui::Color32)>, x: f32, op: f32| {
+                        let sr = paint_text(&painter, pos2(x, cy + 10.0), Align2::LEFT_CENTER, sub, 11.5, fade(sub_col, op), c.w - 52.0);
+                        if let Some((note, col)) = note {
+                            let dot = paint_text(&painter, pos2(sr.right() + 5.0, cy + 10.0), Align2::LEFT_CENTER, "·", 11.5, fade(faint, op), 10.0);
+                            let room = tx + c.w - 46.0 - (dot.right() + 5.0);
+                            if room > 24.0 {
+                                paint_text(&painter, pos2(dot.right() + 5.0, cy + 10.0), Align2::LEFT_CENTER, note, 11.5, fade(*col, alpha * op), room);
+                            }
                         }
+                        sr
+                    };
+                    let (old, t) = widgets::change_fade(&ctx, id.with("sub"), says, (sub.clone(), sub_col, note.clone()));
+                    let mut op = 1.0;
+                    if let Some((sub, sub_col, note)) = old {
+                        let (out, into) = widgets::swap_alpha(t);
+                        draw(&sub, sub_col, &note, tx, out);
+                        op = into;
                     }
+                    let sr = draw(&sub, sub_col, &note, tx + shake, op);
                     // A verified download says so after its host.
                     if row.rec.status == Status::Completed && row.rec.checksum_ok == Some(true) && !row.missing && !row.unpacked {
                         if let Some(h) = &row.rec.checksum {
@@ -1113,10 +1127,13 @@ impl App {
                             let two = row.rec.status != Status::Completed && dl > 0;
                             let dy = anim::smooth(&ctx, id.with("size_dy"), if two { -8.0 } else { 0.0 }, 12.0);
                             paint_text(&painter, at(c, dy), Align2::LEFT_CENTER, &util::format_size(t), 13.0, text, c.w - 8.0);
-                            if two {
-                                // Eases between engine updates instead of jumping every half second.
+                            // Eases between engine updates instead of jumping every half second.
+                            let done = two.then(|| {
                                 let shown = anim::smooth_live(&ctx, id.with("dl"), dl as f32, 5.0).max(0.0) as u64;
-                                paint_text(&painter, at(c, 10.0), Align2::LEFT_CENTER, &trf("list.done", &[("size", &util::format_size(shown))]), 11.0, faint, c.w - 8.0);
+                                trf("list.done", &[("size", &util::format_size(shown))])
+                            });
+                            if let Some((done, a)) = widgets::lingering(&ctx, id.with("done_line"), done) {
+                                paint_text(&painter, at(c, 10.0), Align2::LEFT_CENTER, &done, 11.0, fade(faint, a), c.w - 8.0);
                             }
                         }
                         None if dl > 0 => {
@@ -1176,17 +1193,17 @@ impl App {
                     let leaving = since.map_or(0.0, |s| ((s - 0.9) / (widgets::ARRIVAL - 0.9)).clamp(0.0, 1.0));
                     paint_text(&painter, pos2(x(c) + c.w - 14.0, cy), Align2::RIGHT_CENTER, &pct, 12.5, fade(pal.text_dim, alpha * (1.0 - leaving)), 50.0);
                 }
+                // Both fade out with their last figure on a pause or a finish.
                 "col.speed" => {
-                    let (s, col) = if row.running && row.speed > 0.0 {
-                        (util::format_speed(anim::smooth_live(&ctx, id.with("spd"), row.speed as f32, 4.0) as f64), text)
-                    } else {
-                        (String::new(), faint)
-                    };
-                    paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 14.0, col, c.w - 8.0);
+                    let s = (row.running && row.speed > 0.0).then(|| util::format_speed(anim::smooth_live(&ctx, id.with("spd"), row.speed as f32, 4.0) as f64));
+                    if let Some((s, a)) = widgets::lingering(&ctx, id.with("spd_cell"), s) {
+                        paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 14.0, fade(text, a), c.w - 8.0);
+                    }
                 }
                 "col.eta" => {
-                    let s = row.eta().map(util::format_eta).unwrap_or_default();
-                    paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 13.0, if row.eta().is_some() { text } else { faint }, c.w - 8.0);
+                    if let Some((s, a)) = widgets::lingering(&ctx, id.with("eta_cell"), row.eta().map(util::format_eta)) {
+                        paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &s, 13.0, fade(text, a), c.w - 8.0);
+                    }
                 }
                 "col.status" => {
                     let scol = anim::smooth_color(&ctx, id.with("sc"), status_color(pal, row), 8.0);
@@ -1269,7 +1286,13 @@ impl App {
                 if bh > 0.01 {
                     painter.rect_filled(br, super::widgets::RADIUS, fade(pal.accent_soft, bh * a));
                 }
-                widgets::paint_icon_anim(&painter, br.center(), 15.0, icon, fade(lerp_color(pal.text_dim, pal.text, bh), a), bh, on);
+                // Pause becoming Open (a download finishing under the pointer) cross-fades.
+                let (old, t) = widgets::change_fade(&ctx, bid.with("icon"), Id::new(std::mem::discriminant(&icon)).value(), icon);
+                let col = lerp_color(pal.text_dim, pal.text, bh);
+                if let Some(old) = old {
+                    widgets::paint_icon_anim(&painter, br.center(), 15.0, old, fade(col, a * (1.0 - t)), bh, on);
+                }
+                widgets::paint_icon_anim(&painter, br.center(), 15.0, icon, fade(col, a * t), bh, on);
                 if act > 0.5 {
                     let b = b.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand);
                     if b.clicked() {

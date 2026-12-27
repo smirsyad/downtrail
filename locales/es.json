@@ -773,6 +773,7 @@
   "err.gone": "El archivo ya no está en el servidor",
   "err.denied": "El servidor lo rechazó; puede que el enlace haya caducado",
   "err.server": "El servidor tuvo un problema; quizá funcione más tarde",
+  "err.changing": "El archivo del servidor no deja de cambiar",
   "err.network": "No se pudo conectar con el servidor",
   "err.access": "No se puede escribir en la carpeta de descargas",
   "det.finished": "Terminada",
