@@ -9,24 +9,24 @@
 
 ## ダウンロード
 
-Windows 10 / 11 向け Downtrail 0.5.5。下のボタンは x64 PC 用です。ARM64 には[インストーラー](https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-setup-arm64.exe)と[ポータブル版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-windows-arm64.zip)があります。
+Windows 10 / 11 向け Downtrail 0.5.6。下のボタンは x64 PC 用です。ARM64 には[インストーラー](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-arm64.exe)と[ポータブル版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-arm64.zip)があります。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-setup-x64.exe">インストーラー</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe">インストーラー</a></b><br>
       <sub>8.4 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-windows-x64.zip">ポータブル zip</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip">ポータブル zip</a></b><br>
       <sub>9.4 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
-      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/downtrail-extension-chrome-0.1.15.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
     </td>
   </tr>
 </table>
@@ -123,7 +123,7 @@ scoop install downtrail
 **Chrome / Edge / Brave**
 1. `chrome://extensions`（または `edge://extensions`）を開きます。
 2. **デベロッパーモード** をオンにします。
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.5/downtrail-extension-chrome-0.1.15.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
+3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
 4. Downtrail のアイコンをツールバーに固定します。
 
 **Firefox**

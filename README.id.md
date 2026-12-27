@@ -9,24 +9,24 @@
 
 ## Unduh
 
-Downtrail 0.5.5 untuk Windows 10 dan 11. Tombol di bawah untuk PC x64; untuk ARM64 tersedia [installer](https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-setup-arm64.exe) dan [zip portabel](https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-windows-arm64.zip).
+Downtrail 0.5.6 untuk Windows 10 dan 11. Tombol di bawah untuk PC x64; untuk ARM64 tersedia [installer](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-arm64.exe) dan [zip portabel](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-arm64.zip).
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-setup-x64.exe">Penginstal</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe">Penginstal</a></b><br>
       <sub>8,4 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/Downtrail-0.5.5-windows-x64.zip">Zip portabel</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip">Zip portabel</a></b><br>
       <sub>9,4 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Add-on Firefox</a></b><br>
-      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.5/downtrail-extension-chrome-0.1.15.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
+      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
     </td>
   </tr>
 </table>
@@ -123,7 +123,7 @@ Folder [extension/](extension) berisi ekstensi Manifest V3 untuk Chrome, Edge, B
 **Chrome / Edge / Brave**
 1. Buka `chrome://extensions` (atau `edge://extensions`).
 2. Aktifkan **Mode pengembang**.
-3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.5.5/downtrail-extension-chrome-0.1.15.zip) dari rilis, atau pakai folder `extension` dari repositori.
+3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip) dari rilis, atau pakai folder `extension` dari repositori.
 4. Sematkan ikon Downtrail di bilah alat.
 
 **Firefox**

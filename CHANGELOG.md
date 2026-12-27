@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.6 (2026-12-27)
 
 ### Changed
 - While something downloads, the logo beside the name and on About drops its arrow into the platform, as the logo on an empty list does.
