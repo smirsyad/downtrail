@@ -1295,15 +1295,22 @@ pub fn since_finished(ctx: &Context, id: Id, finished: bool, time: f64) -> Optio
 /// How long `paint_arrival` takes.
 pub const ARRIVAL: f32 = 1.3;
 
-/// A download arriving, `since` seconds after it finished: the bar runs the last stretch to
-/// the end, one outline spreads from it, and it fades.
-pub fn paint_arrival(painter: &Painter, rect: Rect, color: Color32, track: Color32, since: f32, alpha: f32) {
+/// A download arriving, `since` seconds after it finished: the bar runs from where it stood
+/// to the end as its chevrons leave, one outline spreads from it, and it fades. `id` is the
+/// one its `paint_progress` had, which is where it stood; `hole` is as in `Look`.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_arrival(painter: &Painter, ctx: &Context, id: Id, rect: Rect, color: Color32, track: Color32, hole: Color32, since: f32, alpha: f32) {
     let line = progress_line(rect);
+    let (from, pace) = ctx.data(|d| (d.get_temp::<f32>(id).unwrap_or(0.0), d.get_temp::<f32>(id.with("pace")).unwrap_or(0.0)));
     let alpha = alpha * (1.0 - ((since - 0.9) / (ARRIVAL - 0.9)).clamp(0.0, 1.0));
     let run = anim::ease_out_cubic((since / 0.3).min(1.0));
-    let fill = Rect::from_min_max(line.min, pos2(line.left() + line.width() * (0.85 + 0.15 * run), line.bottom()));
+    let fill = Rect::from_min_max(line.min, pos2(line.left() + line.width() * mix(from.clamp(0.0, 1.0), 1.0, run), line.bottom()));
     painter.rect_filled(line, BAR_RADIUS, fade(track, alpha));
     painter.rect_filled(fill, BAR_RADIUS, fade(color, alpha));
+    let chevrons = 1.0 - since / 0.25;
+    if chevrons > 0.0 {
+        paint_flow(painter, ctx, id.with("flow"), fill, pace, fade(hole, alpha * 0.7 * chevrons));
+    }
     let ring = (since - 0.3) / 0.55;
     if (0.0..1.0).contains(&ring) {
         let out = 4.0 * anim::ease_out_cubic(ring);
@@ -1356,7 +1363,7 @@ pub fn paint_progress(
                 (time - *at) as f32 / 0.6
             });
             let live = anim::bool_anim(ctx, id.with("live"), active, 10.0);
-            if f <= 0.0005 && !active {
+            if f <= 0.0005 && !active && live < 0.01 {
                 return;
             }
             // Stopped: the fill thins to a tint inside an outline.
@@ -1365,8 +1372,19 @@ pub fn paint_progress(
             if live < 0.99 {
                 painter.rect_stroke(fill, rad, Stroke::new(1.0f32, fade(color, alpha * (1.0 - live))), egui::StrokeKind::Inside);
             }
+            // The chevrons fade in and out, still running at the last pace while they leave.
+            let flowing = anim::bool_anim(ctx, id.with("flowing"), active && look.pace > 0.0, 10.0);
+            let pace = ctx.data_mut(|d| {
+                let v: &mut f32 = d.get_temp_mut_or_default(id.with("pace"));
+                if look.pace > 0.0 {
+                    *v = look.pace;
+                }
+                *v
+            });
+            if flowing > 0.01 {
+                paint_flow(painter, ctx, id.with("flow"), fill, pace, fade(look.hole, alpha * 0.7 * flowing));
+            }
             if active {
-                paint_flow(painter, ctx, id.with("flow"), fill, look.pace, fade(look.hole, alpha * 0.7));
                 if resumed < 1.0 && anim::enabled() {
                     let x = egui::lerp(fill.left()..=fill.right(), anim::ease_in_out(resumed.max(0.0)));
                     let light = Rect::from_min_max(pos2(x - 24.0, fill.top()), pos2(x, fill.bottom())).intersect(fill);
@@ -1377,13 +1395,14 @@ pub fn paint_progress(
         }
         None => {
             painter.rect_filled(rect, rad, fade(track, alpha));
-            if active {
+            let live = anim::bool_anim(ctx, id.with("live"), active, 10.0);
+            if live > 0.01 {
                 // With no end to measure against, a short stretch slides across, entering and
                 // leaving past the ends so the loop has no seam.
                 let t = if anim::enabled() { ((time % 1.8) / 1.8) as f32 } else { 0.5 };
                 let w = rect.width() * 0.3;
                 let x = egui::lerp(rect.left() - w..=rect.right(), anim::ease_in_out(t));
-                painter.rect_filled(Rect::from_min_max(pos2(x, rect.top()), pos2(x + w, rect.bottom())).intersect(rect), rad, fade(color, alpha));
+                painter.rect_filled(Rect::from_min_max(pos2(x, rect.top()), pos2(x + w, rect.bottom())).intersect(rect), rad, fade(color, alpha * live));
             }
         }
     }
@@ -1400,40 +1419,62 @@ pub fn paint_ring(painter: &Painter, head: Pos2, color: Color32, alpha: f32, tim
     painter.circle_stroke(head, 5.0 + 4.0 * anim::ease_out_cubic(t), Stroke::new(1.5f32, fade(color, alpha * glow)));
 }
 
+/// The connecting signal at `u` (0..1 of one turn): where its head and the end of its tail are,
+/// as fractions of the line from the first station, and whether it is on the way back. The tail
+/// grows out of the station it left and runs into the one it reaches, so it is never longer or
+/// shorter from one frame to the next by more than the eye can follow. `cap` limits its length.
+fn signal_span(u: f32, cap: f32) -> (f32, f32, bool) {
+    let back = u >= 0.5;
+    let v = if back { u - 0.5 } else { u };
+    // The head takes 0.4 of a turn to cross; the tail follows 0.1 behind and arrives at 0.5.
+    let at = |v: f32| anim::ease_in_out((v / 0.4).clamp(0.0, 1.0));
+    let head = at(v);
+    let tail = at(v - 0.1).max(head - cap);
+    if back {
+        (1.0 - head, 1.0 - tail, true)
+    } else {
+        (head, tail, false)
+    }
+}
+
 /// Connecting: a call and its answer. A signal leaves the first station, reaches the far one
 /// (the server, still hollow), rings it, and comes back. With motion off only the two
 /// stations are drawn.
-pub fn paint_waiting(painter: &Painter, rect: Rect, color: Color32, track: Color32, time: f64, alpha: f32) {
-    let line = Rect::from_center_size(rect.center(), vec2((rect.width() - 8.0).max(0.0), rect.height().min(4.0)));
+///
+/// `morph` is 1 while connecting and runs to 0 as this turns into the bar that follows: the
+/// line takes that bar's height (`bar_h`), the far station closes and the near one shrinks
+/// into the start of the fill.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_waiting(painter: &Painter, rect: Rect, color: Color32, track: Color32, time: f64, alpha: f32, morph: f32, bar_h: f32) {
+    let line = Rect::from_center_size(rect.center(), vec2((rect.width() - 8.0).max(0.0), rect.height().min(mix(bar_h, 4.0, morph))));
     painter.rect_filled(line, 2.0, fade(track, alpha));
     let (from, to) = (pos2(line.left(), line.center().y), pos2(line.right(), line.center().y));
-    // Out over the first 45% of the turn, back over the last 45%, a beat at the far end.
+    // Out over the first half of the turn, back over the second.
     let u = ((time % 1.8) / 1.8) as f32;
     let moving = anim::enabled();
-    let tail = (line.width() * 0.3).min(48.0);
-    let signal = |x: f32, behind: f32, strength: f32| {
-        let end = (x + behind).clamp(line.left(), line.right());
-        let span = Rect::from_min_max(pos2(x.min(end), line.top()), pos2(x.max(end), line.bottom()));
-        painter.rect_filled(span, 2.0, fade(color, alpha * strength * 0.55));
-        painter.circle_filled(pos2(x, from.y), 3.5, fade(color, alpha * strength));
-    };
-    if moving && u < 0.45 {
-        let x = egui::lerp(from.x..=to.x, anim::ease_in_out(u / 0.45));
-        signal(x, -tail, 1.0);
-    } else if moving && u >= 0.55 {
+    if moving && line.width() > 0.0 {
+        let (head, tail, back) = signal_span(u, (48.0 / line.width()).min(0.3));
+        let (x, end) = (egui::lerp(from.x..=to.x, head), egui::lerp(from.x..=to.x, tail));
         // The answer is fainter than the call, so the two directions don't read alike.
-        let x = egui::lerp(to.x..=from.x, anim::ease_in_out((u - 0.55) / 0.45));
-        signal(x, tail, 0.7);
+        let strength = if back { 0.7 } else { 1.0 };
+        if (x - end).abs() > 0.5 {
+            let span = Rect::from_min_max(pos2(x.min(end), line.top()), pos2(x.max(end), line.bottom()));
+            painter.rect_filled(span, 2.0, fade(color, alpha * morph * strength * 0.55));
+        }
+        // Both stations are drawn over this, so it leaves and arrives from inside them.
+        painter.circle_filled(pos2(x, from.y), 3.5 * morph, fade(color, alpha * morph * strength));
     }
     // The far station: hollow, filling for a moment as the signal gets there.
-    let hit = if moving && (0.45..0.75).contains(&u) { (u - 0.45) / 0.3 } else { 1.0 };
-    painter.circle_filled(to, 4.0, fade(track, alpha));
-    painter.circle_stroke(to, 4.0, Stroke::new(1.5f32, fade(color, alpha * 0.7)));
+    let hit = if moving && (0.4..0.7).contains(&u) { (u - 0.4) / 0.3 } else { 1.0 };
+    let far = 4.0 * morph;
+    painter.circle_filled(to, far, fade(track, alpha * morph));
+    painter.circle_stroke(to, far, Stroke::new(1.5f32, fade(color, alpha * morph * 0.7)));
     if hit < 1.0 {
-        painter.circle_filled(to, 4.0, fade(color, alpha * (1.0 - hit)));
-        painter.circle_stroke(to, 4.0 + 5.0 * anim::ease_out_cubic(hit), Stroke::new(1.5f32, fade(color, alpha * 0.5 * (1.0 - hit))));
+        painter.circle_filled(to, far, fade(color, alpha * morph * (1.0 - hit)));
+        painter.circle_stroke(to, far + 5.0 * anim::ease_out_cubic(hit), Stroke::new(1.5f32, fade(color, alpha * morph * 0.5 * (1.0 - hit))));
     }
-    painter.circle_filled(from, 5.0, fade(color, alpha));
+    // The near station ends as the small start of a fill that is just beginning.
+    painter.circle_filled(pos2(from.x + 3.0 * (1.0 - morph), from.y), mix(3.0, 5.0, morph), fade(color, alpha));
 }
 
 /// Work with nothing to measure (checking a link, looking through folders): a stop going to and
@@ -1500,6 +1541,8 @@ pub fn paint_segments(
         anim::request_frame(ctx);
         anim::ease_out_cubic(k)
     };
+    // The stops of parts at work shrink away on a pause and grow back on resume.
+    let live = anim::bool_anim(ctx, id.with("live"), active, 10.0);
     let mut heads = Vec::new();
     for s in &segs {
         let x0 = to_x(s.start);
@@ -1509,7 +1552,7 @@ pub fn paint_segments(
         let f = anim::smooth_live(ctx, id.with(s.start), target, 6.0);
         let head = x0 + (x1 - x0) * f;
         painter.rect_filled(span(x0, head.min(x1)), 0.0, pal.accent);
-        if active && !s.is_done() && s.downloaded > 0 {
+        if live > 0.01 && !s.is_done() && s.downloaded > 0 {
             heads.push((pos2(head, line.center().y), grown(s.start)));
         }
     }
@@ -1523,8 +1566,8 @@ pub fn paint_segments(
         painter.rect_filled(Rect::from_center_size(c, vec2(2.0, tick)), 0.0, pal.text_faint);
     }
     for (i, (head, k)) in heads.into_iter().enumerate() {
-        paint_ring(painter, head, pal.accent, 1.0, time + i as f64 * 0.3);
-        painter.circle_filled(head, stop * k, pal.accent);
+        paint_ring(painter, head, pal.accent, live, time + i as f64 * 0.3);
+        painter.circle_filled(head, stop * k * live, pal.accent);
     }
 }
 
@@ -2596,9 +2639,29 @@ mod logo_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{error_kind, named_slider, number_field, Palette};
+    use super::{error_kind, named_slider, number_field, signal_span, Palette};
     use crate::model::ThemeId;
     use eframe::egui::{self, pos2, Color32, Event, Modifiers, PointerButton, Pos2, Rect};
+
+    #[test]
+    fn connecting_signal_never_jumps() {
+        // Two turns at 60 fps (1.8 s each), on a short list bar and a long details bar.
+        for cap in [0.3_f32, 0.08] {
+            let (mut head, mut tail, _) = signal_span(0.0, cap);
+            for step in 1..=216 {
+                let (h, t, _) = signal_span((step % 108) as f32 / 108.0, cap);
+                let length = (h - t).abs();
+                assert!(length <= cap + 1e-4, "tail too long at step {step}: {length}");
+                assert!((h - head).abs() < 0.08, "head jumps at step {step}: {head} to {h}");
+                assert!((length - (head - tail).abs()).abs() < 0.08, "tail jumps at step {step}");
+                (head, tail) = (h, t);
+            }
+            for u in [0.0, 0.5] {
+                let (h, t, _) = signal_span(u, cap);
+                assert!((h - t).abs() < 1e-4, "a tail is left at a station at u = {u}");
+            }
+        }
+    }
 
     fn frame(ctx: &egui::Context, events: Vec<Event>, ui: impl FnMut(&mut egui::Ui)) {
         let input = egui::RawInput {

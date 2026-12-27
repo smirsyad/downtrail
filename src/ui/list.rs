@@ -1127,11 +1127,17 @@ impl App {
                         }
                     }
                 }
-                // Nothing to show for a download that has nothing yet: no "0%", no empty bar.
-                "col.progress" if !row.running && row.downloaded == 0 && row.rec.status != Status::Completed => {}
                 // A finished download's mark already says so: its bar fades away.
                 "col.progress" => {
                     let finished = row.rec.status == Status::Completed;
+                    // Nothing to show for a download that has nothing yet (no "0%", no empty
+                    // bar); the line and its figure fade in and out as that changes.
+                    let shown = row.running || row.downloaded > 0 || finished;
+                    let here = anim::ease_in_out(anim::timed_toggle(&ctx, id.with("cell"), shown, 0.2));
+                    if here <= 0.0 {
+                        continue;
+                    }
+                    let alpha = alpha * here;
                     // A download that finishes in view arrives at the end of its line first.
                     let since = widgets::since_finished(&ctx, id.with("arrive"), finished, now);
                     if finished && !(anim::enabled() && since.is_some_and(|s| s < widgets::ARRIVAL)) {
@@ -1142,11 +1148,21 @@ impl App {
                     let scol = anim::smooth_color(&ctx, id.with("pc"), super::rows::status_bar_color(pal, row), 8.0);
                     let failed = matches!(row.rec.status, Status::Failed(_));
                     let broken = anim::bool_anim(&ctx, id.with("brk"), failed, 6.0);
+                    // 1 while connecting; the connecting line morphs into the bar when the
+                    // answer comes. A cell on its way out keeps the shape it had.
+                    let waiting = ctx.data_mut(|d| {
+                        let was: &mut bool = d.get_temp_mut_or_default(id.with("waiting"));
+                        if shown {
+                            *was = row.rec.status == Status::Connecting && row.downloaded == 0;
+                        }
+                        *was
+                    });
+                    let wait = anim::ease_in_out(anim::timed_toggle(&ctx, id.with("wait"), waiting, 0.25));
                     if let Some(since) = since {
-                        widgets::paint_arrival(&painter, bar, scol, pal.track, since, alpha);
+                        widgets::paint_arrival(&painter, &ctx, id.with("p"), bar, scol, pal.track, pal.surface, since, alpha);
                         anim::request_frame(&ctx);
-                    } else if row.rec.status == Status::Connecting && row.downloaded == 0 {
-                        widgets::paint_waiting(&painter, bar, scol, pal.track, now, alpha);
+                    } else if wait > 0.0 {
+                        widgets::paint_waiting(&painter, bar, scol, pal.track, now, alpha, wait, 6.0);
                     } else {
                         let pace = if row.running { widgets::flow_pace(row.speed) } else { 0.0 };
                         let look = widgets::Look { pace, hole: pal.surface, broken };

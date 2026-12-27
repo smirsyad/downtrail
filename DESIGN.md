@@ -136,7 +136,7 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | A finished bar fills, sends out one outline and fades | The moment of arrival, then the room is given back |
 | A new tick and stop growing out of the parts map | Shows where a part was split |
 | The logo's arrow dropping into its platform every few seconds (empty list) | Says what the empty space is for |
-| A signal crossing an empty line to a hollow far station and back | Connecting: the server has been asked and hasn't answered |
+| A signal crossing an empty line to a hollow far station and back, its tail leaving and entering the stations; it morphs into the bar when the answer comes (stations close, line thickens). No bar changes state in one frame | Connecting: the server has been asked and hasn't answered |
 | A short stretch sliding along a bar, or a stop between two stations | Work with nothing to measure: size unknown, link being checked |
 | A stop riding down into the icon (drag over the window) | Shows where a download will go |
 | Dialog grows from where it was opened, and fades | Shows what opened it; closing returns it there |

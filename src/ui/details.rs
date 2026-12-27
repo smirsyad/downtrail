@@ -537,13 +537,22 @@ impl App {
         let bar = Rect::from_min_max(pos2(area.left(), seg_top + 20.0), pos2(area.right(), seg_top + 36.0));
         if row.rec.segments.is_empty() && !row.running {
             painter.text(bar.center(), Align2::CENTER_CENTER, tr("det.map_empty"), egui::FontId::proportional(11.0), pal.text_faint);
-        } else if row.rec.status == Status::Connecting && row.downloaded == 0 {
-            widgets::paint_waiting(&painter, bar, pal.accent, pal.track, now, 1.0);
         } else {
-            let pct = row.progress().map(|p| format!("{:.1}%", p * 100.0)).unwrap_or_else(|| util::NO_VALUE.into());
-            let summary = trf("det.parts", &[("pct", &pct), ("n", &row.rec.segments.len())]);
-            paint_text(&painter, pos2(area.right(), seg_top), Align2::RIGHT_TOP, &summary, 12.0, pal.text_dim, 260.0);
-            widgets::paint_segments(&painter, &ctx, Id::new(("segs", row.id)), bar, &row.rec.segments, row.rec.total_size, pal, row.running, now);
+            // Same cross-fade as the list row, from the connecting signal to the parts map.
+            let waiting = row.rec.status == Status::Connecting && row.downloaded == 0;
+            let wait = anim::ease_in_out(anim::timed_toggle(&ctx, Id::new(("wait", row.id)), waiting, 0.2));
+            if wait < 1.0 {
+                let mut map = painter.clone();
+                map.multiply_opacity(1.0 - wait);
+                let pct = row.progress().map(|p| format!("{:.1}%", p * 100.0)).unwrap_or_else(|| util::NO_VALUE.into());
+                let summary = trf("det.parts", &[("pct", &pct), ("n", &row.rec.segments.len())]);
+                paint_text(&map, pos2(area.right(), seg_top), Align2::RIGHT_TOP, &summary, 12.0, pal.text_dim, 260.0);
+                widgets::paint_segments(&map, &ctx, Id::new(("segs", row.id)), bar, &row.rec.segments, row.rec.total_size, pal, row.running, now);
+            }
+            if wait > 0.0 {
+                // Its track fades so the map shows through; the map's line is 4 high.
+                widgets::paint_waiting(&painter, bar, pal.accent, anim::fade(pal.track, wait), now, 1.0, wait, 4.0);
+            }
         }
     }
 }

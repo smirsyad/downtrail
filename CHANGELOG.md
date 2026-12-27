@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- The connecting animation is smooth: the signal's tail runs into each station instead of vanishing, and the line morphs into the download bar when the server answers.
+- The progress bar no longer snaps when a download changes state: it fades in and out, its chevrons and live dots fade on pause, resume and finish, and a finishing bar runs on from where it was instead of jumping ahead.
+
 ## 0.5.5 (2026-12-27)
 
 ### New
