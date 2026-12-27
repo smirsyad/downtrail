@@ -7,23 +7,26 @@
       .text {
         position: absolute;
         left: 64px;
-        top: 72px;
+        top: 148px;
         width: 520px;
         display: grid;
-        gap: 24px;
+        gap: 28px;
       }
       .popup {
         position: absolute;
-        left: 786px;
-        top: 70px;
-        width: 350px;
+        left: 804px;
+        top: 116px;
+        width: 316px;
       }
     </style>
   </head>
   <body>
-    <div class="text">
+    <header class="sign">
+      <span class="pic"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18 M13 13h5v4h-5z" /></svg></span>
+      <h1>Everything is <span>one click away.</span></h1>
       <div class="brand"><img src="icon.png" alt="" /><span>Down<span class="wordmark">trail</span></span></div>
-      <h1>Everything is<br /><span class="hl">one click away.</span></h1>
+    </header>
+    <div class="text">
       <p class="sub">The toolbar popup shows whether Downtrail is running and puts every action in reach.</p>
       <ul class="points">
         <li>Live connection status</li>
@@ -33,6 +36,7 @@
         <li>See the videos and streams a page plays</li>
       </ul>
     </div>
-    <div class="shot popup"><img src="captures/ext_popup.png" alt="" /></div>
+    <div class="shot float popup"><img src="captures/ext_popup.png" alt="" /></div>
+    <ul class="line"><li></li><li></li><li class="on"></li><li></li><li></li><li></li></ul>
   </body>
 </html>

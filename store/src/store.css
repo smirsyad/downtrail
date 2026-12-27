@@ -98,8 +98,10 @@ h1 span {
 .points li::before {
   content: "";
   flex: none;
-  width: 16px;
-  height: 16px;
+  /* `*` doesn't reach pseudo-elements, so say it here: the rail below is centred on 22px. */
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   border: 3px solid var(--accent-text);
   background: var(--bg);
@@ -109,7 +111,7 @@ h1 span {
 .points li:not(:last-child)::after {
   content: "";
   position: absolute;
-  left: 6px;
+  left: 9px;
   top: 50%;
   height: 100%;
   width: 4px;
@@ -119,9 +121,88 @@ h1 span {
 .shot {
   border-radius: 6px;
   border: 2px solid var(--border);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   overflow: hidden;
   background: var(--surface);
+}
+
+/* Shadows mark what floats (a popup, a menu); nothing flat on the page has one. */
+.float {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+/* The dialogs' station sign across the top of each screenshot: pictogram cell, title, wordmark. */
+.sign {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  background: var(--band);
+  border-bottom: 4px solid var(--accent);
+}
+
+.sign .pic {
+  align-self: stretch;
+  width: 92px;
+  display: grid;
+  place-items: center;
+  margin-right: 28px;
+  border-right: 2px solid var(--border);
+}
+
+.sign .pic svg {
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+
+.sign h1 {
+  margin-right: auto;
+  padding-top: 4px; /* Overpass sits high in its line box. */
+  font-size: 32px;
+}
+
+.sign .brand {
+  padding-right: 40px;
+}
+
+/* Which of the six screenshots this is, as stops on a line. */
+.line {
+  position: absolute;
+  left: 64px;
+  bottom: 18px;
+  display: flex;
+  gap: 40px;
+  list-style: none;
+  padding: 0;
+}
+
+.line::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 7px;
+  height: 4px;
+  background: var(--accent);
+}
+
+.line li {
+  position: relative;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: var(--band);
+}
+
+.line li.on {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent);
 }
 
 .shot img {

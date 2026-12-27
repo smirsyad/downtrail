@@ -7,30 +7,33 @@
       .text {
         position: absolute;
         left: 64px;
-        top: 72px;
-        width: 400px;
+        top: 140px;
+        width: 380px;
         display: grid;
         gap: 24px;
       }
       .app {
         position: absolute;
-        left: 500px;
-        top: 112px;
-        width: 840px;
+        left: 488px;
+        top: 134px;
+        width: 728px;
       }
       .popup {
         position: absolute;
         left: 372px;
-        top: 452px;
-        width: 300px;
-        height: 300px;
+        top: 426px;
+        width: 290px;
+        height: 272px; /* ends between two of the popup's cards */
       }
     </style>
   </head>
   <body>
-    <div class="text">
+    <header class="sign">
+      <span class="pic"><svg viewBox="0 0 24 24"><path d="M12 3v12 M7 10l5 5 5-5 M5 21h14" /></svg></span>
+      <h1>Downloads at <span>full speed.</span></h1>
       <div class="brand"><img src="icon.png" alt="" /><span>Down<span class="wordmark">trail</span></span></div>
-      <h1>Downloads at<br /><span class="hl">full speed.</span></h1>
+    </header>
+    <div class="text">
       <p class="sub">Every file is split across up to 32 connections, sent straight from your browser.</p>
       <ul class="points">
         <li>Captures browser downloads</li>
@@ -39,6 +42,7 @@
       </ul>
     </div>
     <div class="shot app"><img src="captures/app_main.png" alt="" /></div>
-    <div class="shot popup"><img src="captures/ext_popup.png" alt="" /></div>
+    <div class="shot float popup"><img src="captures/ext_popup.png" alt="" /></div>
+    <ul class="line"><li class="on"></li><li></li><li></li><li></li><li></li><li></li></ul>
   </body>
 </html>

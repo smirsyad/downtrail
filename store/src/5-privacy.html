@@ -7,29 +7,32 @@
       .text {
         position: absolute;
         left: 64px;
-        top: 72px;
+        top: 148px;
         width: 470px;
         display: grid;
-        gap: 24px;
+        gap: 28px;
       }
-      /* Capture + Privacy sections of the options page (2x capture, shown at 1x). */
+      /* Capture + Privacy sections of the options page (2x capture, scaled to fit). */
       .options {
         position: absolute;
-        left: 600px;
-        top: 60px;
-        width: 612px;
-        height: 680px;
+        left: 628px;
+        top: 116px;
+        width: 562px;
+        height: 624px;
         background-image: url("captures/ext_options.png");
-        background-size: 661px 1001px;
-        background-position: -26px -314px;
+        background-size: 607px 919px;
+        background-position: -24px -288px;
         background-color: #14171c;
       }
     </style>
   </head>
   <body>
-    <div class="text">
+    <header class="sign">
+      <span class="pic"><svg viewBox="0 0 24 24"><path d="M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4" /></svg></span>
+      <h1>Private <span>by design.</span></h1>
       <div class="brand"><img src="icon.png" alt="" /><span>Down<span class="wordmark">trail</span></span></div>
-      <h1>Private<br /><span class="hl">by design.</span></h1>
+    </header>
+    <div class="text">
       <p class="sub">The extension talks only to the Downtrail app on your own computer. Nothing is sent anywhere else.</p>
       <ul class="points">
         <li>Links go only to 127.0.0.1</li>
@@ -39,5 +42,6 @@
       </ul>
     </div>
     <div class="shot options"></div>
+    <ul class="line"><li></li><li></li><li></li><li></li><li class="on"></li><li></li></ul>
   </body>
 </html>

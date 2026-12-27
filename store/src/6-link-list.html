@@ -7,10 +7,10 @@
       .text {
         position: absolute;
         left: 64px;
-        top: 72px;
+        top: 148px;
         width: 470px;
         display: grid;
-        gap: 24px;
+        gap: 28px;
       }
       .menu-item {
         justify-self: start;
@@ -22,7 +22,6 @@
         border-radius: 4px;
         background: #232733;
         border: 1px solid rgba(255, 255, 255, 0.1);
-        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
         font-size: 16px;
       }
       .menu-item img {
@@ -33,25 +32,29 @@
       .dialog {
         position: absolute;
         left: 626px;
-        top: 92px;
+        top: 112px;
         width: 592px;
         height: 618px;
       }
     </style>
   </head>
   <body>
-    <div class="text">
+    <header class="sign">
+      <span class="pic"><svg viewBox="0 0 24 24"><path d="M9 6h11 M9 12h11 M9 18h11 M4 6h1 M4 12h1 M4 18h1" /></svg></span>
+      <h1>Every file on a page. <span>Pick what you want.</span></h1>
       <div class="brand"><img src="icon.png" alt="" /><span>Down<span class="wordmark">trail</span></span></div>
-      <h1>Every file on a page.<br /><span class="hl">Pick what you want.</span></h1>
+    </header>
+    <div class="text">
       <p class="sub">Right-click a page and Downtrail lists its files, with your file types already ticked.</p>
       <ul class="points">
         <li>Filter by type, with a count for each</li>
         <li>Select all or none in one click</li>
         <li>Up to 1,000 links from one page</li>
       </ul>
-      <div class="menu-item"><img src="icon.png" alt="" />Download all links on this page…</div>
+      <div class="menu-item float"><img src="icon.png" alt="" />Download all links on this page…</div>
     </div>
 
     <div class="shot dialog"><img src="captures/app_linklist.png" alt="" /></div>
+    <ul class="line"><li></li><li></li><li></li><li></li><li></li><li class="on"></li></ul>
   </body>
 </html>

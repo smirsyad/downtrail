@@ -8,15 +8,13 @@
       .text {
         position: absolute;
         left: 64px;
-        top: 72px;
-        width: 450px;
-        display: grid;
-        gap: 22px;
+        top: 148px;
+        width: 430px;
       }
       .browser {
         position: absolute;
         left: 64px;
-        top: 452px;
+        top: 374px;
         width: 430px;
       }
       .page {
@@ -53,25 +51,29 @@
       .dialog {
         position: absolute;
         left: 586px;
-        top: 165px;
+        top: 160px;
         width: 651px;
         height: 469px;
         background-image: url("captures/app_dialog.png");
         background-size: 1351px 841px;
         background-position: -352px -189px;
       }
-      .arrow {
+      /* From the page to the app: a length of line with a stop at each end. */
+      .link {
         position: absolute;
-        left: 478px;
-        top: 470px;
-        width: 120px;
+        left: 484px;
+        top: 450px;
+        width: 112px;
       }
     </style>
   </head>
   <body>
-    <div class="text">
+    <header class="sign">
+      <span class="pic"><svg viewBox="0 0 24 24"><path d="M10 14l4-4 M8 11l-3 3a3.5 3.5 0 0 0 5 5l3-3 M16 13l3-3a3.5 3.5 0 0 0-5-5l-3 3" /></svg></span>
+      <h1>Click a link. <span>Downtrail takes it from there.</span></h1>
       <div class="brand"><img src="icon.png" alt="" /><span>Down<span class="wordmark">trail</span></span></div>
-      <h1>Click a link.<br /><span class="hl">Downtrail takes it from there.</span></h1>
+    </header>
+    <div class="text">
       <p class="sub">Matching downloads open in Downtrail with your session, so files behind a login just work.</p>
     </div>
 
@@ -87,11 +89,12 @@
       </div>
     </div>
 
-    <svg class="arrow" viewBox="0 0 120 60" fill="none">
-      <path d="M6 50 C 40 50, 60 14, 104 14" stroke="#74a9d0" stroke-width="4" stroke-linecap="square" />
-      <path d="M92 4 L106 14 L92 24" stroke="#74a9d0" stroke-width="4" stroke-linecap="square" />
-    </svg>
-
     <div class="shot dialog"></div>
+    <svg class="link" viewBox="0 0 112 24">
+      <path d="M12 12H100" stroke="#2f6590" stroke-width="6" />
+      <circle cx="12" cy="12" r="8" fill="#14171c" stroke="#74a9d0" stroke-width="3" />
+      <circle cx="100" cy="12" r="8" fill="#74a9d0" stroke="#74a9d0" stroke-width="3" />
+    </svg>
+    <ul class="line"><li></li><li class="on"></li><li></li><li></li><li></li><li></li></ul>
   </body>
 </html>
