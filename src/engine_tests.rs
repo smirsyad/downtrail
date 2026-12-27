@@ -1354,6 +1354,23 @@ fn hls_byte_range_pieces_read_their_slices() {
 }
 
 #[test]
+fn a_stream_piece_answered_with_the_whole_file_is_refused() {
+    let e = env("hls_range_ignored");
+    let mut st = e.engine.settings();
+    st.max_retries = 0;
+    st.retry_failed = false;
+    e.engine.update_settings(st);
+    // This server knows nothing of ranges: every request gets the whole file.
+    let mut routes = Routes::new();
+    route(&mut routes, "/all.bin", "video/mp2t", pattern(60_000));
+    let pl = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n#EXT-X-BYTERANGE:20000@20000\n/all.bin\n#EXT-X-ENDLIST\n";
+    route(&mut routes, "/r.m3u8", "application/x-mpegURL", pl.as_bytes().to_vec());
+    let port = serve_routes(&e, routes);
+    let id = e.engine.add(stream_opts(&e, format!("http://127.0.0.1:{port}/r.m3u8"), "ignored", 2));
+    assert!(wait_error(&e, id, 20).contains("wrong part"));
+}
+
+#[test]
 fn live_and_protected_streams_are_refused_in_plain_words() {
     let e = env("hls_refused");
     let mut routes = Routes::new();
@@ -1519,6 +1536,36 @@ fn silent_start_checks_the_link_first() {
 }
 
 /// The extensions that pinged are listed with a cleaned-up version and a known browser name.
+#[test]
+fn a_web_page_cannot_read_the_version() {
+    let e = env("ping_page");
+    // A free port, found and let go again.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let token = CancellationToken::new();
+    e.rt.spawn(crate::integration::serve(e.engine.0.clone(), port, token.clone()));
+    let ask = |headers: &str| {
+        e.rt.block_on(async {
+            let mut s = loop {
+                match tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+                    Ok(s) => break s,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+                }
+            };
+            s.write_all(format!("GET /ping HTTP/1.1\r\nHost: localhost\r\n{headers}\r\n").as_bytes()).await.unwrap();
+            let mut reply = String::new();
+            s.read_to_string(&mut reply).await.unwrap();
+            reply
+        })
+    };
+    let page = ask("Origin: https://example.com\r\n");
+    assert!(page.starts_with("HTTP/1.1 403") && !page.contains("version") && !page.contains("Access-Control"), "{page}");
+    // The extension and programs on this PC are answered as before.
+    for headers in ["Origin: moz-extension://abc\r\n", "Origin: chrome-extension://abc\r\n", ""] {
+        assert!(ask(headers).contains("\"version\""), "{headers}");
+    }
+    token.cancel();
+}
+
 #[test]
 fn extension_pings_are_remembered() {
     let e = env("ext_ping");
@@ -1832,6 +1879,19 @@ fn zip_is_unpacked_into_its_own_folder_and_never_outside_it() {
     std::fs::write(&bad, b"not a zip").unwrap();
     assert!(extract_archive(&bad).is_err());
     assert!(!e.dir.join("bad").exists());
+    // A locked one says so. Bit 0 of an entry's flags marks it encrypted.
+    let mut locked = std::fs::read(&zip_path).unwrap();
+    for i in 0..locked.len() - 4 {
+        match &locked[i..i + 4] {
+            b"PK\x03\x04" => locked[i + 6] |= 1,
+            b"PK\x01\x02" => locked[i + 8] |= 1,
+            _ => {}
+        }
+    }
+    let locked_path = e.dir.join("locked.zip");
+    std::fs::write(&locked_path, locked).unwrap();
+    assert!(extract_archive(&locked_path).unwrap_err().to_string().contains("password"));
+    assert!(!e.dir.join("locked").exists());
 }
 
 #[test]
@@ -2008,6 +2068,7 @@ async fn serve_ftp(data: Arc<Vec<u8>>, no_rest: bool) -> u16 {
                         "PASS" => "230-welcome\r\n230 logged in".to_string(),
                         "TYPE" => "200 binary".to_string(),
                         "SIZE" if arg == "/files/data.bin" => format!("213 {}", data.len()),
+                        "SIZE" if arg == "/files/cut.bin" => "502 not implemented".to_string(),
                         "SIZE" => "550 no such file".to_string(),
                         "REST" if no_rest => "502 not implemented".to_string(),
                         "REST" => {
@@ -2026,6 +2087,13 @@ async fn serve_ftp(data: Arc<Vec<u8>>, no_rest: bool) -> u16 {
                             let Ok((mut d, _)) = pl.accept().await else { return };
                             let start = offset as usize;
                             offset = 0;
+                            // Gives up half-way, and says so only on the control connection.
+                            if arg == "/files/cut.bin" {
+                                let _ = d.write_all(&data[..data.len() / 2]).await;
+                                drop(d);
+                                let _ = w.write_all(b"426 transfer aborted\r\n").await;
+                                continue;
+                            }
                             for c in data[start.min(data.len())..].chunks(16 * 1024) {
                                 if d.write_all(c).await.is_err() {
                                     break;
@@ -2086,6 +2154,20 @@ fn ftp_without_resume_uses_one_stream() {
     assert!(matches!(&item.rec.lock().status, Status::Failed(m) if m.contains("550")), "{:?}", item.rec.lock().status);
 }
 
+
+#[test]
+fn an_ftp_transfer_cut_short_is_not_called_finished() {
+    let e = env("ftp_cut");
+    let mut st = e.engine.settings();
+    st.max_retries = 0;
+    st.retry_failed = false;
+    e.engine.update_settings(st);
+    // No size to compare against: only the server's last word tells.
+    let port = e.rt.block_on(serve_ftp(Arc::new(pattern(200_000)), false));
+    let id = add_to(&e, format!("ftp://127.0.0.1:{port}/files/cut.bin"), None);
+    e.engine.start(id);
+    wait_failed(&e, id);
+}
 
 /// Renamed from ByteRush: the old data folder moves to the new place once, and never over
 /// existing data.

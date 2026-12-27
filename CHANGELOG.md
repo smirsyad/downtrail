@@ -14,6 +14,12 @@
 - When a busy server says how long to wait, Downtrail waits that long, up to 10 minutes.
 - A slow disk no longer freezes speeds and queues while progress is saved, and creating a large file no longer holds up other downloads.
 - After the PC wakes from sleep, the speed graph is no longer padded with a burst of readings.
+- A crafted FTP link with line breaks in it can no longer send extra commands to the server.
+- A video stream server that ignores which part was asked for no longer gets the whole file saved as one piece.
+- An FTP download of unknown size that is cut off is no longer marked as finished.
+- Unpacking a password-protected zip or 7z says it needs a password, not that it is damaged.
+- Web pages can no longer read which version of Downtrail is running.
+- Day group headings, the parts map and the Folder and Copy link buttons now change smoothly when a download pauses or finishes.
 
 ## 0.5.5 (2026-12-27)
 

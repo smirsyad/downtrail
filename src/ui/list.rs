@@ -545,6 +545,34 @@ impl App {
                         }
                     }
                 }
+                // A group that empties or gets its first row (a paused download leaves "Now")
+                // fades its heading out, then the new one in. A new view starts afresh.
+                let mut head_alpha = [1.0f32; crate::ui::rows::GROUP_COUNT];
+                if cache.groups.is_some() {
+                    let base = Id::new(("group_fade", view_key, self.sort.1));
+                    for grp in 0..crate::ui::rows::GROUP_COUNT as u8 {
+                        let here = group_heads.iter().find(|h| h.1 == grp).map(|h| (h.0, h.2));
+                        let v = anim::timed_toggle(&ctx, base.with(grp), here.is_some(), 0.4);
+                        // Out in the first half, in during the second: the two can share a place.
+                        head_alpha[grp as usize] = (2.0 * v - 1.0).clamp(0.0, 1.0);
+                        let was = base.with(("was", grp));
+                        match here {
+                            Some(at) => ctx.data_mut(|d| d.insert_temp(was, at)),
+                            None if head_alpha[grp as usize] > 0.0 => {
+                                if let Some((target, count)) = ctx.data(|d| d.get_temp::<(f32, usize)>(was)) {
+                                    let rect = Rect::from_min_size(area.min + vec2(0.0, target), vec2(width, GROUP_H));
+                                    if clip.intersects(rect) {
+                                        ui.scope(|ui| {
+                                            ui.multiply_opacity(head_alpha[grp as usize]);
+                                            self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], true);
+                                        });
+                                    }
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                }
                 for &(target, grp, count) in &group_heads {
                     // Headings glide with the rows (folding a group, removing rows) instead of
                     // jumping ahead of them.
@@ -558,10 +586,15 @@ impl App {
                                 ui.scope(|ui| {
                                     let above = Rect::from_x_y_ranges(clip.x_range(), clip.top()..=(area.top() + bottom).max(clip.top()));
                                     ui.set_clip_rect(above.intersect(clip));
-                                    self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]);
+                                    self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], false);
                                 });
                             }
-                            None => self.group_heading(ui, pal, rect, grp, count, fold[grp as usize]),
+                            None => {
+                                ui.scope(|ui| {
+                                    ui.multiply_opacity(head_alpha[grp as usize]);
+                                    self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], false);
+                                });
+                            }
                         }
                     }
                 }
@@ -656,15 +689,19 @@ impl App {
     }
 
     /// A date group's heading: click to fold it away or back.
-    fn group_heading(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect, grp: u8, count: usize, open: f32) {
+    /// `leaving`: its group has just emptied and it is only fading out, so it takes no clicks.
+    #[allow(clippy::too_many_arguments)]
+    fn group_heading(&mut self, ui: &mut Ui, pal: &Palette, rect: Rect, grp: u8, count: usize, open: f32, leaving: bool) {
         let id = Id::new(("group_head", grp));
-        let resp = ui.interact(unless_sliver(ui, rect), id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let resp = (!leaving).then(|| ui.interact(unless_sliver(ui, rect), id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand));
         let folded = self.settings.collapsed_groups & (1 << grp) != 0;
         let label = tr(crate::ui::rows::GROUP_KEYS[grp as usize]);
         let spoken = trf(if folded { "grp.a11y_folded" } else { "grp.a11y_open" }, &[("name", &label), ("n", &count)]);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
+        if let Some(resp) = &resp {
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &spoken));
+        }
         let ctx = ui.ctx();
-        let hover = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
+        let hover = if leaving { 0.0 } else { anim::bool_anim(ctx, id.with("h"), resp.as_ref().is_some_and(|r| r.hovered()), 16.0) };
         self.row_fill(ui, rect.shrink2(vec2(8.0, 2.0)), super::widgets::RADIUS, fade(pal.row_hover, hover));
         let p = ui.painter();
         // A marker on the line; "Now" in the accent.
@@ -684,7 +721,7 @@ impl App {
         p.add(Shape::line(vec![rot(-2.0, -4.0), rot(2.0, 0.0), rot(-2.0, 4.0)], Stroke::new(1.5f32, chevron)));
         let rule = if now { fade(pal.accent, 0.45) } else { fade(pal.border, 0.7) };
         p.hline((nr.right() + 24.0)..=(rect.right() - 16.0), cy, Stroke::new(1.0f32, rule));
-        if resp.clicked() {
+        if resp.is_some_and(|r| r.clicked()) {
             let mut s = self.settings.clone();
             s.collapsed_groups ^= 1 << grp;
             self.engine.update_settings(s.clone());

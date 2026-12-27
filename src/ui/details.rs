@@ -236,20 +236,11 @@ impl App {
             if refresh && widgets::icon_text_button(ui, pal, Icon::Edit, tr("menu.refresh"), Kind::Secondary, true).clicked() {
                 self.actions.push(Action::RefreshLink(row.id));
             }
-            let folder = if compact {
-                widgets::icon_square_button(ui, pal, Icon::Folder, tr("det.folder"), Kind::Secondary, true)
-            } else {
-                widgets::icon_text_button(ui, pal, Icon::Folder, tr("det.folder"), Kind::Secondary, true)
-            };
-            if folder.clicked() {
+            let open = anim::ease_in_out(anim::timed_toggle(ui.ctx(), Id::new(("det_labels", row.id)), !compact, 0.25));
+            if widgets::folding_button(ui, pal, Icon::Folder, tr("det.folder"), Kind::Secondary, open).clicked() {
                 self.actions.push(Action::OpenFolder(row.id));
             }
-            let copy = if compact {
-                widgets::icon_square_button(ui, pal, Icon::Link, tr("det.copy"), Kind::Secondary, true)
-            } else {
-                widgets::icon_text_button(ui, pal, Icon::Link, tr("det.copy"), Kind::Secondary, true)
-            };
-            if copy.clicked() {
+            if widgets::folding_button(ui, pal, Icon::Link, tr("det.copy"), Kind::Secondary, open).clicked() {
                 self.actions.push(Action::CopyLink(vec![row.id]));
             }
         });
@@ -264,6 +255,16 @@ impl App {
         // Too short for the full map: a thin bar of the parts along the card's foot, under
         // every tab. A finished download has nothing left to show there.
         let thin_bar = !map && !completed && !row.rec.segments.is_empty();
+        // At the finish the thin bar fades where it was.
+        if !map {
+            // Asked while it runs too, so that there is something to fade.
+            if let (here @ 0.001.., Some((segments, size))) = leaving_parts(&ctx, row, completed) {
+                let mut thin = painter.clone();
+                thin.multiply_opacity(here);
+                let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 3.0), pos2(right, area.bottom() + 2.0));
+                widgets::paint_segments(&thin, &ctx, Id::new(("segs", row.id)), bar, &segments, size, pal, false, now);
+            }
+        }
         // The lists on the other tabs stop above that bar.
         let foot = area.bottom() - if thin_bar { 6.0 } else { 0.0 };
         if thin_bar {
@@ -566,8 +567,17 @@ impl App {
     fn segment_map(&self, painter: &egui::Painter, ctx: &Context, pal: &Palette, row: &RowData, area: Rect, seg_top: f32, completed: bool, now: f64) {
         let painter = painter.clone();
         let ctx = ctx.clone();
-        // A finished download has no parts left, and its row already says how it went.
+        // A finished download has no parts left, and its row already says how it went: the map
+        // as it last was fades out.
+        let (here, was) = leaving_parts(&ctx, row, completed);
         if completed {
+            if let Some((segments, size)) = was.filter(|_| here > 0.0) {
+                let mut map = painter.clone();
+                map.multiply_opacity(here);
+                paint_text(&map, pos2(area.left(), seg_top), Align2::LEFT_TOP, tr("det.map"), 12.0, pal.text_faint, 260.0);
+                let bar = Rect::from_min_max(pos2(area.left(), seg_top + 20.0), pos2(area.right(), seg_top + 36.0));
+                widgets::paint_segments(&map, &ctx, Id::new(("segs", row.id)), bar, &segments, size, pal, false, now);
+            }
             return;
         }
         paint_text(&painter, pos2(area.left(), seg_top), Align2::LEFT_TOP, tr("det.map"), 12.0, pal.text_faint, 260.0);
@@ -592,6 +602,18 @@ impl App {
             }
         }
     }
+}
+
+/// The parts a download last had before it finished, and how much of them still shows (1
+/// while it runs, then down to 0).
+fn leaving_parts(ctx: &Context, row: &RowData, completed: bool) -> (f32, Option<(Vec<crate::model::Segment>, Option<u64>)>) {
+    let id = Id::new(("parts_were", row.id));
+    let here = anim::ease_in_out(anim::timed_toggle(ctx, id, !completed, 0.35));
+    if !completed {
+        ctx.data_mut(|d| d.insert_temp(id.with("parts"), (row.rec.segments.clone(), row.rec.total_size)));
+        return (here, None);
+    }
+    (here, ctx.data(|d| d.get_temp(id.with("parts"))))
 }
 
 /// A quiet "nothing here" in the middle of an area: an icon over one line of text.

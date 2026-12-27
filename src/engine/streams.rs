@@ -769,6 +769,7 @@ async fn fetch_piece(
                 }
                 bail!("server responded {status}");
             }
+            check_range(&resp, piece.range)?;
             let mut data = Vec::with_capacity(resp.content_length().unwrap_or(0).min(64 << 20) as usize);
             let mut stream = resp.bytes_stream();
             loop {
@@ -810,6 +811,22 @@ async fn fetch_piece(
             }
         }
     }
+}
+
+/// A piece that is a byte range of a larger file must be answered with that range: a server
+/// that ignores the request sends the whole file, which would be saved as the piece.
+fn check_range(resp: &reqwest::Response, range: Option<(u64, u64)>) -> Result<()> {
+    let Some((off, len)) = range else { return Ok(()) };
+    let right = if resp.status() == StatusCode::PARTIAL_CONTENT {
+        super::content_range(resp.headers()).is_none_or(|(from, _)| from == off)
+    } else {
+        // The range asked for was the whole file.
+        off == 0 && resp.content_length() == Some(len)
+    };
+    if !right {
+        bail!("server sent the wrong part of the file");
+    }
+    Ok(())
 }
 
 /// The extension a finished stream gets: what its pieces are.
@@ -1214,6 +1231,7 @@ async fn direct(inner: &Inner, item: &Item, token: &CancellationToken, piece: &P
     if !resp.status().is_success() {
         bail!("server responded {}", resp.status());
     }
+    check_range(&resp, piece.range)?;
     let total = resp.content_length();
     let mut stream = resp.bytes_stream();
     let mut pos: u64 = 0;

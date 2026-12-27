@@ -362,17 +362,31 @@ fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 
 #[allow(clippy::too_many_arguments)]
 fn button_sized(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool, height: f32, font_size: f32) -> Response {
-    button_morphing(ui, pal, icon, text, kind, enabled, height, font_size, None)
+    button_morphing(ui, pal, icon, text, kind, enabled, height, font_size, None, None)
 }
 
 /// A button that is turning into another: `width` eases from the old one's to this one's, so
 /// its neighbours slide instead of jumping, and the new face comes in (`appear`, 0..1).
 pub fn morph_button(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, width: f32, appear: f32) -> Response {
-    button_morphing(ui, pal, icon, text, kind, true, 34.0, 14.0, Some((width, appear)))
+    button_morphing(ui, pal, icon, text, kind, true, 34.0, 14.0, Some((width, appear)), None)
+}
+
+/// An icon button that opens into its labelled form and back (`open`, 0..1), so that room
+/// appearing or running short doesn't swap one button for another. Only for icons without a
+/// cell. Closed, it is named on hover.
+pub fn folding_button(ui: &mut Ui, pal: &Palette, icon: Icon, text: &str, kind: Kind, open: f32) -> Response {
+    if open >= 1.0 {
+        return icon_text_button(ui, pal, icon, text, kind, true);
+    }
+    if open <= 0.0 {
+        return icon_square_button(ui, pal, icon, text, kind, true);
+    }
+    let width = mix(34.0, button_width(ui, Some(icon), text), open);
+    button_morphing(ui, pal, Some(icon), text, kind, true, 34.0, 14.0, Some((width, 1.0)), Some(open))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn button_morphing(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool, height: f32, font_size: f32, morph: Option<(f32, f32)>) -> Response {
+fn button_morphing(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool, height: f32, font_size: f32, morph: Option<(f32, f32)>, opening: Option<f32>) -> Response {
     let font = semi(font_size);
     let width = text_width(ui, text, &font);
     let small = height < 34.0;
@@ -440,13 +454,18 @@ fn button_morphing(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, k
     let painter = &painter.with_clip_rect(r.intersect(painter.clip_rect()));
     let col = fade(txt, alpha);
     let dy = text_center_dy(ui.ctx(), font_size);
-    let text_c = if cell {
+    let text_c = if opening.is_some() {
+        // Where it will sit once open; the growing button uncovers it.
+        pos2(r.left() + 37.0 + width / 2.0, r.center().y + dy)
+    } else if cell {
         pos2(r.left() + CELL_W + 14.0 + width / 2.0, r.center().y + dy)
     } else {
         r.center() + vec2(if icon.is_some() { icon_w / 2.0 } else { 0.0 }, dy)
     };
     if let Some(icon) = icon {
-        let ic = if square {
+        let ic = if let Some(open) = opening {
+            pos2(r.left() + mix(17.0, 25.0, open), r.center().y)
+        } else if square {
             r.center()
         } else if cell {
             // Short of the edges: a full-height rule reads as two buttons (a menu beside one).
@@ -458,7 +477,7 @@ fn button_morphing(ui: &mut Ui, pal: &Palette, icon: Option<Icon>, text: &str, k
         paint_icon_anim(painter, ic, font_size * press_pop(ui.ctx(), &resp), icon, col, hover, 0.0);
     }
     if !square {
-        painter.text(text_c, Align2::CENTER_CENTER, text, font, col);
+        painter.text(text_c, Align2::CENTER_CENTER, text, font, opening.map_or(col, |open| fade(col, open * open)));
     }
     if enabled {
         resp.on_hover_cursor(CursorIcon::PointingHand)

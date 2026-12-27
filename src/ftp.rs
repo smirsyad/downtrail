@@ -58,6 +58,10 @@ pub fn parse(url: &str) -> Result<FtpUrl> {
             (user, pass)
         }
     };
+    // Each command is one line: a line break (written %0D%0A in a link) would send another.
+    if [&user, &pass, &path].iter().any(|s| s.contains(char::is_control)) {
+        bail!("not a valid FTP link");
+    }
     Ok(FtpUrl { host, port: u.port().unwrap_or(21), user, pass, path })
 }
 
@@ -109,6 +113,17 @@ impl Control {
             .map_err(|_| anyhow!("timed out talking to the FTP server"))?
             .context("connection lost")?;
         self.reply().await
+    }
+
+    /// The server's word after the data connection closed: that was the whole file, or an
+    /// error. Needed where the size isn't known to check against.
+    pub async fn transfer_done(&mut self) -> Result<()> {
+        let (code, text) = self.reply().await?;
+        if matches!(code, 226 | 250) {
+            Ok(())
+        } else {
+            Err(refusal(code, &text))
+        }
     }
 
     /// Sends `line` and expects a reply in `ok`; otherwise an error naming the reply.
@@ -214,5 +229,9 @@ mod tests {
         assert_eq!((u.port, u.user.as_str(), u.pass.as_str()), (2121, "me", "p@ss"));
         assert!(parse("ftp://host/folder/").is_err());
         assert!(is_ftp("FTP://x/y") && !is_ftp("https://x/y"));
+        // Nothing that would end a command and begin another.
+        assert!(parse("ftp://host/a%0D%0ADELE%20b").is_err());
+        assert!(parse("ftp://me%0AQUIT:x@host/a").is_err());
+        assert!(parse("ftp://me:x%0D@host/a").is_err());
     }
 }

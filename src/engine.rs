@@ -3686,6 +3686,14 @@ fn inside(folder: &std::path::Path, entry: &str) -> Option<PathBuf> {
     any.then_some(out)
 }
 
+/// What went wrong with a 7z, naming a password when that is what's missing.
+fn sevenz_error(what: &str, e: sevenz_rust2::Error) -> anyhow::Error {
+    match e {
+        sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => anyhow!("the 7z file is password-protected"),
+        e => anyhow!("{what}: {e}"),
+    }
+}
+
 /// Writes one archive entry's bytes to `out`, making its folders, with the archive's Mark of
 /// the Web if it had one.
 fn write_entry(out: &std::path::Path, data: &mut dyn std::io::Read, mark: Option<&[u8]>) -> Result<()> {
@@ -3720,10 +3728,19 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
             if a.len() > MAX_ENTRIES {
                 bail!("the archive holds too many files ({})", a.len());
             }
-            (0..a.len()).filter_map(|i| a.by_index_raw(i).ok().map(|f| f.size())).sum()
+            let mut size = 0;
+            for i in 0..a.len() {
+                let Ok(entry) = a.by_index_raw(i) else { continue };
+                // Said up front: trying would only call the first entry damaged.
+                if entry.encrypted() {
+                    bail!("the zip file is password-protected");
+                }
+                size += entry.size();
+            }
+            size
         }
         ArchiveKind::SevenZ => {
-            let r = sevenz_rust2::ArchiveReader::new(open()?, sevenz_rust2::Password::empty()).map_err(|e| anyhow!("not a readable 7z file: {e}"))?;
+            let r = sevenz_rust2::ArchiveReader::new(open()?, sevenz_rust2::Password::empty()).map_err(|e| sevenz_error("not a readable 7z file", e))?;
             if r.archive().files.len() > MAX_ENTRIES {
                 bail!("the archive holds too many files ({})", r.archive().files.len());
             }
@@ -3801,7 +3818,7 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
                     }
                     Ok(true)
                 })
-                .map_err(|e| anyhow!("cannot unpack the 7z file: {e}"))?;
+                .map_err(|e| sevenz_error("cannot unpack the 7z file", e))?;
                 if let Some(e) = failure {
                     return Err(e);
                 }
@@ -4699,7 +4716,7 @@ async fn fetch_segment_ftp(inner: &Inner, item: &Item, idx: usize, token: &Cance
         _ = token.cancelled() => bail!("cancelled"),
     };
     // A connection limit is handled like HTTP 429: carry on with fewer connections.
-    let (_control, mut data) = opened.map_err(|e| {
+    let (mut control, mut data) = opened.map_err(|e| {
         if e.downcast_ref::<crate::ftp::TooMany>().is_some() {
             anyhow::Error::from(Throttled(StatusCode::SERVICE_UNAVAILABLE, None))
         } else {
@@ -4751,6 +4768,14 @@ async fn fetch_segment_ftp(inner: &Inner, item: &Item, idx: usize, token: &Cance
             if buf.is_empty() {
                 last_flush = Instant::now();
             }
+        }
+    }
+    // With no size to compare against, a dropped connection looks like the end of the file:
+    // only the server can say it sent it all.
+    if item.rec.lock().segments[idx].is_open() {
+        tokio::select! {
+            r = control.transfer_done() => r.context("connection closed early")?,
+            _ = token.cancelled() => bail!("cancelled"),
         }
     }
     let mut r = item.rec.lock();

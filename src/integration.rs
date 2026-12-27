@@ -11,6 +11,7 @@
 //!
 //!   GET  /ping                      -> {"ok":true,"app":"byterush","name":"Downtrail","version":"x.y.z"}
 //!                                      ("app" keeps the old id: extension 0.1.5 checks for it)
+//!                                      Refused (403) to web pages: the version is none of theirs.
 //!   GET  /add?url=<url>&name=<name>
 //!   POST /add   {"url": "...", "urls": ["..."], "name": "...", "referrer": "...",
 //!                "headers": {"cookie": "...", "referer": "...", "user-agent": "..."},
@@ -128,6 +129,13 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
         let payload = r#"{"ok":true}"#;
         let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}", payload.len());
         sock.write_all(resp.as_bytes()).await?;
+        return sock.shutdown().await;
+    }
+
+    // A web page doesn't get to read which version runs here. (It sends `Origin` when it wants
+    // to read a reply; without the allow header the browser hands it nothing.)
+    if matches!(path, "/" | "/ping") && matches!(sender, Sender::Page(_)) && header("origin").is_some() {
+        sock.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
         return sock.shutdown().await;
     }
 
