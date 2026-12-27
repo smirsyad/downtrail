@@ -76,7 +76,7 @@ Every feature is listed in [Features](docs/features.md).
     <td align="center">Right-click for what applies to that download, with the copy actions in one place</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 2.85 GB, this month 21.7 GB, a daily average and the 30-day total, a bar per day, and below it the top sites, file types and busiest hours (most between 16:00 and 17:00)."></td>
+    <td width="50%"><img src="docs/screenshots/usage.png" alt="Download usage, last 30 days: today 2.85 GB, this month 21.7 GB, a daily average and the 30-day total, a bar per day, and below it the top sites, file types and busiest hours (most between 17:00 and 18:00)."></td>
     <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings with a search box and its pages listed as stops down the left side; the General page is open."></td>
   </tr>
   <tr>

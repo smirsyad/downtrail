@@ -1308,7 +1308,7 @@ pub fn paint_shuttle(painter: &Painter, center: Pos2, pal: &Palette, time: f64) 
 }
 
 /// Visualises every connection's byte range and how much of it is done: one line, a tick where
-/// each part starts and a stop on each connection at work.
+/// each part starts and a stop on each connection at work. The thin bar draws the same, smaller.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_segments(
     painter: &Painter,
@@ -1329,13 +1329,10 @@ pub fn paint_segments(
     segs.sort_by_key(|s| s.start);
     let line = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
     let thin = rect.height() <= 6.0;
-    // Parts closer than this would turn ticks, gaps and stops into noise: then it's one line.
+    // Parts closer than this would turn ticks and stops into noise: then it's one line.
     let roomy = rect.width() / segs.len().max(1) as f32 >= 24.0;
-    // The thin bar tells parts apart by a gap; the full map by ticks.
-    let gap = if thin && roomy { 3.0 } else { 0.0 };
-    if gap == 0.0 {
-        painter.rect_filled(line, 2.0, pal.track);
-    }
+    let (tick, stop) = if thin { (8.0, 4.0) } else { (12.0, 5.0) };
+    painter.rect_filled(line, 2.0, pal.track);
     let to_x = |b: u64| rect.left() + rect.width() * (b.min(total) as f64 / total as f64) as f32;
     let span = |x0: f32, x1: f32| Rect::from_min_max(pos2(x0, line.top()), pos2(x1.max(x0), line.bottom()));
     let mut heads = Vec::new();
@@ -1345,26 +1342,23 @@ pub fn paint_segments(
         let len = s.end.saturating_sub(s.start).max(1);
         let target = (s.downloaded as f64 / len as f64).min(1.0) as f32;
         let f = anim::smooth_live(ctx, id.with(s.start), target, 6.0);
-        if gap > 0.0 {
-            painter.rect_filled(span(x0, x1 - gap), 0.0, pal.track);
-        }
         let head = x0 + (x1 - x0) * f;
-        painter.rect_filled(span(x0, head.min(x1 - gap)), 0.0, pal.accent);
+        painter.rect_filled(span(x0, head.min(x1)), 0.0, pal.accent);
         if active && !s.is_done() && s.downloaded > 0 {
             heads.push(pos2(head, line.center().y));
         }
     }
-    if thin || !roomy {
+    if !roomy {
         return;
     }
     for x in segs.iter().map(|s| to_x(s.start)).chain([rect.right()]) {
         let c = pos2(x, line.center().y);
-        painter.rect_filled(Rect::from_center_size(c, vec2(4.0, 12.0)), 0.0, pal.surface);
-        painter.rect_filled(Rect::from_center_size(c, vec2(2.0, 12.0)), 0.0, pal.text_faint);
+        painter.rect_filled(Rect::from_center_size(c, vec2(4.0, tick)), 0.0, pal.surface);
+        painter.rect_filled(Rect::from_center_size(c, vec2(2.0, tick)), 0.0, pal.text_faint);
     }
     for (i, head) in heads.into_iter().enumerate() {
         paint_ring(painter, head, pal.accent, 1.0, time + i as f64 * 0.3);
-        painter.circle_filled(head, 5.0, pal.accent);
+        painter.circle_filled(head, stop, pal.accent);
     }
 }
 

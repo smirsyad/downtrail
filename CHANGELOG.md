@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- The thin parts bar under the details panel has the same ticks and stops as the parts map, in place of plain dashes.
+
 ## 0.5.4 (2026-12-27)
 
 ### New
