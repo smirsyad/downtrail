@@ -33,6 +33,13 @@ Downtrail 0.5.4 untuk Windows 10 dan 11 (x64).
 
 Sudah terpasang? Pengaturan → Tentang → **Perbarui sekarang** memasang versi terbaru di tempat yang sama. Versi lama dan checksum ada di [halaman rilis](https://github.com/smirsyad/downtrail/releases).
 
+Dengan [Scoop](https://scoop.sh), yang memasang versi portabel dan memperbaruinya dengan `scoop update`:
+
+```sh
+scoop bucket add downtrail https://github.com/smirsyad/scoop-bucket
+scoop install downtrail
+```
+
 <p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail 54 detik yang digambar seperti peta transit: menambahkan tautan, hingga 32 koneksi, daftar unduhan, antrean, kualitas video, dan ekstensi peramban. Diakhiri dengan proxy, aturan penyortiran, dan riwayat." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 54 dtk)</a></p>
 

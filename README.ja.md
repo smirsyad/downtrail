@@ -33,6 +33,13 @@ Windows 10 / 11（x64）向け Downtrail 0.5.4。
 
 インストール済みの場合は、設定 → バージョン情報 → **今すぐ更新** で最新版が同じ場所にインストールされます。以前のバージョンとチェックサムは[リリースページ](https://github.com/smirsyad/downtrail/releases)にあります。
 
+[Scoop](https://scoop.sh) を使う場合はポータブル版がインストールされ、`scoop update` で更新できます：
+
+```sh
+scoop bucket add downtrail https://github.com/smirsyad/scoop-bucket
+scoop install downtrail
+```
+
 <p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="路線図のように描いた54秒の Downtrail 紹介：リンクの追加、最大32接続、一覧、キュー、動画の画質、ブラウザー拡張機能。最後にプロキシ、振り分けルール、履歴を紹介します。" width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">音声付きで見る（MP4、54秒）</a></p>
 

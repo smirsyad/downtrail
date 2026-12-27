@@ -33,6 +33,13 @@ Downtrail 0.5.4 para Windows 10 y 11 (x64).
 
 ¿Ya está instalado? Configuración → Acerca de → **Actualizar ahora** instala la última versión en el mismo lugar. Las versiones anteriores y las sumas de comprobación están en la [página de versiones](https://github.com/smirsyad/downtrail/releases).
 
+Con [Scoop](https://scoop.sh), que instala la versión portátil y la actualiza con `scoop update`:
+
+```sh
+scoop bucket add downtrail https://github.com/smirsyad/scoop-bucket
+scoop install downtrail
+```
+
 <p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Un recorrido de 54 segundos por Downtrail dibujado como un plano de transporte: añadir un enlace, hasta 32 conexiones, la lista, las colas, la calidad del vídeo y la extensión de navegador. Termina con el proxy, las reglas de clasificación y el historial." width="800"></a></p>
 <p align="center"><a href="docs/video/downtrail-highlights.mp4">Ver con sonido (MP4, 54 s)</a></p>
 
