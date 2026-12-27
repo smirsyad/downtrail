@@ -4,22 +4,27 @@
 
 ## 0.5.4 (2026-12-27)
 
+### New
 - Command line: `--folder`, `--name`, `--queue`, `--connections` and `--checksum` go with a link, `--start` adds it without the dialog (off until you turn it on in Settings → Integration), and `--pause-all` and `--resume-all` work from scripts.
+
+### Changed
 - The waiting and working animations follow the transit design: a stop on a line while connecting, shuttling between two stations while checking a link or looking for leftovers, and a redrawn part map and drop target. Finished downloads no longer show a part bar.
 - The line under each group heading in Settings is thinner.
-- Fixed: a Settings page no longer settles by a pixel after you switch to it.
-- Fixed: a download added for later no longer overwrites a file that took its name in the meantime; it saves under a new name.
-- Fixed: deleting a download "with its files" before it had written anything no longer deletes another file of the same name.
-- Fixed: importing a backup now applies site logins, the proxy, custom categories, browser integration and queue speed limits straight away.
-- Fixed: a web page that sends a link with a plain image or link request is now named as a web page in the New download dialog, and is held to one every few seconds.
 - In the smallest windows the details panel is shorter, so the list keeps more of its rows.
 - Queues and scheduler: the three top settings line up in one column, and with the scheduler off its times and days can be read and filled in.
 - New download: a long "Save to" path is shortened in the middle, so the folder's name stays in view.
 - A stopped download's details show its average speed so far.
 - The icon on Resume, Pause and the other main buttons has a shorter divider, so it no longer looks like a second button.
+
+### Fixed
+- A Settings page no longer settles by a pixel after you switch to it.
+- A download added for later no longer overwrites a file that took its name in the meantime; it saves under a new name.
+- Deleting a download "with its files" before it had written anything no longer deletes another file of the same name.
+- Importing a backup now applies site logins, the proxy, custom categories, browser integration and queue speed limits straight away.
+- A web page that sends a link with a plain image or link request is now named as a web page in the New download dialog, and is held to one every few seconds.
 - The "more below" arrow no longer covers the part bar or floats in the middle of a footer.
-- Fixed: a two-line entry in Keyboard shortcuts no longer crowds the line under it.
-- Fixed: a screen reader can no longer press buttons behind an open dialog.
+- A two-line entry in Keyboard shortcuts no longer crowds the line under it.
+- A screen reader can no longer press buttons behind an open dialog.
 
 ## 0.5.3 (2026-12-26)
 
