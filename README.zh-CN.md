@@ -45,6 +45,21 @@ scoop install downtrail
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
+## 在手机上掌握下载
+
+<p align="center"><img src="assets/readme/remote.svg" width="800" alt="示意图：电脑和手机上显示同一份下载列表，两者由一条加密线路相连。"></p>
+
+0.6.0 新增的 **Downtrail 安卓版** 是电脑上 Downtrail 的遥控器。文件保存在电脑上，而不是手机上。
+
+- **实时查看。** 速度、剩余时间和每个文件的分块情况。
+- **随手控制。** 在房间另一头也能暂停、继续、重试或移除下载。在手机上移除不会删除文件。
+- **发送链接。** 从手机浏览器或其他应用分享链接，由电脑来下载。
+- **数据不出家门。** 扫码配对，加密连接，只走你自己的网络。无需账号，没有服务器。
+
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>下载安卓 APK</b></a>（9.3 MB，Android 8 或更高版本） · <a href="#android-app">三步完成设置</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## 功能亮点
 
 <p align="center"><img src="assets/readme/journey.zh-CN.svg" width="800" alt="下载经过的站点：排队中、连接中、下载中、正在检查、已完成。"></p>
@@ -56,7 +71,6 @@ scoop install downtrail
 - **检查保存的文件。** 找到网站公布的校验值并验证文件。可选 Microsoft Defender 扫描，并保留网络标记，让 SmartScreen 仍会检查。
 - **一眼看清。** 列表旁的轨迹线显示每个下载在做什么：校验或解压、等待重试、距开始时间的倒计时，或在视野之外下载。已完成的下载显示用时和平均速度，还可开启提示音。
 - **贴合你的环境。** 分类规则按名称把文件放进不同文件夹，下载可经由 HTTP 或 SOCKS5 代理，移除过的下载可在历史记录中找回并重新下载。
-- **用手机查看。** [Downtrail 安卓版](#android-app)实时显示电脑上的下载，可暂停和继续，并通过你自己的网络把链接发给电脑。
 - **有迹可循。** 可以按来源页面的标题搜索下载，并重新打开那个页面。GitHub 发布版文件可以设为关注，有新版本时会提示。
 
 全部功能见[功能](docs/features.zh-CN.md)。

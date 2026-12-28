@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="340" viewBox="0 0 800 340" role="img" aria-label="Illustration: the same download list on a PC and on a phone, joined by an encrypted line">
+<style>
+text{font-family:Overpass,'Segoe UI',system-ui,sans-serif;fill:#dee2e8;font-size:14px}
+.d{fill:#a2a9b5;font-size:12px}.b{font-weight:600}
+.a{transform-box:fill-box;transform-origin:left;animation:fill 7s linear infinite}
+@keyframes fill{from{transform:scaleX(.45)}to{transform:scaleX(1)}}
+.send{animation:send 3.5s ease-in-out infinite}
+@keyframes send{0%{transform:translateX(0);opacity:0}12%{opacity:1}70%{transform:translateX(-116px);opacity:1}85%,100%{transform:translateX(-116px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.a{animation:none;transform:scaleX(.66)}.send{display:none}}
+</style>
+<rect width="800" height="340" rx="6" fill="#12161d"/>
+
+<rect x="28" y="40" width="430" height="260" rx="8" fill="#14171c" stroke="#2d333d" stroke-width="2"/>
+<rect x="44" y="54" width="24" height="24" rx="5" fill="#2f6590"/>
+<path d="M56 59v11M51 66l5 5 5-5M50 74h12" fill="none" stroke="#fff" stroke-width="2.2"/>
+<text class="b" x="78" y="71">Down<tspan fill="#74a9d0">trail</tspan></text>
+<text class="d" x="442" y="71" text-anchor="end">PC</text>
+<path d="M29 90H457" stroke="#2f6590" stroke-width="2"/>
+<path d="M60 90V299" stroke="#3b4350" stroke-width="3"/>
+<g fill="#2f6590" stroke="#74a9d0" stroke-width="2"><circle cx="60" cy="130" r="12"/><circle cx="60" cy="197" r="12"/></g>
+<g fill="none" stroke="#fff" stroke-width="2"><path d="M60 124v11M55 131l5 5 5-5"/><path d="M60 191v11M55 198l5 5 5-5"/></g>
+<circle cx="60" cy="262" r="13" fill="#203a30"/><path d="M54 262l4.500 4.500 8-9" fill="none" stroke="#5ba97c" stroke-width="2.500"/>
+<text x="86" y="126">linux.iso</text><text class="d" x="442" y="126" text-anchor="end">12.4 MB/s</text>
+<rect x="86" y="138" width="356" height="6" fill="#2a303a"/><rect class="a" x="86" y="138" width="356" height="6" fill="#2f6590"/>
+<text x="86" y="193">coastal-4k.mp4</text><text class="d" x="442" y="193" text-anchor="end">11.0 MB/s</text>
+<rect x="86" y="205" width="356" height="6" fill="#2a303a"/><rect class="a" x="86" y="205" width="260" height="6" fill="#2f6590"/>
+<text x="86" y="259">manual-en.pdf</text><text class="d" x="86" y="277">4.2 MB</text>
+
+<path d="M458 170H590" stroke="#2f6590" stroke-width="6"/>
+<g class="send"><circle cx="582" cy="170" r="7" fill="#fff" stroke="#2f6590" stroke-width="3"/></g>
+<circle cx="524" cy="128" r="17" fill="#1b1f26" stroke="#2d333d" stroke-width="2"/>
+<rect x="517" y="127" width="14" height="10" rx="2" fill="#74a9d0"/><path d="M520 127v-3a4 4 0 0 1 8 0v3" fill="none" stroke="#74a9d0" stroke-width="2"/>
+
+<rect x="590" y="14" width="184" height="312" rx="22" fill="#14171c" stroke="#3b4350" stroke-width="3"/>
+<rect x="658" y="22" width="48" height="5" rx="2.500" fill="#2d333d"/>
+<rect x="604" y="40" width="22" height="22" rx="5" fill="#2f6590"/>
+<path d="M615 45v10M610 51l5 5 5-5M609 59h12" fill="none" stroke="#fff" stroke-width="2"/>
+<text class="b" x="634" y="56">Down<tspan fill="#74a9d0">trail</tspan></text>
+<path d="M592 74H772" stroke="#2f6590" stroke-width="2"/>
+<path d="M613 74V326" stroke="#3b4350" stroke-width="3"/>
+<g fill="#2f6590" stroke="#74a9d0" stroke-width="2"><circle cx="613" cy="112" r="9"/><circle cx="613" cy="170" r="9"/></g>
+<g fill="none" stroke="#fff" stroke-width="1.700"><path d="M613 108v8M609 113l4 4 4-4"/><path d="M613 166v8M609 171l4 4 4-4"/></g>
+<circle cx="613" cy="227" r="10" fill="#203a30"/><path d="M608.500 227l3.500 3.500 6-7" fill="none" stroke="#5ba97c" stroke-width="2"/>
+<text x="630" y="110">linux.iso</text><rect x="630" y="122" width="128" height="5" fill="#2a303a"/><rect class="a" x="630" y="122" width="128" height="5" fill="#2f6590"/>
+<text x="630" y="168">coastal-4k.mp4</text><rect x="630" y="180" width="128" height="5" fill="#2a303a"/><rect class="a" x="630" y="180" width="93" height="5" fill="#2f6590"/>
+<text x="630" y="225">manual-en.pdf</text><text class="d" x="630" y="242">4.2 MB</text>
+<rect x="720" y="276" width="38" height="34" rx="5" fill="#2f6590"/>
+<path d="M739 285v16M731 293h16" stroke="#fff" stroke-width="2.500"/>
+</svg>

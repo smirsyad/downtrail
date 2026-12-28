@@ -45,6 +45,21 @@ scoop install downtrail
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
+## Your downloads, on your phone
+
+<p align="center"><img src="assets/readme/remote.svg" width="800" alt="Illustration: the same download list on a PC and on a phone, joined by an encrypted line."></p>
+
+**Downtrail for Android**, new in 0.6.0, is a remote control for Downtrail on your PC. Files are saved on the PC, not the phone.
+
+- **Watch it live.** Speed, time left and the parts of each file as they happen.
+- **Take control.** Pause, resume, retry or remove a download from across the room. Removing from the phone never deletes a file.
+- **Send a link.** Share it from your phone's browser, or any app that shares links, and the PC downloads it.
+- **Stays at home.** Paired by QR code, encrypted, on your own network. No account and no server.
+
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>Get the Android APK</b></a> (9.3 MB, Android 8 or newer) · <a href="#android-app">Set it up in three steps</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Highlights
 
 <p align="center"><img src="assets/readme/journey.svg" width="800" alt="The stops a download passes: Queued, Connecting, Downloading, Checking, Completed."></p>
@@ -57,7 +72,6 @@ scoop install downtrail
 - **Read at a glance.** The line down the list shows what each download is doing: checking or unpacking, waiting to retry, counting down to its start, or running out of view. Finished ones show the time taken and average speed, with an optional sound.
 - **Fits your setup.** Sorting rules send files to folders by name, downloads can go through an HTTP or SOCKS5 proxy, and a history lets you find and fetch again what you removed.
 - **Keeps track.** Search finds a download by the title of the page you got it from, and can reopen that page. GitHub release files can be watched, with a message when a new version is out.
-- **From your phone.** [Downtrail for Android](#android-app) shows the PC's downloads live, pauses and resumes them, and sends it links over your own network.
 
 Every feature is listed in [Features](docs/features.md).
 

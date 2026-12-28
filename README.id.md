@@ -45,6 +45,21 @@ scoop install downtrail
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
+## Unduhan Anda, di ponsel
+
+<p align="center"><img src="assets/readme/remote.svg" width="800" alt="Ilustrasi: daftar unduhan yang sama di PC dan di ponsel, terhubung lewat jalur terenkripsi."></p>
+
+**Downtrail untuk Android**, baru di 0.6.0, adalah remote control untuk Downtrail di PC Anda. Berkas disimpan di PC, bukan di ponsel.
+
+- **Pantau langsung.** Kecepatan, sisa waktu, dan bagian-bagian tiap berkas saat berjalan.
+- **Pegang kendali.** Jeda, lanjutkan, ulangi, atau hapus unduhan dari seberang ruangan. Menghapus dari ponsel tidak pernah menghapus berkas.
+- **Kirim tautan.** Bagikan dari peramban ponsel atau aplikasi lain, lalu PC yang mengunduhnya.
+- **Tetap di rumah.** Dipasangkan lewat kode QR, terenkripsi, di jaringan Anda sendiri. Tanpa akun dan tanpa server.
+
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>Unduh APK Android</b></a> (9,3 MB, Android 8 atau lebih baru) · <a href="#android-app">Siapkan dalam tiga langkah</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Sorotan fitur
 
 <p align="center"><img src="assets/readme/journey.id.svg" width="800" alt="Perhentian sebuah unduhan: Mengantre, Menghubungkan, Mengunduh, Memeriksa, Selesai."></p>
@@ -56,7 +71,6 @@ scoop install downtrail
 - **Memeriksa hasil unduhan.** Menemukan checksum yang dipublikasikan situs dan memverifikasi berkas. Pemindaian Microsoft Defender opsional, serta Mark of the Web agar SmartScreen tetap memeriksanya.
 - **Terbaca sekilas.** Garis di sisi daftar menunjukkan apa yang sedang dilakukan tiap unduhan: memeriksa atau mengekstrak, menunggu untuk mencoba lagi, menghitung mundur ke waktu mulai, atau berjalan di luar tampilan. Yang selesai menampilkan lama waktu dan kecepatan rata-rata, dengan suara opsional.
 - **Sesuai kebutuhan Anda.** Aturan penyortiran menaruh berkas ke folder menurut namanya, unduhan dapat lewat proxy HTTP atau SOCKS5, dan riwayat membantu menemukan serta mengunduh lagi yang sudah dihapus.
-- **Dari ponsel.** [Downtrail untuk Android](#android-app) menampilkan unduhan di PC secara langsung, menjeda dan melanjutkannya, serta mengirim tautan ke PC lewat jaringan Anda sendiri.
 - **Tidak kehilangan jejak.** Pencarian menemukan unduhan lewat judul halaman asalnya, dan dapat membuka halaman itu lagi. Berkas rilis GitHub bisa dipantau, dengan pemberitahuan saat versi baru terbit.
 
 Semua fitur tercantum di [Fitur](docs/features.id.md).

@@ -45,6 +45,21 @@ scoop install downtrail
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
+## Deine Downloads auf dem Handy
+
+<p align="center"><img src="assets/readme/remote.svg" width="800" alt="Illustration: dieselbe Downloadliste auf einem PC und einem Handy, verbunden durch eine verschlüsselte Leitung."></p>
+
+**Downtrail für Android**, neu in 0.6.0, ist eine Fernbedienung für Downtrail auf deinem PC. Die Dateien landen auf dem PC, nicht auf dem Handy.
+
+- **Live mitverfolgen.** Tempo, Restzeit und die Teile jeder Datei, während sie laden.
+- **Selbst steuern.** Downloads von überall im Zimmer pausieren, fortsetzen, wiederholen oder entfernen. Entfernen am Handy löscht nie eine Datei.
+- **Links schicken.** Teile einen Link aus dem Handy-Browser oder einer anderen App, und der PC lädt ihn.
+- **Bleibt zu Hause.** Per QR-Code gekoppelt, verschlüsselt, im eigenen Netzwerk. Ohne Konto und ohne Server.
+
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>Android-APK herunterladen</b></a> (9,3 MB, ab Android 8) · <a href="#android-app">In drei Schritten einrichten</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Highlights
 
 <p align="center"><img src="assets/readme/journey.de.svg" width="800" alt="Die Stationen eines Downloads: Wartend, Verbinde, Lädt, Wird geprüft, Fertig."></p>
@@ -56,7 +71,6 @@ scoop install downtrail
 - **Prüft, was es speichert.** Findet die Prüfsumme, die eine Seite veröffentlicht, und prüft die Datei. Optional ein Scan mit Microsoft Defender und die Mark of the Web, damit SmartScreen sie weiter prüft.
 - **Auf einen Blick.** Die Linie neben der Liste zeigt, was jeder Download gerade tut: prüfen oder entpacken, auf den nächsten Versuch warten, auf die Startzeit herunterzählen oder außerhalb der Ansicht laufen. Fertige zeigen die Dauer und das Durchschnittstempo, auf Wunsch mit Ton.
 - **Passt zu deinem Rechner.** Sortierregeln legen Dateien nach Namen in Ordner, Downloads können über einen HTTP- oder SOCKS5-Proxy laufen, und im Verlauf findest du Entferntes wieder und lädst es erneut.
-- **Vom Handy aus.** [Downtrail für Android](#android-app) zeigt die Downloads des PCs live, pausiert und setzt sie fort und schickt ihm Links über dein eigenes Netzwerk.
 - **Behält den Überblick.** Die Suche findet einen Download über den Titel der Seite, von der er stammt, und kann diese Seite wieder öffnen. Dateien aus GitHub-Releases lassen sich beobachten, mit einer Meldung, sobald eine neue Version erscheint.
 
 Alle Funktionen stehen unter [Funktionen](docs/features.de.md).

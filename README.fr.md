@@ -45,6 +45,21 @@ scoop install downtrail
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
+## Vos téléchargements sur votre téléphone
+
+<p align="center"><img src="assets/readme/remote.svg" width="800" alt="Illustration : la même liste de téléchargements sur un PC et un téléphone, reliés par une ligne chiffrée."></p>
+
+**Downtrail pour Android**, nouveau dans la 0.6.0, est une télécommande pour Downtrail sur votre PC. Les fichiers sont enregistrés sur le PC, pas sur le téléphone.
+
+- **Suivez en direct.** Vitesse, temps restant et parties de chaque fichier au fil de l'eau.
+- **Gardez la main.** Mettez en pause, reprenez, relancez ou retirez un téléchargement depuis l'autre bout de la pièce. Retirer depuis le téléphone ne supprime jamais un fichier.
+- **Envoyez un lien.** Partagez-le depuis le navigateur du téléphone ou une autre application, et le PC le télécharge.
+- **Rien ne sort de chez vous.** Association par code QR, connexion chiffrée, sur votre réseau. Sans compte ni serveur.
+
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>Télécharger l'APK Android</b></a> (9,3 Mo, Android 8 ou plus récent) · <a href="#android-app">Installation en trois étapes</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## Points forts
 
 <p align="center"><img src="assets/readme/journey.fr.svg" width="800" alt="Les arrêts d'un téléchargement : En file, Connexion, En cours, Vérification, Terminé."></p>
@@ -56,7 +71,6 @@ scoop install downtrail
 - **Vérifie ce qu'il enregistre.** Trouve la somme de contrôle publiée par le site et vérifie le fichier. Analyse facultative avec Microsoft Defender, et Mark of the Web pour que SmartScreen le vérifie encore.
 - **Lisible d'un coup d'œil.** La ligne le long de la liste montre ce que fait chaque téléchargement : vérification ou décompression, attente avant un nouvel essai, compte à rebours avant le départ, ou activité hors de la vue. Les téléchargements terminés affichent leur durée et leur vitesse moyenne, avec un son en option.
 - **S'adapte à votre poste.** Les règles de tri rangent les fichiers selon leur nom, les téléchargements peuvent passer par un proxy HTTP ou SOCKS5, et l'historique permet de retrouver et relancer ce que vous avez retiré.
-- **Depuis le téléphone.** [Downtrail pour Android](#android-app) montre en direct les téléchargements du PC, les met en pause et les reprend, et lui envoie des liens par votre propre réseau.
 - **Garde la trace.** La recherche retrouve un téléchargement par le titre de la page d'où il vient et peut rouvrir cette page. Les fichiers d'une version GitHub peuvent être surveillés, avec un message quand une nouvelle version sort.
 
 Toutes les fonctionnalités sont listées dans [Fonctionnalités](docs/features.fr.md).

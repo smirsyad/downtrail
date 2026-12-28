@@ -45,6 +45,21 @@ scoop install downtrail
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
+## ダウンロードをスマホで
+
+<p align="center"><img src="assets/readme/remote.svg" width="800" alt="イラスト：PC とスマホに同じダウンロード一覧が表示され、暗号化された線でつながっています。"></p>
+
+0.6.0 で登場した **Android 版 Downtrail** は、PC の Downtrail を操作するリモコンです。ファイルはスマホではなく PC に保存されます。
+
+- **ライブで確認。** 速度、残り時間、各ファイルのパーツがそのまま表示されます。
+- **手元で操作。** 離れた場所から一時停止、再開、再試行、削除ができます。スマホから削除してもファイルは消えません。
+- **リンクを送信。** スマホのブラウザーやほかのアプリから共有すると、PC がダウンロードします。
+- **家の中で完結。** QR コードでペアリングし、自分のネットワーク内で暗号化して通信します。アカウントもサーバーも不要です。
+
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>Android APK を入手</b></a>（9.3 MB、Android 8 以降） · <a href="#android-app">3 ステップで設定</a></p>
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 ## 主な機能の紹介
 
 <p align="center"><img src="assets/readme/journey.ja.svg" width="800" alt="ダウンロードがたどる駅：待機中、接続中、ダウンロード中、確認中、完了。"></p>
@@ -56,7 +71,6 @@ scoop install downtrail
 - **保存したものを確認。** サイトが公開しているチェックサムを見つけてファイルを検証します。任意で Microsoft Defender のスキャンと、SmartScreen が引き続き確認できる Mark of the Web も付けます。
 - **ひと目でわかる。** リスト脇のラインが、各ダウンロードの状態を示します。確認や展開の処理中、再試行待ち、開始時刻までのカウントダウン、画面外で進行中などです。完了したものには所要時間と平均速度が表示され、完了音も任意で鳴らせます。
 - **使い方に合わせる。** 振り分けルールで名前ごとにフォルダーへ保存でき、HTTP または SOCKS5 プロキシも使えます。削除したダウンロードは履歴から探してもう一度取得できます。
-- **スマホから。** [Android 版 Downtrail](#android-app) は PC のダウンロードをライブで表示し、一時停止と再開ができ、自分のネットワーク経由でリンクを送れます。
 - **見失わない。** ダウンロード元のページのタイトルで検索でき、そのページを開き直せます。GitHub のリリースファイルは監視でき、新しいバージョンが出ると通知します。
 
 すべての機能は[機能](docs/features.ja.md)にまとめています。
