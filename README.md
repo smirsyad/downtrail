@@ -187,16 +187,6 @@ Downtrail was called **ByteRush** until version 0.3.0; updating keeps your downl
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
-## Code signing policy
-
-Releases are not signed yet. Downtrail is preparing an application to SignPath Foundation's free signing for open source projects; once accepted: Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [smirsyad](https://github.com/smirsyad)
-- Approvers: [smirsyad](https://github.com/smirsyad)
-- Privacy: [privacy policy](https://smirsyad.github.io/downtrail/privacy-policy.html). Apart from the downloads you ask for, Downtrail contacts other systems to check GitHub for a new version and to look for the checksums sites publish for your downloads (both on by default, turned off in Settings → About and Settings → General), and to fetch the video pack's programs if you turn that on. It sends nothing about you to the developer.
-
-<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
-
 ## License
 
 [MIT](LICENSE)

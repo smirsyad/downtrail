@@ -40,7 +40,6 @@ AppUpdatesURL={#RepoUrl}/releases
 AppCopyright=Copyright (c) 2026 smirsyad
 VersionInfoVersion={#FileVersion}
 VersionInfoDescription={#AppName} Setup
-; Code signing checks that every signed file carries these (.signpath\).
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#FileVersion}
 VersionInfoCompany=smirsyad
