@@ -14,7 +14,9 @@ fn main() {
     res.set_icon("assets/icon.ico")
         .set("ProductName", "Downtrail")
         .set("FileDescription", "Downtrail")
-        .set("CompanyName", "Downtrail");
+        .set("CompanyName", "smirsyad")
+        .set("LegalCopyright", "Copyright (c) 2026 smirsyad")
+        .set("OriginalFilename", "Downtrail.exe");
     // A tool set for the target (WINDRES_aarch64_pc_windows_gnullvm) wins over the plain one,
     // so a cross build doesn't get this PC's own windres.
     let target = std::env::var("TARGET").unwrap_or_default().replace('-', "_");

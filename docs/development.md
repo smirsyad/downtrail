@@ -34,6 +34,18 @@ The installer ([installer/downtrail.iss](../installer/downtrail.iss)):
 
 Silent install: `Downtrail-<version>-setup-x64.exe /VERYSILENT /CURRENTUSER`. The installer and the portable zip ship [THIRD-PARTY-LICENSES.txt](../THIRD-PARTY-LICENSES.txt) (opened from Settings → About); regenerate it with `python scripts/gen-third-party-licenses.py` when dependencies change. The wizard artwork is rendered from the logo by `scripts\render-installer-art.ps1`.
 
+### Code signing
+
+Releases are not signed yet. This is the setup for SignPath Foundation's free signing ([conditions](https://signpath.org/terms)).
+
+1. Turn on two-factor authentication for GitHub (and later SignPath), then [apply](https://signpath.org/apply).
+2. Once accepted, create the SignPath project `downtrail` with the signing policy `release-signing` and the artifact configurations `exe` and `installer` from [.signpath/artifact-configurations](../.signpath/artifact-configurations). Add the GitHub.com trusted build system to it.
+3. In the GitHub repository, add the secret `SIGNPATH_API_TOKEN` and the variable `SIGNPATH_ORGANIZATION_ID`.
+4. Run the **Signed release** workflow and approve both signing requests in SignPath. Download its `downtrail-<version>-signed` artifact and release those files.
+5. Keep a "Code signing policy" link in the release notes, and take "not signed yet" out of the README.
+
+The workflow signs the x64 program and installer. The uninstaller Inno Setup writes and the ARM64 builds stay unsigned.
+
 ## Code layout
 
 ```
