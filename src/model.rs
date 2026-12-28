@@ -203,6 +203,9 @@ pub struct DownloadRecord {
     pub in_order: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_id: Option<u64>,
+    /// Its place in the queue once moved by hand; until then, the time it was added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_pos: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Headers,
     /// The server's version of the file when it was first probed (a strong ETag, else its
@@ -265,6 +268,21 @@ pub struct DownloadRecord {
     /// The newer version found, until it is downloaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newer: Option<Newer>,
+}
+
+impl DownloadRecord {
+    /// What a queue sorts by: the smallest starts first.
+    pub fn queue_key(&self) -> i64 {
+        self.queue_pos.unwrap_or(self.added_at)
+    }
+}
+
+/// Where "Start next", "Start earlier" and "Start later" move a waiting download.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueueMove {
+    Next,
+    Earlier,
+    Later,
 }
 
 /// A newer version of a watched release asset.
@@ -624,6 +642,15 @@ pub struct Schedule {
     pub days: [bool; 7],
 }
 
+impl Schedule {
+    /// Whether the stop time counts on weekday `day` (0 = Monday). A stop at or before the start
+    /// time is the next morning's, so it goes with the day before.
+    pub fn stops_on(&self, day: usize) -> bool {
+        let overnight = (self.stop_h, self.stop_m) <= (self.start_h, self.start_m);
+        self.days[if overnight { (day + 6) % 7 } else { day % 7 }]
+    }
+}
+
 impl Default for Schedule {
     fn default() -> Self {
         Self {
@@ -660,6 +687,10 @@ pub struct Queue {
     /// Stopping: what is running finishes, nothing more is started.
     #[serde(skip)]
     pub drain: bool,
+    /// Started by "Resume all" for those over its limit: finishing them isn't the queue being
+    /// run, so "when it finishes" stays out of it.
+    #[serde(skip)]
+    pub resumed: bool,
     /// A download of this queue ran since it was started (a queue started with nothing to do
     /// doesn't sleep or shut down the PC).
     #[serde(skip)]
@@ -682,6 +713,7 @@ impl Queue {
             when_done: 0,
             active: false,
             drain: false,
+            resumed: false,
             ran: false,
             last_start_key: None,
             last_stop_key: None,
@@ -791,6 +823,16 @@ pub struct Settings {
     pub close_action: CloseAction,
     /// Windows notifications for finished/failed downloads while Downtrail isn't in front.
     pub desktop_notify: bool,
+    /// Which news both kinds of notification carry.
+    pub notify_finished: bool,
+    pub notify_failed: bool,
+    /// The list's sort column (`SortKey`'s number) and whether it ascends.
+    pub sort_column: u8,
+    pub sort_ascending: bool,
+    /// Folders picked in New download, the latest first.
+    pub recent_folders: Vec<String>,
+    /// Keep a dated copy of the list and settings now and then (`backup`).
+    pub auto_backup: bool,
     /// Launch at sign-in (HKCU Run entry, see `autostart`). Re-read from the registry at
     /// startup, so turning it off in Task Manager is reflected here.
     pub start_with_windows: bool,
@@ -1027,6 +1069,12 @@ impl Default for Settings {
             compact_titlebar: true,
             close_action: CloseAction::Ask,
             desktop_notify: true,
+            notify_finished: true,
+            notify_failed: true,
+            sort_column: 5,
+            sort_ascending: false,
+            recent_folders: Vec::new(),
+            auto_backup: false,
             start_with_windows: false,
             start_minimized: true,
             window: None,
@@ -1099,11 +1147,16 @@ impl Settings {
         self.file_rules.iter().find(|r| !r.folder.trim().is_empty() && r.matches(file_name))
     }
 
+    /// A rule's folder as typed. One without a drive ("ISOs") is inside the download folder.
+    pub fn rule_folder(&self, typed: &str) -> PathBuf {
+        self.download_dir.join(typed.trim())
+    }
+
     /// Where a new download named `file_name` goes by default: a sorting rule's folder, else
     /// the download folder, or with "sort by type" on, its type's subfolder.
     pub fn folder_for(&self, file_name: &str) -> PathBuf {
         if let Some(r) = self.file_rule(file_name) {
-            return PathBuf::from(r.folder.trim());
+            return self.rule_folder(&r.folder);
         }
         match self.type_folder(Category::from_file_name(file_name)) {
             Some(sub) if self.sort_by_type => self.download_dir.join(sub),

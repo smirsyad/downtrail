@@ -47,7 +47,7 @@ function notify(title, message) {
  * running it is started first (setting "Open Downtrail if it isn't running"). Captured downloads
  * never start it: they only reach here when the app already answered.
  */
-async function handoff(urls, { name, referrer, tabId, unchecked, clicked } = {}) {
+async function handoff(urls, { name, referrer, tabId, unchecked, clicked, later, storeId } = {}) {
   // Links from a known page: look on that page for the checksum it publishes for each file.
   let checksum = null;
   let checksums = null;
@@ -56,7 +56,11 @@ async function handoff(urls, { name, referrer, tabId, unchecked, clicked } = {})
     if (urls.length === 1) checksum = found[urls[0]] || null;
     else checksums = found;
   }
-  const job = { urls, name, referrer, checksum, checksums, unchecked };
+  // The cookies come from the jar of where the link was (Firefox keeps one per container).
+  if (!storeId && tabId !== undefined && tabId >= 0) {
+    storeId = await chrome.tabs.get(tabId).then((t) => t.cookieStoreId, () => undefined);
+  }
+  const job = { urls, name, referrer, checksum, checksums, unchecked, later, storeId };
   let res = await BR.send(job);
   let tried = false;
   if (!res.ok && res.error === BR.NOT_RUNNING && clicked) {
@@ -68,6 +72,8 @@ async function handoff(urls, { name, referrer, tabId, unchecked, clicked } = {})
     }
   }
   if (res.ok) {
+    // The queues may have changed since they were last asked for.
+    askQueues();
     flashBadge("✓", "#2F6590");
   } else {
     flashBadge("!", "#B4453D");
@@ -112,11 +118,11 @@ async function takeOver(item) {
   // A GitHub release goes over by its own link, not the short-lived one it redirects to, so
   // the app can watch it for new versions and fetch it again later.
   const release = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//.test(item.url || "");
-  const res = await handoff([release ? item.url : url], { name: BR.baseName(item.filename), referrer: item.referrer, tabId });
+  const res = await handoff([release ? item.url : url], { name: BR.baseName(item.filename), referrer: item.referrer, tabId, storeId: item.cookieStoreId });
   if (!res.ok) {
     // Give the download back to the browser so nothing is lost.
     markPassThrough(url);
-    chrome.downloads.download({ url }).catch(() => {});
+    chrome.downloads.download(item.cookieStoreId ? { url, cookieStoreId: item.cookieStoreId } : { url }).catch(() => {});
   }
 }
 
@@ -158,26 +164,50 @@ const MENUS = [
   { id: "br-selection", title: "menuSelection", contexts: ["selection"] },
 ];
 
+/** "Download later", on links: one entry, or one per queue under it when there are several. */
+function laterMenus(queues) {
+  if (!queues.length) return [];
+  const top = { id: `br-later-${queues.length === 1 ? queues[0].id : "top"}`, title: BR.t("menuLater"), contexts: ["link"] };
+  if (queues.length === 1) return [top];
+  // A "&" in a queue's name would be read as an access key.
+  return [top, ...queues.map((q) => ({ id: `br-later-${q.id}`, parentId: top.id, title: q.name.replace(/&/g, "&&"), contexts: ["link"] }))];
+}
+
 function createMenus() {
-  menusQueue = menusQueue.then(
-    () =>
-      new Promise((resolve) => {
-        chrome.contextMenus.removeAll(() => {
-          void chrome.runtime.lastError;
-          let left = MENUS.length;
-          for (const m of MENUS) {
-            chrome.contextMenus.create({ ...m, title: BR.t(m.title) }, () => {
-              void chrome.runtime.lastError;
-              if (--left === 0) resolve();
-            });
-          }
-        });
-      })
-  );
+  menusQueue = menusQueue.then(async () => {
+    const { queues = [] } = await chrome.storage.local.get("queues");
+    const menus = MENUS.map((m) => ({ ...m, title: BR.t(m.title) }));
+    menus.splice(1, 0, ...laterMenus(queues));
+    return new Promise((resolve) => {
+      chrome.contextMenus.removeAll(() => {
+        void chrome.runtime.lastError;
+        let left = menus.length;
+        for (const m of menus) {
+          chrome.contextMenus.create(m, () => {
+            void chrome.runtime.lastError;
+            if (--left === 0) resolve();
+          });
+        }
+      });
+    });
+  });
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.queues) createMenus();
+});
+
+/** A ping notes the app's queues, which the "Download later" menu is built from. */
+function askQueues() {
+  BR.settings().then((s) => BR.ping(s.port));
 }
 
 chrome.runtime.onInstalled.addListener(createMenus);
-if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(createMenus);
+chrome.runtime.onInstalled.addListener(askQueues);
+if (chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(createMenus);
+  chrome.runtime.onStartup.addListener(askQueues);
+}
 
 /** Sends every file link on the page to the app's list (menu and keyboard). */
 async function sendPageLinks(tab, referrer) {
@@ -206,10 +236,13 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const referrer = info.pageUrl || (tab && tab.url);
-  if (info.menuItemId === "br-link" && info.linkUrl) {
+  const later = /^br-later-(\d+)$/.exec(info.menuItemId);
+  if (later && info.linkUrl) {
+    handoff([info.linkUrl], { referrer, tabId: tab && tab.id, storeId: tab && tab.cookieStoreId, clicked: true, later: Number(later[1]) });
+  } else if (info.menuItemId === "br-link" && info.linkUrl) {
     handoff([info.linkUrl], { referrer, tabId: tab && tab.id, clicked: true });
   } else if (info.menuItemId === "br-media" && info.srcUrl) {
-    handoff([info.srcUrl], { referrer, clicked: true });
+    handoff([info.srcUrl], { referrer, storeId: tab && tab.cookieStoreId, clicked: true });
   } else if (info.menuItemId === "br-all" && tab && tab.id !== undefined) {
     sendPageLinks(tab, referrer);
   } else if (info.menuItemId === "br-selection" && tab && tab.id !== undefined) {
@@ -509,7 +542,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg && msg.type === "send") {
-    handoff(msg.urls, { name: msg.name, referrer: msg.referrer, tabId: msg.tabId, unchecked: msg.unchecked, clicked: true }).then(reply);
+    // From the popup: the tab it was opened on says which cookie jar.
+    chrome.tabs
+      .query({ active: true, currentWindow: true })
+      .then(([tab]) => tab && tab.cookieStoreId, () => undefined)
+      .then((storeId) => handoff(msg.urls, { name: msg.name, referrer: msg.referrer, tabId: msg.tabId, storeId, unchecked: msg.unchecked, later: msg.later, clicked: true }))
+      .then(reply);
     return true;
   }
   if (msg && msg.type === "openApp") {

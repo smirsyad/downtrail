@@ -139,7 +139,9 @@ const BR = {
       const res = await fetch(`${BR.base(port)}/ping?${who}`, { signal: ctl.signal, cache: "no-store" });
       const json = await res.json();
       // "byterush" is the app id from before the rename; newer apps may answer "downtrail".
-      return json && (json.app === "byterush" || json.app === "downtrail") ? json : null;
+      if (!json || (json.app !== "byterush" && json.app !== "downtrail")) return null;
+      await BR.keepQueues(json.queues);
+      return json;
     } catch {
       return null;
     } finally {
@@ -147,12 +149,25 @@ const BR = {
     }
   },
 
-  /** Cookie header for `url` from the browser's cookie jar. */
-  async cookieHeader(url) {
+  /**
+   * Remembers the app's queues, for "Download later" in the right-click menu. Written only
+   * when they change, since a change rebuilds the menu. An app without it sends none.
+   */
+  async keepQueues(queues) {
+    const next = Array.isArray(queues) ? queues : [];
+    const { queues: had = [] } = await chrome.storage.local.get("queues");
+    if (JSON.stringify(had) !== JSON.stringify(next)) await chrome.storage.local.set({ queues: next });
+  },
+
+  /**
+   * Cookie header for `url` from the browser's cookie jar. `storeId`: which jar, where the
+   * browser keeps several (Firefox's containers).
+   */
+  async cookieHeader(url, storeId) {
     try {
       // A youtu.be link ends up on youtube.com, which is where the sign-in is.
       const site = BR.hostOf(url) === "youtu.be" ? "https://www.youtube.com/" : url;
-      const cookies = await chrome.cookies.getAll({ url: site });
+      const cookies = await chrome.cookies.getAll(storeId ? { url: site, storeId } : { url: site });
       return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
     } catch {
       return "";
@@ -205,7 +220,7 @@ const BR = {
    * in the app, starts a single link right away: `started`). `unchecked`: links the dialog
    * lists unticked. Returns {ok: true, accepted, started} or {ok: false, error}.
    */
-  async send({ urls, name, referrer, checksum, checksums, unchecked }) {
+  async send({ urls, name, referrer, checksum, checksums, unchecked, later, storeId }) {
     const s = await BR.settings();
     const list = [...new Set(urls.filter((u) => /^https?:\/\//i.test(u)))];
     if (!list.length) return { ok: false, error: BR.NO_LINKS };
@@ -213,10 +228,12 @@ const BR = {
     if (referrer && /^https?:/i.test(referrer)) headers.referer = referrer;
     // Cookies only make sense for a single link (they belong to its site).
     if (s.sendCookies && list.length === 1) {
-      const cookie = await BR.cookieHeader(list[0]);
+      const cookie = await BR.cookieHeader(list[0], storeId);
       if (cookie) headers.cookie = cookie;
     }
     const body = { urls: list, headers };
+    // "Download later": the id of the queue the link waits in.
+    if (later && list.length === 1) body.later = later;
     // The page's title, so the app can find the download by it later.
     const title = headers.referer ? await BR.pageTitle(headers.referer) : "";
     if (title) body.title = title;
@@ -240,7 +257,7 @@ const BR = {
       });
       const json = await res.json().catch(() => ({}));
       return res.ok
-        ? { ok: true, accepted: json.accepted ?? list.length, started: json.started === true }
+        ? { ok: true, accepted: json.accepted ?? list.length, started: json.started === true, queued: json.queued === true }
         : { ok: false, error: json.error || `HTTP ${res.status}` };
     } catch {
       return { ok: false, error: BR.NOT_RUNNING };
@@ -306,19 +323,45 @@ const BR = {
     }
   },
 
+  /**
+   * The "never capture" list with `host` added or taken out. Taking out drops every entry
+   * that covers the host, a parent domain too.
+   */
+  setExcluded(list, host, never) {
+    const kept = BR.hosts(list).filter((h) => !(host === h || host.endsWith("." + h)));
+    if (never) kept.push(host.replace(/^www\./, ""));
+    return kept.join(" ");
+  },
+
+  /** The sites in a list typed by hand: a pasted address counts as its host. */
+  hosts(text) {
+    return BR.words(text)
+      .map((w) =>
+        w
+          .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+          .split(/[/?#]/)[0]
+          .replace(/^.*@/, "")
+          .replace(/:\d+$/, "")
+          .replace(/^\*\./, "")
+      )
+      .filter(Boolean);
+  },
+
   words(text) {
     return (text || "").toLowerCase().split(/[\s,;]+/).map((w) => w.replace(/^\./, "")).filter(Boolean);
   },
 
   isExcluded(url, s) {
     const host = BR.hostOf(url);
-    return BR.words(s.excludedHosts).some((h) => host === h || host.endsWith("." + h));
+    return BR.hosts(s.excludedHosts).some((h) => host === h || host.endsWith("." + h));
   },
 
   /** Should a browser download be handed to Downtrail? */
   shouldCapture(item, s) {
     const url = item.finalUrl || item.url || "";
     if (!/^https?:\/\//i.test(url)) return false; // blob:, data:, file: stay in the browser
+    // A private window's downloads mustn't be written down in Downtrail's list.
+    if (item.incognito) return false;
     if (BR.isExcluded(url, s) || (item.referrer && BR.isExcluded(item.referrer, s))) return false;
     const size = item.fileSize > 0 ? item.fileSize : item.totalBytes;
     // A small file is quicker left to the browser. An unknown size (0) doesn't count as small.

@@ -186,6 +186,9 @@ pub(crate) fn parse_hls(text: &str, base: &Url) -> Result<Hls> {
     let mut pending_range: Option<String> = None;
     let mut seconds_next = 0.0;
     let mut last_end: HashMap<String, u64> = HashMap::new();
+    // Media pieces so far (init sections that change partway are pieces too, but don't count).
+    let mut segments: u64 = 0;
+    let mut map: Option<Piece> = None;
     for line in &lines {
         if let Some(v) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             seq = v.trim().parse().unwrap_or(0);
@@ -216,7 +219,16 @@ pub(crate) fn parse_hls(text: &str, base: &Url) -> Result<Hls> {
             let uri = attr(&a, "URI").ok_or_else(|| anyhow!("the stream's init section has no link"))?;
             let url = join(base, uri)?;
             let range = attr(&a, "BYTERANGE").and_then(|r| parse_range(r, None));
-            media.init = Some(Piece { url, range, key: None, seconds: 0.0 });
+            let piece = Piece { url, range, key: None, seconds: 0.0 };
+            if map.as_ref() != Some(&piece) {
+                // The first goes before everything; a later one goes where it takes over.
+                if media.pieces.is_empty() {
+                    media.init = Some(piece.clone());
+                } else {
+                    media.pieces.push(piece.clone());
+                }
+                map = Some(piece);
+            }
             media.fmp4 = true;
         } else if line.starts_with('#') {
             continue;
@@ -226,7 +238,8 @@ pub(crate) fn parse_hls(text: &str, base: &Url) -> Result<Hls> {
             if let Some((off, len)) = range {
                 last_end.insert(url.clone(), off + len);
             }
-            let index = media.pieces.len() as u64;
+            let index = segments;
+            segments += 1;
             let key = key.as_ref().map(|(k, iv)| KeyRef {
                 url: k.clone(),
                 iv: iv.unwrap_or_else(|| ((seq + index) as u128).to_be_bytes()),
@@ -419,14 +432,69 @@ pub(crate) fn parse_mpd(text: &str, base: &Url) -> Result<Dash> {
     }
     let total = mpd.get("mediaPresentationDuration").and_then(iso_seconds).unwrap_or(0.0);
     let base0 = base_of(&mpd, base);
-    let period = mpd.kid("Period").ok_or_else(|| anyhow!("the manifest has no content"))?;
-    let seconds = period.get("duration").and_then(iso_seconds).filter(|d| *d > 0.0).unwrap_or(total);
-    let base1 = base_of(period, &base0);
-    let mut reps = Vec::new();
+    let periods: Vec<&Node> = mpd.kids_named("Period").collect();
+    if periods.is_empty() {
+        bail!("the manifest has no content");
+    }
+    // How long each period runs: said outright, or up to where the next one starts.
+    let start_of = |p: &Node| p.get("start").and_then(iso_seconds);
+    let mut at = 0.0;
+    let mut all: Vec<Vec<DashRep>> = Vec::new();
+    let mut seconds = 0.0;
     let mut protected = false;
+    for (i, period) in periods.iter().enumerate() {
+        let start = start_of(period).unwrap_or(at);
+        let next = periods.get(i + 1).and_then(|p| start_of(p));
+        let length = period
+            .get("duration")
+            .and_then(iso_seconds)
+            .filter(|d| *d > 0.0)
+            .or_else(|| next.map(|n| n - start))
+            .unwrap_or(total - start)
+            .max(0.0);
+        at = start + length;
+        seconds += length;
+        let reps = period_reps(period, &base_of(period, &base0), length, &mut protected)?;
+        if !reps.is_empty() {
+            all.push(reps);
+        }
+    }
+    let mut all = all.into_iter();
+    let mut reps = all.next().unwrap_or_default();
+    for later in all {
+        for rep in &mut reps {
+            append_period(rep, &later)?;
+        }
+    }
+    if reps.is_empty() {
+        bail!(if protected { DRM } else { "the manifest has no video or audio" });
+    }
+    Ok(Dash { reps, seconds })
+}
+
+const PERIODS: &str = "this stream is made of separate parts that can't be joined into one file";
+
+/// Adds a later period's pieces to a track. Only a period that carries on the same track (the
+/// same init section, in pieces) can be joined; anything else is refused rather than cut short.
+fn append_period(rep: &mut DashRep, later: &[DashRep]) -> Result<()> {
+    let next = later
+        .iter()
+        .find(|r| r.audio == rep.audio && r.id == rep.id)
+        .or_else(|| later.iter().filter(|r| r.audio == rep.audio && r.height == rep.height).min_by_key(|r| r.bandwidth.abs_diff(rep.bandwidth)))
+        .ok_or_else(|| anyhow!(PERIODS))?;
+    if rep.media.init.is_none() || rep.media.init != next.media.init {
+        bail!(PERIODS);
+    }
+    rep.media.pieces.extend(next.media.pieces.iter().cloned());
+    rep.media.seconds += next.media.seconds;
+    Ok(())
+}
+
+fn period_reps(period: &Node, base1: &Url, seconds: f64, protected: &mut bool) -> Result<Vec<DashRep>> {
+    let mut reps = Vec::new();
     for set in period.kids_named("AdaptationSet") {
         let set_protected = set.kids_named("ContentProtection").next().is_some();
-        let base2 = base_of(set, &base1);
+        let base2 = base_of(set, base1);
         for rep in set.kids_named("Representation") {
             let mime = rep.get("mimeType").or(set.get("mimeType")).unwrap_or("");
             let ctype = set.get("contentType").unwrap_or("");
@@ -436,7 +504,7 @@ pub(crate) fn parse_mpd(text: &str, base: &Url) -> Result<Dash> {
                 continue; // subtitles, thumbnails
             }
             if set_protected || rep.kids_named("ContentProtection").next().is_some() {
-                protected = true;
+                *protected = true;
                 continue;
             }
             let id = rep.get("id").unwrap_or("0").to_string();
@@ -448,10 +516,7 @@ pub(crate) fn parse_mpd(text: &str, base: &Url) -> Result<Dash> {
             reps.push(DashRep { id, audio, bandwidth, height, media });
         }
     }
-    if reps.is_empty() {
-        bail!(if protected { DRM } else { "the manifest has no video or audio" });
-    }
-    Ok(Dash { reps, seconds })
+    Ok(reps)
 }
 
 fn dash_media(rep: &Node, set: &Node, period: &Node, base: &Url, id: &str, bandwidth: u64, seconds: f64) -> Result<Media> {
@@ -937,7 +1002,7 @@ fn joiner(inner: &Inner) -> Option<tools::Found> {
 }
 
 /// A name beside `path` with `suffix` added ("clip.mp4" → "clip.mp4.video.part").
-fn sibling(path: &std::path::Path, suffix: &str) -> PathBuf {
+pub(super) fn sibling(path: &std::path::Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     name.push(".");
     name.push(suffix);

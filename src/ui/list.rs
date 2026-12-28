@@ -721,6 +721,9 @@ impl App {
         p.add(Shape::line(vec![rot(-2.0, -4.0), rot(2.0, 0.0), rot(-2.0, 4.0)], Stroke::new(1.5f32, chevron)));
         let rule = if now { fade(pal.accent, 0.45) } else { fade(pal.border, 0.7) };
         p.hline((nr.right() + 24.0)..=(rect.right() - 16.0), cy, Stroke::new(1.0f32, rule));
+        if resp.as_ref().is_some_and(|r| r.has_focus()) {
+            widgets::focus_ring(p, rect.shrink2(vec2(10.0, 4.0)), super::widgets::RADIUS, pal);
+        }
         if resp.is_some_and(|r| r.clicked()) {
             let mut s = self.settings.clone();
             s.collapsed_groups ^= 1 << grp;
@@ -811,7 +814,15 @@ impl App {
             let id = Id::new(("hdr", c.title));
             let movable = c.title != "col.name" && c.title != "col.added";
             // Drag a header to reorder it; click it to sort.
-            let resp = ui.interact(r, id, if movable { Sense::CLICK | Sense::DRAG } else { Sense::CLICK });
+            // A column that sorts is a Tab stop; Enter sorts by it.
+            let mut sense = if c.key.is_some() { Sense::click() } else { Sense::CLICK };
+            if movable {
+                sense |= Sense::DRAG;
+            }
+            let resp = ui.interact(r, id, sense);
+            if resp.has_focus() {
+                widgets::focus_ring(ui.painter(), r.shrink2(vec2(3.0, 6.0)), super::widgets::RADIUS, pal);
+            }
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(c.title)));
             resp.context_menu(|ui| self.column_menu(ui, pal, prefs));
             if let (Some(key), true) = (c.key, resp.clicked()) {
@@ -1028,6 +1039,7 @@ impl App {
         // The keyboard cursor's row gets a focus outline while navigating by keyboard.
         if widgets::keyboard_nav() && self.cursor == Some(row.id) {
             painter.rect_stroke(r, super::widgets::RADIUS,Stroke::new(2.0f32, fade(pal.accent, alpha)), StrokeKind::Inside);
+            self.announce_row(ui, row, r);
         }
 
         let cy = r.center().y;
@@ -1359,6 +1371,26 @@ impl App {
         resp.context_menu(|ui| self.row_menu(ui, pal, row));
     }
 
+    /// The list's keys don't move egui's focus, so a screen reader hears the cursor's row
+    /// through a live region instead. The words are fixed when the cursor arrives, so a
+    /// running download isn't read out again with every percent.
+    fn announce_row(&self, ui: &mut Ui, row: &RowData, rect: Rect) {
+        let id = Id::new("row_announce");
+        let said = ui.data(|d| d.get_temp::<(u64, String)>(id)).filter(|(at, _)| *at == row.id);
+        let text = said.map(|(_, text)| text).unwrap_or_else(|| {
+            let pct = row.progress().map(|p| format!(", {:.0}%", p * 100.0)).unwrap_or_default();
+            let text = format!("{}, {}{pct}", row.rec.file_name, row.status_label(&self.queues));
+            ui.data_mut(|d| d.insert_temp(id, (row.id, text.clone())));
+            text
+        });
+        let node = ui.interact(Rect::from_min_size(rect.min, vec2(1.0, 1.0)), id, Sense::hover());
+        node.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &text));
+        ui.ctx().accesskit_node_builder(node.id, |n| {
+            n.set_role(egui::accesskit::Role::Status);
+            n.set_live(egui::accesskit::Live::Polite);
+        });
+    }
+
     fn click_row(&mut self, id: u64, m: Modifiers, visible: &[u64]) {
         if m.shift {
             if let Some(a) = self.anchor {
@@ -1634,7 +1666,7 @@ impl App {
             self.actions.push(Action::Pause(ids.clone()));
             ui.close_menu();
         }
-        if item(ui, true, Icon::Folder, tr("menu.folder"), "") {
+        if item(ui, true, Icon::Folder, tr("menu.folder"), "Ctrl+Enter") {
             self.actions.push(Action::OpenFolder(row.id));
             ui.close_menu();
         }
@@ -1667,6 +1699,11 @@ impl App {
             self.actions.push(Action::CheckAgain(row.id));
             ui.close_menu();
         }
+        // The same place asks for one when there is none to check against.
+        if !has_ck && completed && ids.len() == 1 && !row.missing && !row.unpacked && item(ui, true, Icon::NavDone, tr("menu.verify_checksum"), "") {
+            self.actions.push(Action::AskChecksum(row.id));
+            ui.close_menu();
+        }
         if crate::engine::can_order(&row.rec) {
             let on = row.rec.in_order;
             let icon = if on { Icon::NavDone } else { Icon::NavDown };
@@ -1692,6 +1729,17 @@ impl App {
                     if ui.selectable_label(current, q.display_name()).clicked() {
                         self.actions.push(Action::MoveToQueue(ids.clone(), q.id));
                         ui.close_menu();
+                    }
+                }
+                // One waiting in a queue can also move within it.
+                if ids.len() == 1 && self.engine.can_move_in_queue(row.id) {
+                    use crate::model::QueueMove;
+                    ui.separator();
+                    for (key, to) in [("menu.start_next", QueueMove::Next), ("menu.earlier", QueueMove::Earlier), ("menu.later", QueueMove::Later)] {
+                        if ui.button(tr(key)).clicked() {
+                            self.actions.push(Action::MoveInQueue(row.id, to));
+                            ui.close_menu();
+                        }
                     }
                 }
             });
@@ -1796,7 +1844,9 @@ impl App {
                 self.actions.push(Action::CopyPath(ids.clone()));
                 ui.close_menu();
             }
-            if has_ck && item(ui, true, Icon::Hash, tr("menu.copy_checksum"), "") {
+            let hashable = completed && ids.len() == 1 && !row.missing && !row.unpacked;
+            let label = if has_ck { "menu.copy_checksum" } else { "menu.copy_sha256" };
+            if (has_ck || hashable) && item(ui, true, Icon::Hash, tr(label), "") {
                 self.actions.push(Action::CopyChecksum(row.id));
                 ui.close_menu();
             }

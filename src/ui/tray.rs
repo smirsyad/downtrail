@@ -14,15 +14,15 @@ thread_local! {
     static AFTER_ITEMS: RefCell<(Vec<CheckMenuItem>, u8)> = const { RefCell::new((Vec::new(), 0)) };
 }
 
-/// What to do once every download has finished: 0 nothing, 1 sleep, 2 shut down. Chosen in
-/// the tray menu; it runs once, then goes back to nothing.
+/// What to do once every download has finished: 0 nothing, 1 sleep, 2 shut down, 3
+/// hibernate. Chosen in the tray menu; it runs once, then goes back to nothing.
 static AFTER_DONE: AtomicU8 = AtomicU8::new(0);
 /// A download ran since the choice was made (so "finished" means something).
 static SEEN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static COUNTDOWN: AtomicBool = AtomicBool::new(false);
 static LAST_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
-/// The "When downloads finish" choice: 0 nothing, 1 sleep, 2 shut down.
+/// The "When downloads finish" choice: 0 nothing, 1 sleep, 2 shut down, 3 hibernate.
 pub fn after_done() -> u8 {
     AFTER_DONE.load(Relaxed)
 }
@@ -32,14 +32,26 @@ pub fn set_after_done(mode: u8) {
     sync_after_done();
 }
 
-/// A queue set to sleep (1) or shut down (2) the PC has finished: arms that like the tray's
+/// How far a choice takes the PC down: sleep, then hibernate, then shut down.
+fn depth(mode: u8) -> u8 {
+    match mode {
+        1 => 1,
+        3 => 2,
+        2 => 3,
+        _ => 0,
+    }
+}
+
+/// A queue set to sleep, hibernate or shut down the PC has finished: arms that like the tray's
 /// choice, so it happens once no other download is running, after the same countdown. A
 /// stronger choice already armed (shut down over sleep) is kept. UI thread only.
 pub fn arm_after_done(mode: u8) {
-    if mode == 0 {
+    if depth(mode) == 0 {
         return;
     }
-    AFTER_DONE.fetch_max(mode.min(2), Relaxed);
+    if depth(mode) > depth(AFTER_DONE.load(Relaxed)) {
+        AFTER_DONE.store(mode, Relaxed);
+    }
     SEEN_ACTIVE.store(true, Relaxed);
     sync_after_done();
     after_done_tick(LAST_ACTIVE.load(Relaxed));
@@ -74,7 +86,11 @@ fn after_done_tick(active: usize) {
     if !SEEN_ACTIVE.swap(false, Relaxed) || COUNTDOWN.swap(true, Relaxed) {
         return;
     }
-    let title = if mode == 2 { tr("power.shutdown_soon") } else { tr("power.sleep_soon") };
+    let title = match mode {
+        2 => tr("power.shutdown_soon"),
+        3 => tr("power.hibernate_soon"),
+        _ => tr("power.sleep_soon"),
+    };
     // Stays up for the whole countdown, with a sound: there is something to cancel.
     if crate::popup::available() {
         crate::sound::chime_for_event();
@@ -108,6 +124,12 @@ fn power_action(mode: u8) {
         }
         1 => unsafe {
             SetSuspendState(0, 0, 0);
+        },
+        // With hibernation turned off in Windows, sleeping is the closest thing left.
+        3 => unsafe {
+            if SetSuspendState(1, 0, 0) == 0 {
+                SetSuspendState(0, 0, 0);
+            }
         },
         _ => {}
     }
@@ -146,9 +168,11 @@ impl Tray {
             CheckMenuItem::with_id("after:0", tr("tray.after_none"), true, true, None),
             CheckMenuItem::with_id("after:1", tr("tray.after_sleep"), true, false, None),
             CheckMenuItem::with_id("after:2", tr("tray.after_shutdown"), true, false, None),
+            CheckMenuItem::with_id("after:3", tr("tray.after_hibernate"), true, false, None),
         ];
-        for c in &choices {
-            after.append(c).ok()?;
+        // Listed by how far each takes the PC down; kept by mode number.
+        for i in [0, 1, 3, 2] {
+            after.append(&choices[i]).ok()?;
         }
         AFTER_ITEMS.with(|a| *a.borrow_mut() = (choices.to_vec(), 0));
         let quit = MenuItem::with_id("quit", tr("tray.quit"), true, None);
@@ -196,6 +220,7 @@ impl Tray {
             "after:0" => set_after_done(0),
             "after:1" => set_after_done(1),
             "after:2" => set_after_done(2),
+            "after:3" => set_after_done(3),
             // Quit from the main window's message handler, not from inside this one.
             "quit" => {
                 if !crate::win32::request_quit() {
@@ -231,7 +256,7 @@ impl Tray {
         self.after.set_text(tr("tray.after"));
         AFTER_ITEMS.with(|a| {
             let a = a.borrow();
-            for (it, key) in a.0.iter().zip(["tray.after_none", "tray.after_sleep", "tray.after_shutdown"]) {
+            for (it, key) in a.0.iter().zip(["tray.after_none", "tray.after_sleep", "tray.after_shutdown", "tray.after_hibernate"]) {
                 it.set_text(tr(key));
             }
         });

@@ -585,6 +585,11 @@ impl RowCache {
     /// Recomputes the filtered, sorted view only when its inputs changed. Live sort keys
     /// (progress, speed) re-sort at most four times a second so rows don't jitter.
     #[allow(clippy::too_many_arguments)]
+    /// Every finished download, whatever the view shows.
+    pub fn finished_ids(&self) -> Vec<u64> {
+        self.rows.iter().filter(|r| r.rec.status == Status::Completed).map(|r| r.id).collect()
+    }
+
     pub fn update_view(&mut self, filter: Filter, search: &str, smart: &crate::model::SmartFilter, sort: (SortKey, bool), collapsed: u8, queues: &[Queue], now: f64) {
         use chrono::Datelike;
         let today = chrono::Local::now().date_naive();
@@ -629,7 +634,11 @@ impl RowCache {
                 SortKey::Status => a.status_rank().cmp(&b.status_rank()),
                 SortKey::Added => group_place(group_of(b, &scheduled, today))
                     .cmp(&group_place(group_of(a, &scheduled, today)))
-                    .then(a.rec.added_at.cmp(&b.rec.added_at)),
+                    // "Up next" reads in the order its queue starts them, the next one on top.
+                    .then_with(|| match group_of(a, &scheduled, today) {
+                        GROUP_NEXT => b.rec.queue_key().cmp(&a.rec.queue_key()),
+                        _ => a.rec.added_at.cmp(&b.rec.added_at),
+                    }),
             }
             .then(a.id.cmp(&b.id));
             if asc {

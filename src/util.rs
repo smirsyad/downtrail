@@ -28,6 +28,19 @@ pub fn next_clock_time(h: u8, m: u8, now: chrono::DateTime<chrono::Local>) -> i6
     }
 }
 
+/// `next_clock_time`, then `days` further on at the same time of day.
+pub fn clock_time_after(h: u8, m: u8, days: u16, now: chrono::DateTime<chrono::Local>) -> i64 {
+    use chrono::TimeZone;
+    let next = next_clock_time(h, m, now);
+    if days == 0 {
+        return next;
+    }
+    let Some(date) = chrono::Local.timestamp_opt(next, 0).single().and_then(|t| t.date_naive().checked_add_days(chrono::Days::new(days.into()))) else { return next };
+    // Asked from that day's first moment, so summer time doesn't shift the clock time.
+    let midnight = date.and_hms_opt(0, 0, 0).and_then(|d| chrono::Local.from_local_datetime(&d).earliest());
+    midnight.map_or(next + i64::from(days) * 86_400, |start| next_clock_time(h, m, start - chrono::Duration::seconds(1)))
+}
+
 /// "02:00", the local time of day at `ts` (Unix seconds).
 pub fn clock_time(ts: i64) -> String {
     use chrono::TimeZone;
@@ -121,12 +134,37 @@ pub fn sanitize_filename(name: &str) -> String {
             c => c,
         })
         .collect();
-    let trimmed = cleaned.trim().trim_end_matches(['.', ' ']).to_string();
+    let trimmed = cleaned.trim().trim_end_matches(['.', ' ']);
     if trimmed.is_empty() {
         "download".into()
     } else {
-        trimmed
+        shorten(trimmed)
     }
+}
+
+/// Windows takes 255 characters in a name; this leaves room for " (12)" and ".video.part".
+const NAME_MAX: usize = 230;
+
+/// `name` cut to fit, keeping its extension.
+fn shorten(name: &str) -> String {
+    let len = |s: &str| s.encode_utf16().count();
+    if len(name) <= NAME_MAX {
+        return name.to_string();
+    }
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && len(&name[i..]) <= 20 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    let mut room = NAME_MAX - len(ext);
+    let kept: String = stem
+        .chars()
+        .take_while(|c| {
+            let fits = c.len_utf16() <= room;
+            room = room.saturating_sub(c.len_utf16());
+            fits
+        })
+        .collect();
+    format!("{}{ext}", kept.trim_end_matches(['.', ' ']))
 }
 
 /// The most links one pattern (or one paste) expands to.
@@ -207,10 +245,35 @@ pub fn filename_from_url(url: &str) -> Option<String> {
     (!decoded.is_empty()).then(|| sanitize_filename(&decoded))
 }
 
+/// A header's bytes as text: UTF-8 when it is (servers send names that way, against the
+/// rules), else Latin-1.
+pub fn header_text(bytes: &[u8]) -> String {
+    std::str::from_utf8(bytes).map_or_else(|_| bytes.iter().map(|b| *b as char).collect(), str::to_string)
+}
+
+/// Splits a header at its semicolons, leaving alone those inside quotes.
+fn header_params(value: &str) -> Vec<&str> {
+    let (mut out, mut from, mut quoted, mut escaped) = (Vec::new(), 0, false, false);
+    for (i, c) in value.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ';' if !quoted => {
+                out.push(value[from..i].trim());
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(value[from..].trim());
+    out
+}
+
 pub fn parse_content_disposition(value: &str) -> Option<String> {
-    let parts: Vec<&str> = value.split(';').map(str::trim).collect();
+    let parts = header_params(value);
     for p in &parts {
-        if p.len() > 9 && p[..9].eq_ignore_ascii_case("filename*") {
+        if p.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("filename*")) {
             let rest = p.split_once('=')?.1.trim().trim_matches('"');
             let encoded = rest.splitn(3, '\'').nth(2).unwrap_or(rest);
             let name = percent_encoding::percent_decode_str(encoded)
@@ -222,7 +285,7 @@ pub fn parse_content_disposition(value: &str) -> Option<String> {
         }
     }
     for p in &parts {
-        if p.len() > 8 && p[..8].eq_ignore_ascii_case("filename") && !p[8..].starts_with('*') {
+        if p.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("filename")) && !p[8..].starts_with('*') {
             let name = p.split_once('=')?.1.trim().trim_matches('"').to_string();
             if !name.is_empty() {
                 return Some(name);
@@ -601,6 +664,17 @@ mod pattern_tests {
         assert_eq!(apply_name_template("   ", "photo.jpg", 1, 1, u), "photo.jpg");
         assert_eq!(apply_name_template("{site}/{name}", "photo.jpg", 1, 1, u), sanitize_filename("example.com/photo.jpg"));
     }
+}
+
+/// A link without the password written into it (`ftp://name:password@host`); anything else
+/// comes back as it was.
+pub fn without_password(link: &str) -> String {
+    if let Ok(mut u) = url::Url::parse(link) {
+        if u.password().is_some() && u.set_password(None).is_ok() {
+            return u.into();
+        }
+    }
+    link.to_string()
 }
 
 /// The file's SHA-256 as hex.

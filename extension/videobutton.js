@@ -62,8 +62,19 @@
 
   /* ---- What a player plays. */
 
+  // Sites that change video without loading a new page keep the earlier video's playlists in
+  // the resource list: only those loaded since the address last changed count.
+  const address = () => location.href.split("#")[0];
+  let page = address();
+  let since = 0;
+
   function streamsHere() {
-    return performance.getEntriesByType("resource").map((e) => e.name).filter((n) => STREAM.test(n)).slice(0, 5);
+    if (address() !== page) {
+      page = address();
+      // The change is noticed up to a second late, and the new playlist may be in by then.
+      since = performance.now() - 1500;
+    }
+    return performance.getEntriesByType("resource").filter((e) => e.startTime >= since && STREAM.test(e.name)).map((e) => e.name).slice(0, 5);
   }
 
   /** {src, streams, title} when there is something to send for this <video>, otherwise null. */
@@ -243,6 +254,21 @@
     }
   };
 
+  /** The frames showing `url`. Players can differ only after the "?", so the whole link has to
+   *  match; by path alone only when there is nothing to mix it up with (a player may add to its
+   *  own address once loaded). */
+  function framesOf(url) {
+    const near = [...document.querySelectorAll("iframe[src]")].filter((frame) => {
+      const r = frame.getBoundingClientRect();
+      return r.width >= MIN_W && r.height >= MIN_H && samePage(frame.src, url);
+    });
+    const bare = (u) => u.split("#")[0];
+    const exact = near.filter((frame) => bare(frame.src) === bare(url));
+    if (exact.length) return exact;
+    const alone = near.length === 1 && [...embeds.keys()].filter((u) => samePage(u, url)).length === 1;
+    return alone ? near : [];
+  }
+
   function scan() {
     queued = false;
     const wanted = new Set();
@@ -259,10 +285,7 @@
         show(playerOf(video), info, location.href, wanted);
       }
       for (const [url, info] of embeds) {
-        for (const frame of document.querySelectorAll("iframe[src]")) {
-          const r = frame.getBoundingClientRect();
-          if (r.width >= MIN_W && r.height >= MIN_H && samePage(frame.src, url)) show(frame, info, url, wanted);
-        }
+        for (const frame of framesOf(url)) show(frame, info, url, wanted);
       }
     }
     for (const [player, entry] of entries) {

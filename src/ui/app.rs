@@ -1,6 +1,6 @@
 use super::anim;
 use super::dialogs::{
-    file_error_text, AddDialog, AddRequest, AddResult, CloseChoice, MediaPick, CloseDialog, DeleteDialog, QueueDialog, RefreshDialog, RenameDialog,
+    file_error_text, AddDialog, AddRequest, AddResult, ChecksumDialog, CloseChoice, MediaPick, CloseDialog, DeleteDialog, QueueDialog, RefreshDialog, RenameDialog,
     RefreshOutcome, SettingsDialog,
 };
 use super::tray::Tray;
@@ -78,6 +78,13 @@ pub(crate) enum SortKey {
     Added,
 }
 
+impl SortKey {
+    /// The column the number in `Settings::sort_column` stands for.
+    fn from_number(n: u8) -> Self {
+        [Self::Name, Self::Size, Self::Progress, Self::Speed, Self::Status].get(n as usize).copied().unwrap_or(Self::Added)
+    }
+}
+
 pub(crate) use super::rows::{status_color, RowCache, RowData};
 
 /// A file's folder and name ("Films\holiday.mp4"), for a toast: a full path would lose its
@@ -123,6 +130,7 @@ pub(crate) enum Action {
     CopyPath(Vec<u64>),
     CopyLink(Vec<u64>),
     MoveToQueue(Vec<u64>, u64),
+    MoveInQueue(u64, crate::model::QueueMove),
     Add(AddRequest),
     OpenAdd,
     OpenSettings,
@@ -146,6 +154,8 @@ pub(crate) enum Action {
     CheckAgain(u64),
     /// Copy its expected checksum.
     CopyChecksum(u64),
+    /// Ask for the checksum a finished file should have, then check it.
+    AskChecksum(u64),
     /// Copy what is worth pasting into an issue about a failed download.
     CopyReport(u64),
     /// "Watch for new versions" on or off.
@@ -181,6 +191,10 @@ pub struct App {
     /// Removed downloads that Undo can still bring back: (batch id, records), newest last.
     undo_batches: Vec<(u64, Vec<(DownloadRecord, bool)>)>,
     next_undo: u64,
+    /// The clipboard's number when "Copy SHA-256" was asked for, and a hash that is ready but
+    /// waits on its toast button because something else has been copied since.
+    hash_clip: u32,
+    hash_held: String,
     pub(crate) actions: Vec<Action>,
     pub(crate) add_dialog: Option<AddDialog>,
     pub(crate) settings_dialog: Option<SettingsDialog>,
@@ -188,6 +202,7 @@ pub struct App {
     pub(crate) delete_dialog: Option<DeleteDialog>,
     refresh_dialog: Option<RefreshDialog>,
     rename_dialog: Option<RenameDialog>,
+    checksum_dialog: Option<ChecksumDialog>,
     /// Files being moved together ("Move to folder…"): progress, the folder, when it started,
     /// and whether "Moving…" has been shown.
     move_batch: Option<(std::sync::Arc<parking_lot::Mutex<crate::engine::MoveBatch>>, std::path::PathBuf, std::time::Instant, bool)>,
@@ -431,12 +446,12 @@ impl App {
         Self {
             // The window was created with matching decorations (see main.rs).
             compact_applied: Some(settings.compact_titlebar),
+            sort: (SortKey::from_number(settings.sort_column), settings.sort_ascending),
             settings,
             queues: engine.queues(),
             engine,
             filter: Filter::All,
             search: String::new(),
-            sort: (SortKey::Added, false),
             selected: HashSet::new(),
             anchor: None,
             cursor: None,
@@ -447,6 +462,8 @@ impl App {
             seen: HashMap::new(),
             removing: HashMap::new(),
             undo_batches: Vec::new(),
+            hash_clip: 0,
+            hash_held: String::new(),
             next_undo: 0,
             actions: Vec::new(),
             add_dialog: None,
@@ -455,6 +472,7 @@ impl App {
             delete_dialog: None,
             refresh_dialog: None,
             rename_dialog: None,
+            checksum_dialog: None,
             move_batch: None,
             was_focused: true,
             col_override: None,
@@ -710,6 +728,18 @@ impl App {
         }
     }
 
+    /// Puts a removal back: the one `batch` names, or else the latest still remembered.
+    fn undo_removal(&mut self, batch: Option<u64>) {
+        let at = match batch {
+            Some(batch) => self.undo_batches.iter().position(|(b, _)| *b == batch),
+            None => self.undo_batches.len().checked_sub(1),
+        };
+        if let Some(at) = at {
+            let (_, records) = self.undo_batches.remove(at);
+            self.engine.restore(records);
+        }
+    }
+
     pub(crate) fn open_add(&mut self, text: String, name: Option<String>, headers: Headers) {
         if let Some(d) = self.add_dialog.as_mut().filter(|d| d.open) {
             d.append(&text);
@@ -748,7 +778,8 @@ impl App {
         // Once for everything that finished together. A Windows notification brings its own
         // sound, so this one stays quiet then.
         // Downtrail's own popup is silent, so the chime plays with it.
-        if self.settings.finish_sound && (!desktop || crate::popup::available()) && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
+        let silent_desktop = !desktop || !self.settings.notify_finished || crate::popup::available();
+        if self.settings.finish_sound && silent_desktop && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
             crate::sound::chime_for_event();
         }
         for e in events {
@@ -771,7 +802,7 @@ impl App {
                     if let Some(t) = &self.tray {
                         t.set_recent(&self.engine.recent_completed(3));
                     }
-                    if self.settings.notify {
+                    if self.settings.notify && self.settings.notify_finished {
                         let actions = vec![
                             (tr("toast.open").into(), ToastAction::OpenFile(id)),
                             (tr("menu.folder").into(), ToastAction::OpenFolder(id)),
@@ -787,7 +818,7 @@ impl App {
                             many,
                         );
                     }
-                    if desktop {
+                    if desktop && self.settings.notify_finished {
                         let buttons = crate::notify::FileButtons { path, open: tr("toast.open").into(), folder: tr("menu.folder").into() };
                         crate::notify::show_with(crate::notify::Kind::Success, tr("notif.done").into(), name, Some(buttons));
                     }
@@ -886,7 +917,7 @@ impl App {
                     // In plain words; the server's own message stays in the Log.
                     let error = super::widgets::friendly_error(&error);
                     self.brand_fail = Some((id, name.clone(), now + 4.0));
-                    if self.settings.notify {
+                    if self.settings.notify && self.settings.notify_failed {
                         // The name on top, what went wrong underneath (it wraps), so neither
                         // is cut off.
                         let msg = trf("toast.failed", &[("name", &name)]);
@@ -898,7 +929,7 @@ impl App {
                         };
                         self.toasts.set_detail(detail);
                     }
-                    if desktop {
+                    if desktop && self.settings.notify_failed {
                         crate::notify::show(crate::notify::Kind::Error, tr("notif.failed").into(),format!("{name}
 {error}"));
                     }
@@ -914,6 +945,17 @@ impl App {
                     self.toasts.push(trf("toast.extract_failed", &[("name", &name)]), ToastKind::Error, now);
                     self.toasts.set_detail(error);
                 }
+                // A big file takes a while: what has been copied meanwhile isn't written over.
+                Event::Hashed(Some(hash)) if crate::win32::clipboard_sequence() == self.hash_clip => {
+                    crate::dropzone::ignore_clipboard(&hash);
+                    ctx.copy_text(hash);
+                    self.toasts.push(tr("toast.checksum_copied"), ToastKind::Info, now);
+                }
+                Event::Hashed(Some(hash)) => {
+                    self.hash_held = hash;
+                    self.toasts.push_with(tr("toast.checksum_ready"), ToastKind::Info, now, vec![(tr("menu.copy_checksum").into(), ToastAction::CopyHash)]);
+                }
+                Event::Hashed(None) => self.toasts.push(tr("toast.hash_failed"), ToastKind::Error, now),
                 Event::QueueFinished(name, then) => {
                     // Sleep or shut down: armed like the tray's "When downloads finish", so it
                     // waits for any other running download and counts down with a way to cancel.
@@ -943,6 +985,14 @@ impl App {
                 Event::SchedulerStopped(name) => {
                     self.toasts.push(trf("toast.sched_stopped", &[("name", &name)]), ToastKind::Info, now)
                 }
+                Event::AddRequest { urls, name, headers, checksum, title, later: Some(queue), .. } if urls.len() == 1 => {
+                    let url = urls.into_iter().next().unwrap_or_default();
+                    if let AddResult::Add(mut req) = AddDialog::quick(url, name, headers, checksum, &self.settings, queue, None) {
+                        (req.silent, req.start, req.start_at, req.queue) = (true, false, None, queue);
+                        req.page_title = title;
+                        self.actions.push(Action::Add(req));
+                    }
+                }
                 Event::AddRequest { urls, name, headers, checksum, checksums, silent: true, title, cli, .. } if urls.len() == 1 => {
                     // Settings → Integration: one link from the extension (or `--start`) starts
                     // at once, as the dialog would have added it, with Undo on the toast.
@@ -969,7 +1019,7 @@ impl App {
                         self.actions.push(Action::Add(req));
                     }
                 }
-                Event::AddRequest { urls, name, headers, checksum, checksums, page, silent: _, unchecked, title, cli } => {
+                Event::AddRequest { urls, name, headers, checksum, checksums, page, silent: _, unchecked, title, cli, later: _ } => {
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                     let fresh = !self.add_dialog.as_ref().is_some_and(|d| d.open);
@@ -1036,6 +1086,7 @@ impl App {
             || self.delete_dialog.as_ref().is_some_and(|d| d.open)
             || self.refresh_dialog.as_ref().is_some_and(|d| d.open)
             || self.rename_dialog.as_ref().is_some_and(|d| d.open)
+            || self.checksum_dialog.as_ref().is_some_and(|d| d.open)
             || self.close_dialog.as_ref().is_some_and(|d| d.open)
             || self.usage_dialog.as_ref().is_some_and(|d| d.open)
             || self.history_dialog.as_ref().is_some_and(|d| d.open)
@@ -1120,6 +1171,9 @@ impl App {
             if text.contains("http://") || text.contains("https://") || text.contains("ftp://") {
                 self.open_add(text, None, Headers::new());
             }
+        }
+        if ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(Key::Z)) {
+            self.undo_removal(None);
         }
         // A control focused with Tab (button, toggle, tab) gets the keys; the list only takes
         // them when nothing has keyboard focus.
@@ -1275,7 +1329,9 @@ impl App {
         }
         if enter {
             if let Some(row) = self.cursor.and_then(|c| cache.row(c)) {
-                self.actions.push(if row.rec.status == Status::Completed {
+                self.actions.push(if ctx.input(|i| i.modifiers.command) {
+                    Action::OpenFolder(row.id)
+                } else if row.rec.status == Status::Completed {
                     Action::OpenFile(row.id)
                 } else if row.running {
                     Action::Pause(vec![row.id])
@@ -1512,11 +1568,21 @@ impl App {
                     }
                 }
                 Action::MoveToQueue(ids, q) => self.engine.set_queue(&ids, Some(q)),
+                Action::MoveInQueue(id, to) => self.engine.move_in_queue(id, to),
                 Action::Add(req) => {
                     if !self.settings.onboarding_done {
                         let mut s = self.settings.clone();
                         s.onboarding_done = true;
                         self.engine.update_settings(s);
+                    }
+                    if req.dir_picked {
+                        let dir = req.dir.display().to_string();
+                        let mut s = self.settings.clone();
+                        s.recent_folders.retain(|f| *f != dir);
+                        s.recent_folders.insert(0, dir);
+                        s.recent_folders.truncate(5);
+                        self.engine.update_settings(s.clone());
+                        self.settings = s;
                     }
                     let single = req.urls.len() == 1 && req.zip.is_empty();
                     let count = req.urls.len();
@@ -1616,10 +1682,11 @@ impl App {
                     if count > 1 {
                         self.toasts.push(trf("toast.added_n", &[("n", &count)]), ToastKind::Info, now);
                     } else if let (true, Some(id)) = (req.silent, last_new) {
+                        let said = if req.start { "toast.started" } else { "toast.queued_name" };
                         // Started without the dialog: say so, and let it be taken back.
                         let file = self.engine.items().iter().find(|i| i.id == id).map(|i| i.rec.lock().file_name.clone()).unwrap_or_default();
                         self.toasts.push_with(
-                            trf("toast.started", &[("name", &file)]),
+                            trf(said, &[("name", &file)]),
                             ToastKind::Info,
                             now,
                             vec![(tr("toast.undo").into(), ToastAction::CancelAdded(id))],
@@ -1696,6 +1763,18 @@ impl App {
                         crate::dropzone::ignore_clipboard(&hash);
                         ctx.copy_text(hash);
                         self.toasts.push(tr("toast.checksum_copied"), ToastKind::Info, now);
+                    } else if self.engine.file_path(id).is_some_and(|p| p.is_file()) {
+                        // None on record: work one out, and copy it when it's ready.
+                        self.toasts.push(tr("toast.hashing"), ToastKind::Info, now);
+                        self.hash_clip = crate::win32::clipboard_sequence();
+                        self.engine.hash_file(id);
+                    } else {
+                        self.toasts.push(tr("toast.file_missing"), ToastKind::Error, now);
+                    }
+                }
+                Action::AskChecksum(id) => {
+                    if let Some(r) = find(id) {
+                        self.checksum_dialog = Some(ChecksumDialog::new(id, r.rec.file_name.clone()));
                     }
                 }
                 Action::CopyReport(id) => {
@@ -1884,6 +1963,14 @@ impl App {
                 self.rename_dialog = None;
             }
         }
+        if let Some(d) = &mut self.checksum_dialog {
+            if d.show(ctx, pal, &self.engine) {
+                self.toasts.push(tr("toast.checking"), ToastKind::Info, ctx.input(|i| i.time));
+            }
+            if !d.open && !d.visible {
+                self.checksum_dialog = None;
+            }
+        }
         self.move_batch_progress(ctx);
         if let Some(d) = &mut self.delete_dialog {
             if let Some(confirm) = d.show(ctx, pal) {
@@ -1978,6 +2065,13 @@ impl eframe::App for App {
             }
         }
         super::tray::sync_after_done();
+        // The sort order comes back after a restart.
+        if (self.sort.0 as u8, self.sort.1) != (self.settings.sort_column, self.settings.sort_ascending) {
+            let mut s = self.settings.clone();
+            (s.sort_column, s.sort_ascending) = (self.sort.0 as u8, self.sort.1);
+            self.engine.update_settings(s.clone());
+            self.settings = s;
+        }
         if !self.pending_links.is_empty() {
             let text = std::mem::take(&mut self.pending_links).join("\n");
             self.open_add(text, None, Headers::new());
@@ -2165,11 +2259,11 @@ impl eframe::App for App {
         self.toasts.show(ctx, &pal, now, self.details_shown);
         for action in self.toasts.take_triggered() {
             match action {
-                ToastAction::Undo(batch) => {
-                    if let Some(pos) = self.undo_batches.iter().position(|(b, _)| *b == batch) {
-                        let (_, records) = self.undo_batches.remove(pos);
-                        self.engine.restore(records);
-                    }
+                ToastAction::Undo(batch) => self.undo_removal(Some(batch)),
+                ToastAction::CopyHash => {
+                    crate::dropzone::ignore_clipboard(&self.hash_held);
+                    ctx.copy_text(self.hash_held.clone());
+                    self.toasts.push(tr("toast.checksum_copied"), ToastKind::Info, now);
                 }
                 ToastAction::OpenFile(id) => self.actions.push(Action::OpenFile(id)),
                 ToastAction::Restart(id) => self.actions.push(Action::Restart(vec![id])),
@@ -2444,6 +2538,7 @@ enum PaletteCmd {
     New,
     Tidy,
     RetryFailed,
+    ClearFinished,
     Settings,
     Queues,
     Details,
@@ -2515,6 +2610,9 @@ impl App {
         ];
         if cache.counts.failed > 0 {
             items.insert(10, (tr("pal.retry_failed").into(), "", PaletteCmd::RetryFailed));
+        }
+        if !cache.finished_ids().is_empty() {
+            items.insert(10, (tr("menu.clear_finished").into(), "", PaletteCmd::ClearFinished));
         }
         for c in Category::all() {
             items.push((trf("pal.go", &[("place", &c.label())]), "", PaletteCmd::Go(Filter::Category(c))));
@@ -2690,6 +2788,7 @@ impl App {
                 // have "Retry failed".
                 PaletteCmd::ResumeAll => self.engine.resume_all(),
                 PaletteCmd::RetryFailed => self.engine.retry_failed(),
+                PaletteCmd::ClearFinished => self.actions.push(Action::Remove(cache.finished_ids())),
                 PaletteCmd::StartQueue(q) => self.actions.push(Action::StartQueue(q)),
                 PaletteCmd::StopQueue(q) => self.actions.push(Action::StopQueue(q)),
                 PaletteCmd::DrainQueue(q) => self.actions.push(Action::DrainQueue(q)),

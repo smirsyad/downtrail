@@ -32,7 +32,12 @@ pub(crate) async fn resolve_with(client: &reqwest::Client, link: &str, headers: 
         return Ok(direct);
     }
     let Some(id) = drive_id(link) else { return Ok(link.to_string()) };
-    let start = format!("{drive_base}/download?id={id}&export=download");
+    let mut start = format!("{drive_base}/download?id={id}&export=download");
+    // Older shared files only answer with the key their link came with.
+    if let Some(key) = drive_key(link) {
+        start.push_str("&resourcekey=");
+        start.push_str(&key);
+    }
     let mut req = client.get(&start).header(RANGE, "bytes=0-0");
     for (k, v) in headers {
         req = req.header(k.as_str(), v.as_str());
@@ -90,6 +95,13 @@ fn drive_id(link: &str) -> Option<String> {
             .flatten()
     })?;
     (!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then_some(id)
+}
+
+/// The `resourcekey` of a Google Drive link, if it has one.
+fn drive_key(link: &str) -> Option<String> {
+    let u = url::Url::parse(link).ok()?;
+    let key = u.query_pairs().find(|(k, _)| k == "resourcekey")?.1.into_owned();
+    (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then_some(key)
 }
 
 /// Whether a response is a web page rather than a file: HTML, and not sent as an attachment.

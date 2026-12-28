@@ -790,9 +790,38 @@ impl std::fmt::Display for LimitChanged {
 
 impl std::error::Error for LimitChanged {}
 
-/// The limits set for this video: its own (KB/s) and the overall one (bytes a second).
-fn limits(inner: &Inner, item: &Item) -> (u64, u64) {
-    (item.rec.lock().speed_limit_kbps, global_rate(&inner.settings.read()))
+/// The limits in force on a video, in bytes per second (0: none): its own, the overall one
+/// (with the timetable and any slow-down) and its queue's. yt-dlp is another program, so the
+/// engine's limiters can't hold it: it is told a rate when it starts.
+fn limits(inner: &Inner, item: &Item) -> [u64; 3] {
+    [item.limiter.rate(), inner.global.rate(), inner.queue_limiter(item).map_or(0, |q| q.rate())]
+}
+
+/// A limit switched on or off, or moved by more than a quarter. Smaller drifts (paced limits
+/// move all the time) aren't worth restarting yt-dlp for.
+fn limits_changed(was: [u64; 3], now: [u64; 3]) -> bool {
+    was.iter().zip(now).any(|(&a, b)| (a == 0) != (b == 0) || a.abs_diff(b) > a / 4)
+}
+
+/// The rate to start a video with: the overall and queue limits are shared by the videos under
+/// them.
+fn video_rate(inner: &Inner, item: &Item) -> Option<u64> {
+    let [own, global, queue] = limits(inner, item);
+    let queue_id = item.rec.lock().queue_id;
+    let (mut all, mut mates) = (0u64, 0u64);
+    for other in inner.items.read().iter().filter(|i| i.is_running()) {
+        let r = other.rec.lock();
+        if r.video.is_some() {
+            all += 1;
+            mates += u64::from(r.queue_id == queue_id);
+        }
+    }
+    [own, global / all.max(1), queue / mates.max(1)]
+        .into_iter()
+        .zip([own, global, queue])
+        .filter(|&(_, limit)| limit > 0)
+        .map(|(share, _)| share.max(1024))
+        .min()
 }
 
 /// Downloads the video of this record with yt-dlp (called by `download`).
@@ -807,14 +836,13 @@ pub(super) async fn run(inner: &Arc<Inner>, item: &Arc<Item>, token: &Cancellati
 }
 
 async fn attempt(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken) -> Result<()> {
-    let (job, headers, conns, limit_kbps, save_dir, file_name, queue_conns) = {
+    let (job, headers, conns, save_dir, file_name) = {
         let r = item.rec.lock();
-        (r.video.clone().unwrap_or_default(), r.headers.clone(), r.connections.max(1), r.speed_limit_kbps, r.save_dir.clone(), r.file_name.clone(), 0u8)
+        (r.video.clone().unwrap_or_default(), r.headers.clone(), r.connections.max(1), r.save_dir.clone(), r.file_name.clone())
     };
-    let _ = queue_conns;
-    let (pack, ytdlp_path, ffmpeg_path, prefer_mp4, global) = {
+    let (pack, ytdlp_path, ffmpeg_path, prefer_mp4) = {
         let s = inner.settings.read();
-        (s.video_pack, s.ytdlp_path.clone(), s.ffmpeg_path.clone(), s.prefer_mp4, global_rate(&s))
+        (s.video_pack, s.ytdlp_path.clone(), s.ffmpeg_path.clone(), s.prefer_mp4)
     };
     if !pack {
         bail!("video downloads are off; turn them on in Settings → Video");
@@ -877,10 +905,8 @@ async fn attempt(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken
     // A broadcast under way would download until it ends.
     cmd.args(["--break-match-filters", "!is_live"]);
     cmd.arg("--concurrent-fragments").arg(conns.clamp(1, 16).to_string());
-    // The overall limit can't throttle another program, so it is shared out when this one starts.
-    let running_videos = inner.items.read().iter().filter(|i| i.is_running() && i.rec.lock().video.is_some()).count().max(1) as u64;
-    let rate = [limit_kbps.saturating_mul(1024), if global > 0 { global / running_videos } else { 0 }].into_iter().filter(|r| *r > 0).min();
-    if let Some(rate) = rate {
+    let set_limits = limits(inner, item);
+    if let Some(rate) = video_rate(inner, item) {
         cmd.arg("--limit-rate").arg(format!("{}K", (rate / 1024).max(1)));
     }
     if let Some(c) = &cookies {
@@ -945,13 +971,12 @@ async fn attempt(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken
     // what the finished ones held is added back so the bar only moves forward.
     let mut progress = Progress::new(resumed);
     let mut produced: Option<PathBuf> = None;
-    let set_limits = limits(inner, item);
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     let status = loop {
         let line = tokio::select! {
             l = rx.recv() => l,
             _ = tick.tick() => {
-                if limits(inner, item) == set_limits {
+                if !limits_changed(set_limits, limits(inner, item)) {
                     continue;
                 }
                 drop(tree);

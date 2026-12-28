@@ -95,5 +95,13 @@
   "optVideoButtonSub": { "message": "プレーヤーに重ねず横に、ページの色で表示します。" },
   "cmdSendPage": { "message": "このページのリンクを Downtrail に送る" },
   "cmdCapture": { "message": "ダウンロードの取り込みをオン／オフする" },
-  "optHow6": { "message": "*Alt+Shift+L* でページのリンクを送り、*Alt+Shift+K* で取り込みをオン／オフします。どちらのキーもブラウザーの拡張機能ショートカット設定で変更できます。" }
+  "optHow6": { "message": "*Alt+Shift+L* でページのリンクを送り、*Alt+Shift+K* で取り込みをオン／オフします。どちらのキーもブラウザーの拡張機能ショートカット設定で変更できます。" },
+
+  "menuLater": { "message": "Downtrail で後でダウンロード" },
+  "popLater": { "message": "後でダウンロード" },
+  "popLaterQueue": { "message": "キュー" },
+  "popNeverHere": { "message": "このサイトではキャプチャしない" },
+  "toastQueued": { "message": "キューに追加しました" },
+  "toastSiteOff": { "message": "$1 のダウンロードはブラウザーのままになります", "description": "$1: the site's address" },
+  "toastSiteOn": { "message": "$1 のダウンロードは再び Downtrail に送られます", "description": "$1: the site's address" }
 }

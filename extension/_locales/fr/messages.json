@@ -95,5 +95,13 @@
   "optVideoButtonSub": { "message": "Il se place à côté du lecteur, jamais dessus, aux couleurs de la page." },
   "cmdSendPage": { "message": "Envoyer les liens de cette page à Downtrail" },
   "cmdCapture": { "message": "Activer ou désactiver la capture des téléchargements" },
-  "optHow6": { "message": "Appuyez sur *Alt+Shift+L* pour envoyer les liens d’une page, ou sur *Alt+Shift+K* pour activer ou désactiver la capture. Les deux touches se changent dans les raccourcis d’extensions du navigateur." }
+  "optHow6": { "message": "Appuyez sur *Alt+Shift+L* pour envoyer les liens d’une page, ou sur *Alt+Shift+K* pour activer ou désactiver la capture. Les deux touches se changent dans les raccourcis d’extensions du navigateur." },
+
+  "menuLater": { "message": "Télécharger plus tard avec Downtrail" },
+  "popLater": { "message": "Télécharger plus tard" },
+  "popLaterQueue": { "message": "File" },
+  "popNeverHere": { "message": "Ne jamais intercepter sur ce site" },
+  "toastQueued": { "message": "Ajouté à la file" },
+  "toastSiteOff": { "message": "Les téléchargements de $1 restent dans le navigateur", "description": "$1: the site's address" },
+  "toastSiteOn": { "message": "Les téléchargements de $1 vont de nouveau à Downtrail", "description": "$1: the site's address" }
 }

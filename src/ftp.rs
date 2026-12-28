@@ -49,7 +49,11 @@ pub fn parse(url: &str) -> Result<FtpUrl> {
         bail!("the FTP link points to a folder, not a file");
     }
     // No login in the link: a saved one for the server (Settings → Rules), else anonymous.
-    let saved = if u.username().is_empty() { crate::logins::for_host(&host) } else { None };
+    // A name without a password takes the saved password, if it is that name's.
+    let saved = match u.password() {
+        Some(_) => None,
+        None => crate::logins::for_host(&host).filter(|(user, _)| u.username().is_empty() || *user == dec(u.username())),
+    };
     let (user, pass) = match saved {
         Some(login) => login,
         None => {
@@ -75,18 +79,20 @@ pub struct Control {
 impl Control {
     /// Reads one reply (multi-line ones too): (code, text).
     async fn reply(&mut self) -> Result<(u16, String)> {
-        let mut line = String::new();
+        let mut raw = Vec::new();
         let mut text = String::new();
         let mut code: Option<(u16, String)> = None;
         loop {
-            line.clear();
-            let n = tokio::time::timeout(TIMEOUT, self.reader.read_line(&mut line))
+            raw.clear();
+            let n = tokio::time::timeout(TIMEOUT, self.reader.read_until(b'\n', &mut raw))
                 .await
                 .map_err(|_| anyhow!("timed out waiting for the FTP server"))?
                 .context("connection lost")?;
             if n == 0 {
                 bail!("connection closed early");
             }
+            // Greetings and file names aren't always UTF-8; only the code and ASCII matter.
+            let line = String::from_utf8_lossy(&raw);
             let l = line.trim_end();
             text.push_str(l);
             text.push('\n');

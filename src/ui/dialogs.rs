@@ -58,6 +58,12 @@ fn sign_header(ui: &mut Ui, pal: &Palette, id: Id, icon: widgets::Icon, title: &
     resp.clicked()
 }
 
+/// Enter pressed for the dialog's main button: only while no control has the keyboard. A
+/// focused switch or button takes Enter for itself (a text field lets go of it first).
+fn enter_for_default(ui: &Ui) -> bool {
+    ui.input(|i| i.key_pressed(Key::Enter)) && ui.memory(|m| m.focused().is_none())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn modal(
     ctx: &Context,
@@ -87,10 +93,12 @@ pub fn modal(
     let screen = ctx.screen_rect();
     let mut clicked = false;
     let backdrop = egui::Area::new(id.with("backdrop"))
+        .sense(Sense::CLICK)
         .order(Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
-            let resp = ui.allocate_rect(screen, Sense::click());
+            // For the pointer only: the dim behind a dialog is no Tab stop.
+            let resp = ui.allocate_rect(screen, Sense::CLICK);
             ui.painter()
                 .rect_filled(screen, 0.0, Color32::from_black_alpha((150.0 * t) as u8));
             clicked = resp.clicked();
@@ -106,6 +114,7 @@ pub fn modal(
     let nudge: egui::Vec2 = ctx.data(|d| d.get_temp(nudge_id)).unwrap_or_default();
     let mut closed = false;
     let area = egui::Area::new(id)
+        .sense(Sense::CLICK)
         .order(Order::Foreground)
         .anchor(Align2::CENTER_CENTER, nudge)
         .show(ctx, |ui| {
@@ -504,6 +513,8 @@ pub(super) fn close_requested(ctx: &Context, open: bool, out: &ModalOut) -> bool
 // Add download
 
 pub struct AddRequest {
+    /// The folder was typed or picked by hand, so it's one to offer again.
+    pub dir_picked: bool,
     pub urls: Vec<String>,
     pub name: Option<String>,
     pub dir: PathBuf,
@@ -614,6 +625,14 @@ pub struct AddDialog {
     at_on: bool,
     at_h: u8,
     at_m: u8,
+    /// Days after the next time the clock shows `at_h:at_m`.
+    at_day: u16,
+    /// Folders picked before, the latest first, and whether this one was picked.
+    recent: Vec<String>,
+    dir_picked: bool,
+    /// What the folder has to say: which folder and file, when it was asked, and the answer
+    /// (free space, whether the file is there), filled in off the UI thread.
+    free: (String, f64, Arc<Mutex<(Option<u64>, bool)>>),
     /// The web page that sent these links (`integration::Sender::Page`), if one did.
     sent_by: Option<String>,
     /// Several links show as a list to tick (links sent from a page, Send to, a drop), until
@@ -759,7 +778,17 @@ impl AddDialog {
             open: true,
             visible: true,
             template: s.name_template.trim().to_string(),
-            rules: s.site_rules.clone(),
+            rules: s
+                .site_rules
+                .iter()
+                .map(|r| {
+                    let mut r = r.clone();
+                    if !r.folder.trim().is_empty() {
+                        r.folder = s.rule_folder(&r.folder).display().to_string();
+                    }
+                    r
+                })
+                .collect(),
             rule_applied: None,
             rule_limit: 0,
             usual: (s.download_dir.display().to_string(), s.connections, queue),
@@ -791,6 +820,10 @@ impl AddDialog {
             at_on: false,
             at_h: 2,
             at_m: 0,
+            at_day: 0,
+            recent: s.recent_folders.clone(),
+            dir_picked: false,
+            free: (String::new(), 0.0, Default::default()),
             sent_by: None,
             list: parse_urls(&text).len() > 1,
             text_chosen: false,
@@ -1095,7 +1128,7 @@ impl AddDialog {
         // own lookup hasn't finished (and the user didn't clear what it found).
         let find_checksum = urls.len() > 1
             || (checksum.is_none() && !self.checksum_cleared && !matches!(lookup, ChecksumLookup::Done(u, _) if *u == urls[0]));
-        let start_at = self.at_on.then(|| util::next_clock_time(self.at_h, self.at_m, chrono::Local::now()));
+        let start_at = self.at_on.then(|| self.start_time());
         let media = self.media_pick_now(urls);
         // A stream or a video has no file of its own to size or checksum.
         let (size, resumable, find_checksum) = if media.is_some() { (None, false, false) } else { (size, resumable, find_checksum) };
@@ -1114,6 +1147,7 @@ impl AddDialog {
             _ => Vec::new(),
         };
         AddResult::Add(AddRequest {
+            dir_picked: self.dir_picked,
             start_at,
             silent: false,
             page_title: self.page_title.clone(),
@@ -1145,6 +1179,24 @@ impl AddDialog {
             overwrite: self.overwrite,
             page_checksums: self.page_checksums.iter().filter(|(u, _)| urls.contains(u)).map(|(u, h)| (u.clone(), h.clone())).collect(),
         })
+    }
+
+    /// When "Later" starts it.
+    fn start_time(&self) -> i64 {
+        util::clock_time_after(self.at_h, self.at_m, self.at_day, chrono::Local::now())
+    }
+
+    /// "Today 14:00", "Tomorrow 02:00", or the date for one further off.
+    fn start_text(&self) -> String {
+        let at = self.start_time();
+        let today = chrono::Local::now().date_naive();
+        let days = chrono::TimeZone::timestamp_opt(&chrono::Local, at, 0).single().map(|t| (t.date_naive() - today).num_days());
+        let time = util::clock_time(at);
+        match days {
+            Some(0) => trf("add.today", &[("time", &time)]),
+            Some(1) => trf("sb.tomorrow", &[("time", &time)]),
+            _ => super::details::short_datetime(at),
+        }
     }
 
     pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine, queues: &[Queue]) -> AddResult {
@@ -1476,7 +1528,9 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             }
             ui.horizontal(|ui| {
                 let lbl = inline_label(ui, tr("add.save_to"));
-                let w = beside_browse(ui);
+                let others: Vec<String> = self.recent.iter().filter(|f| f.as_str() != self.dir.trim()).cloned().collect();
+                let recent_w = if others.is_empty() { 0.0 } else { widgets::button_width(ui, None, tr("add.recent")) + ui.spacing().item_spacing.x };
+                let w = (beside_browse(ui) - recent_w).max(60.0);
                 // Not being typed in, a path too long for the box loses its middle, not the
                 // folder's own name at the end.
                 let id = Id::new("add_dir");
@@ -1489,11 +1543,23 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 };
                 if widgets::named(ui.add(input(&mut self.dir).id(id).desired_width(w).layouter(&mut layout)), tr("add.save_to")).labelled_by(lbl.id).changed() {
                     self.sort = None;
+                    self.dir_picked = true;
+                }
+                if !others.is_empty() {
+                    ui.menu_button(tr("add.recent"), |ui| {
+                        for folder in &others {
+                            if ui.button(widgets::elide_middle(ui.painter(), folder, 13.0, 360.0)).clicked() {
+                                self.dir = folder.clone();
+                                (self.sort, self.dir_picked) = (None, true);
+                                ui.close_menu();
+                            }
+                        }
+                    });
                 }
                 if widgets::button(ui, pal, tr("add.browse"), Kind::Secondary, true).clicked() {
                     if let Some(p) = super::file_dialog().set_directory(&self.dir).pick_folder() {
                         self.dir = p.display().to_string();
-                        self.sort = None;
+                        (self.sort, self.dir_picked) = (None, true);
                     }
                 }
             });
@@ -1508,9 +1574,42 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                 None => None,
             };
             note(ui, "sorted", hint.map(|h| (h, pal.text_dim)));
+            // Room left there, and a warning when what is known of the size won't fit.
+            // Asked off this thread: a network folder that doesn't answer takes many seconds.
+            let dir = self.dir.trim().to_string();
+            let name = self.name.trim().to_string();
+            let file = if zipped || urls.len() != 1 || name.is_empty() { None } else { Some(std::path::Path::new(&dir).join(&name)) };
+            let key = format!("{dir}\n{}", file.as_ref().map(|f| f.display().to_string()).unwrap_or_default());
+            // One question at a time about the same place.
+            if self.free.0 != key || now - self.free.1 > 2.0 && Arc::strong_count(&self.free.2) == 1 {
+                // The last answer stands until the new one is in.
+                if self.free.0 != key {
+                    let last = *self.free.2.lock();
+                    self.free.2 = Arc::new(Mutex::new(last));
+                }
+                (self.free.0, self.free.1) = (key, now);
+                let (slot, ctx) = (self.free.2.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    // A folder not made yet has the room of the nearest one that is.
+                    let free = std::path::Path::new(&dir).ancestors().find(|p| p.is_dir()).and_then(crate::win32::disk_free);
+                    let exists = file.is_some_and(|f| f.exists());
+                    *slot.lock() = (free, exists);
+                    ctx.request_repaint();
+                });
+            }
+            let (free_now, exists) = *self.free.2.lock();
+            let need = match (urls.as_slice(), &media, &probe) {
+                ([u], MediaState::Video(m, info), _) if u == m => info.qualities.get(self.media_pick).and_then(|q| q.est_bytes),
+                ([u], _, ProbeState::Done(p, Ok(info))) if u == p => info.size,
+                _ => None,
+            };
+            let room = free_now.map(|free| match need {
+                Some(need) if need > free => (trf("add.no_room", &[("size", &util::format_size(need)), ("free", &util::format_size(free))]), pal.warning),
+                _ => (trf("add.free", &[("free", &util::format_size(free))]), pal.text_faint),
+            });
+            note(ui, "space", room);
             // A file of that name is already there: keep both (rename the new one) or replace it.
             let name = self.name.trim().to_string();
-            let exists = !zipped && urls.len() == 1 && !name.is_empty() && std::path::Path::new(self.dir.trim()).join(&name).exists();
             if let Some(name) = widgets::last_some(&ctx, Id::new("add_exists_v"), exists.then_some(name)) {
                 widgets::reveal(ui, Id::new("add_exists"), exists, |ui| {
                     ui.add_space(4.0);
@@ -1531,11 +1630,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
             let checksum_typed = with_checksum && !self.checksum.trim().is_empty();
             let checksum_bad = checksum_typed && util::parse_checksum(&self.checksum).is_none();
             let when_text = if self.at_on {
-                let at = util::next_clock_time(self.at_h, self.at_m, chrono::Local::now());
-                let today = chrono::Local::now().date_naive();
-                let is_today = chrono::TimeZone::timestamp_opt(&chrono::Local, at, 0).single().is_some_and(|t| t.date_naive() == today);
-                let time = util::clock_time(at);
-                trf("add.sum_at", &[("when", &if is_today { trf("add.today", &[("time", &time)]) } else { trf("sb.tomorrow", &[("time", &time)]) })])
+                trf("add.sum_at", &[("when", &self.start_text())])
             } else {
                 tr("add.sum_now").to_string()
             };
@@ -1596,7 +1691,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     ui.label(RichText::new(tr("add.connections")).color(pal.text_dim));
                     widgets::named_slider(ui, pal, &mut self.connections, 1..=32, tr("add.connections"), |s| s, |d| d);
                 });
-                // Now, or at a time of day (today, or tomorrow once it has passed).
+                // Now, or later: at a time of day, the next time it comes or some days on.
                 ui.add_space(4.0);
                 // The row is as tall as the switch from the start, so the label centres on it.
                 ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::left_to_right(Align::Center), |ui| {
@@ -1611,12 +1706,12 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     ui.horizontal(|ui| {
                         time_edit(ui, pal, &mut self.at_h, &mut self.at_m, tr("add.start"));
                         ui.add_space(8.0);
-                        let at = util::next_clock_time(self.at_h, self.at_m, chrono::Local::now());
-                        let today = chrono::Local::now().date_naive();
-                        let is_today = chrono::TimeZone::timestamp_opt(&chrono::Local, at, 0).single().is_some_and(|t| t.date_naive() == today);
-                        let time = util::clock_time(at);
-                        let when = if is_today { trf("add.today", &[("time", &time)]) } else { trf("sb.tomorrow", &[("time", &time)]) };
-                        ui.label(RichText::new(when).size(12.0).color(pal.text_dim));
+                        ui.label(RichText::new(self.start_text()).size(12.0).color(pal.text_dim));
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(tr("add.days_later")).color(pal.text_dim));
+                        widgets::number_field(ui, pal, &mut self.at_day, 0..=365, 1.0, 40.0, tr("add.days_later"), |d| d.speed(0.1));
                     });
                 });
                 // A download with its own time doesn't wait in a queue.
@@ -1633,6 +1728,7 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     });
                 }
             });
+            widgets::follow_focus(ui);
             });
             // The buttons fill the bottom row, so the arrow for "more below" needs a strip of its
             // own above them.
@@ -2249,7 +2345,7 @@ fn timed_window(ui: &mut Ui, pal: &Palette, n: usize, t: &mut crate::model::Time
             ui.add_space(4.0);
             let days = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"];
             for (i, d) in days.iter().enumerate() {
-                if widgets::chip(ui, pal, Id::new(("timed_day", n, i)), tr(d), t.days[i]).clicked() {
+                if widgets::toggle_chip(ui, pal, Id::new(("timed_day", n, i)), tr(d), t.days[i]).clicked() {
                     t.days[i] = !t.days[i];
                 }
             }
@@ -2350,6 +2446,8 @@ pub struct SettingsDialog {
     changelog: Option<Arc<Mutex<ReleasesState>>>,
     /// Result of the last export or import.
     backup_msg: Option<String>,
+    /// A file picked for import that would change what Downtrail runs, waiting for the answer.
+    import_ask: Option<std::path::PathBuf>,
     /// Passwords typed in the Rules tab, per rule, until saved to Credential Manager.
     rule_pw: Vec<String>,
     /// Which rules have a saved password (checked when the tab opens).
@@ -2386,7 +2484,7 @@ impl SettingsDialog {
     }
 
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, folding: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, import_ask: None,rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, folding: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
     }
 
     /// Returns true when the dialog asks to close.
@@ -2512,6 +2610,7 @@ impl SettingsDialog {
                             }
                             settings_find::show_target(ui, pal, &mut self.find, dist < 0.05);
                         });
+                        widgets::follow_focus(ui);
                     });
                 (cue_id, sc.inner_rect, sc.state.offset.y, sc.content_size.y)
             }));
@@ -2969,6 +3068,11 @@ impl SettingsDialog {
         toggle_row(ui, pal, tr("set.notify"), tr("set.notify_sub"), &mut self.s.notify);
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.desktop"), tr("set.desktop_sub"), &mut self.s.desktop_notify);
+        // What those two are used for.
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.notify_finished"), tr("set.notify_finished_sub"), &mut self.s.notify_finished);
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.notify_failed"), tr("set.notify_failed_sub"), &mut self.s.notify_failed);
         ui.add_space(8.0);
         field_label(ui, pal, tr("set.auto_clear"));
         let days = [0u32, 1, 7, 30];
@@ -2987,6 +3091,11 @@ impl SettingsDialog {
 
         // Back up / move to another PC.
         group(ui, pal, tr("set.group_backup"));
+        toggle_row(ui, pal, tr("set.auto_backup"), tr("set.auto_backup_sub"), &mut self.s.auto_backup);
+        if self.s.auto_backup && engine.backup_dir().is_dir() && widgets::button(ui, pal, tr("set.backup_folder"), Kind::Secondary, true).clicked() {
+            let _ = open::that_detached(engine.backup_dir());
+        }
+        ui.add_space(8.0);
         ui.label(RichText::new(tr("set.backup_sub")).size(12.0).color(pal.text_faint));
         ui.horizontal(|ui| {
             if widgets::button(ui, pal, tr("set.export"), Kind::Secondary, true).clicked() {
@@ -2999,21 +3108,52 @@ impl SettingsDialog {
             }
             if widgets::button(ui, pal, tr("set.import"), Kind::Secondary, true).clicked() {
                 if let Some(path) = super::file_dialog().add_filter("Downtrail backup", &["json"]).pick_file() {
-                    self.backup_msg = Some(match engine.import(&path) {
-                        Ok(sum) => {
-                            // The imported settings are now the current ones; don't overwrite them.
-                            self.s = engine.settings();
-                            self.dir_text = self.s.download_dir.display().to_string();
-                            trf("set.imported", &[("n", &sum.downloads), ("q", &sum.queues)])
-                        }
-                        Err(e) => trf("set.backup_failed", &[("error", &format!("{e:#}"))]),
-                    });
+                    match engine.import_runs_programs(&path) {
+                        Ok(true) => (self.import_ask, self.backup_msg) = (Some(path), None),
+                        Ok(false) => self.run_import(engine, &path, false),
+                        Err(e) => self.backup_msg = Some(trf("set.backup_failed", &[("error", &format!("{e:#}"))])),
+                    }
                 }
             }
         });
+        if let Some(path) = self.import_ask.clone() {
+            ui.add_space(8.0);
+            Frame::default().fill(pal.input).corner_radius(widgets::RADIUS).inner_margin(Margin::same(12)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(tr("set.import_asks")).color(pal.text));
+                ui.add_space(2.0);
+                ui.label(RichText::new(tr("set.import_asks_sub")).size(12.0).color(pal.text_dim));
+                ui.add_space(12.0);
+                ui.horizontal_wrapped(|ui| {
+                    if widgets::button(ui, pal, tr("set.import_safe"), Kind::Primary, true).clicked() {
+                        self.import_ask = None;
+                        self.run_import(engine, &path, false);
+                    }
+                    if widgets::button(ui, pal, tr("set.import_all"), Kind::Secondary, true).clicked() {
+                        self.import_ask = None;
+                        self.run_import(engine, &path, true);
+                    }
+                    if widgets::button(ui, pal, tr("vid.confirm_cancel"), Kind::Secondary, true).clicked() {
+                        self.import_ask = None;
+                    }
+                });
+            });
+        }
         if let Some(msg) = &self.backup_msg {
             ui.label(RichText::new(msg).size(12.0).color(pal.text_dim));
         }
+    }
+
+    fn run_import(&mut self, engine: &Engine, path: &std::path::Path, programs: bool) {
+        self.backup_msg = Some(match engine.import(path, programs) {
+            Ok(sum) => {
+                // The imported settings are now the current ones; don't overwrite them.
+                self.s = engine.settings();
+                self.dir_text = self.s.download_dir.display().to_string();
+                trf("set.imported", &[("n", &sum.downloads), ("q", &sum.queues)])
+            }
+            Err(e) => trf("set.backup_failed", &[("error", &format!("{e:#}"))]),
+        });
     }
 
     fn network(&mut self, ui: &mut Ui, pal: &Palette) {
@@ -3024,7 +3164,8 @@ impl SettingsDialog {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(tr("set.max_speed")).color(pal.text_dim));
                     ui.add_enabled_ui(self.s.speed_limit_enabled, |ui| {
-                        widgets::number_field(ui, pal, &mut self.s.speed_limit_kbps, 16..=10_000_000, 512.0, 100.0, tr("set.max_speed"), |d| {
+                        let off = kbps_text(self.s.speed_limit_kbps as f64);
+                        widgets::number_field_as(ui, pal, &mut self.s.speed_limit_kbps, 16..=10_000_000, 512.0, 100.0, tr("set.max_speed"), &off, |d| {
                             d.speed(16.0).custom_formatter(|v, _| kbps_text(v)).custom_parser(kbps_parse)
                         });
                     });
@@ -3222,6 +3363,9 @@ impl SettingsDialog {
                 if s > 0.01 {
                     widgets::dot_stroke(painter, c, 13.5 + 2.5 * s, Stroke::new(2.0f32, fade(*col, s)));
                     widgets::paint_tick(painter, c, 11.0 * s.max(0.3), fade(Color32::WHITE, s));
+                }
+                if resp.has_focus() {
+                    widgets::focus_ring(painter, Rect::from_center_size(c, vec2(26.0, 26.0)), widgets::RADIUS, pal);
                 }
                 if resp.clicked() {
                     self.s.accent = i;
@@ -3606,8 +3750,11 @@ fn theme_card(ui: &mut Ui, pal: &Palette, id: ThemeId, selected: bool, accent: C
         Stroke::new(1.0 + 1.5 * sel, lerp_color(lerp_color(pal.border, pal.text_faint, hover), pal.accent, sel)),
         StrokeKind::Outside,
     );
+    if resp.has_focus() {
+        widgets::focus_ring(painter, preview.expand(1.0), widgets::RADIUS, pal);
+    }
     let label_col = lerp_color(pal.text_dim, pal.text, sel.max(hover));
-    let lr = paint_text(painter, pos2(card.center().x, preview.bottom() + 15.0), Align2::CENTER_CENTER, id.label(), 12.0, label_col, card.width() - 24.0);
+    let lr =paint_text(painter, pos2(card.center().x, preview.bottom() + 15.0), Align2::CENTER_CENTER, id.label(), 12.0, label_col, card.width() - 24.0);
     if sel > 0.01 {
         let c = pos2(lr.left() - 10.0, lr.center().y);
         widgets::dot(painter, c, 6.0 * sel, pal.accent);
@@ -3693,6 +3840,9 @@ impl QueueDialog {
                         if !q.active && q.schedule.enabled {
                             widgets::paint_icon(painter, pos2(rect.right() - 34.0, rect.center().y), 12.0, widgets::Icon::Calendar, pal.text_faint);
                         }
+                        if resp.has_focus() {
+                            widgets::focus_ring(painter, rect.shrink(2.0), widgets::RADIUS, pal);
+                        }
                         if resp.clicked() {
                             self.selected = q.id;
                         }
@@ -3764,7 +3914,7 @@ impl QueueDialog {
                         queue_row(ui, pal, label_w, tr("q.when_done"), |ui| ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let id = edit.id;
-                            for (v, key) in [(0u8, "tray.after_none"), (1, "tray.after_sleep"), (2, "tray.after_shutdown")] {
+                            for (v, key) in [(0u8, "tray.after_none"), (1, "tray.after_sleep"), (3, "tray.after_hibernate"), (2, "tray.after_shutdown")] {
                                 if widgets::chip(ui, pal, Id::new(("q_when", id, v)), tr(key), edit.when_done == v).clicked() {
                                     edit.when_done = v;
                                 }
@@ -3815,7 +3965,7 @@ impl QueueDialog {
                                 time_edit(ui, pal, &mut sch.start_h, &mut sch.start_m, tr("q.start_at"));
                             };
                             let stop = |ui: &mut Ui, sch: &mut crate::model::Schedule| {
-                                if widgets::chip(ui, pal, Id::new(("stop_at", id)), tr("q.stop_at"), sch.stop_enabled).clicked() {
+                                if widgets::toggle_chip(ui, pal, Id::new(("stop_at", id)), tr("q.stop_at"), sch.stop_enabled).clicked() {
                                     sch.stop_enabled = !sch.stop_enabled;
                                 }
                                 ui.add_enabled_ui(sch.stop_enabled, |ui| time_edit(ui, pal, &mut sch.stop_h, &mut sch.stop_m, tr("q.stop_at")));
@@ -3836,7 +3986,7 @@ impl QueueDialog {
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 let days = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"];
                                 for (i, d) in days.iter().enumerate() {
-                                    if widgets::chip(ui, pal, Id::new(("day", id, i)), tr(d), sch.days[i]).clicked() {
+                                    if widgets::toggle_chip(ui, pal, Id::new(("day", id, i)), tr(d), sch.days[i]).clicked() {
                                         sch.days[i] = !sch.days[i];
                                     }
                                 }
@@ -3869,6 +4019,7 @@ impl QueueDialog {
                             engine.update_queue(edit);
                         }
                     }
+                    widgets::follow_focus(ui);
                 });
             });
             ui.add_space(10.0);
@@ -3891,10 +4042,12 @@ pub(super) fn time_edit(ui: &mut Ui, pal: &Palette, h: &mut u8, m: &mut u8, what
     }
     // Hours, colon and minutes sit close; the rest of the row keeps its own spacing.
     let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 2.0);
-    widgets::number_field(ui, pal, h, 0..=23, 1.0, 28.0, &trf("a11y.hours", &[("what", &what)]), two);
+    let off = format!("{h:02}");
+    widgets::number_field_as(ui, pal, h, 0..=23, 1.0, 28.0, &trf("a11y.hours", &[("what", &what)]), &off, two);
     ui.label(":");
     ui.spacing_mut().item_spacing.x = gap;
-    widgets::number_field(ui, pal, m, 0..=59, 5.0, 28.0, &trf("a11y.minutes", &[("what", &what)]), two);
+    let off = format!("{m:02}");
+    widgets::number_field_as(ui, pal, m, 0..=59, 5.0, 28.0, &trf("a11y.minutes", &[("what", &what)]), &off, two);
 }
 
 // Delete confirmation
@@ -3928,7 +4081,7 @@ impl DeleteDialog {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let label = tr(if self.delete_files { "del.delete_files" } else { "del.remove" });
-                    if widgets::button(ui, pal, label, Kind::Danger, true).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                    if widgets::button(ui, pal, label, Kind::Danger, true).clicked() || enter_for_default(ui) {
                         res = Some(true);
                     }
                     if widgets::button(ui, pal, tr("del.cancel"), Kind::Ghost, true).clicked() {
@@ -4027,7 +4180,7 @@ impl RefreshDialog {
             let can = !url.is_empty() && state != LinkCheck::Checking;
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                    let enter = enter_for_default(ui);
                     if widgets::button(ui, pal, tr("ref.check"), Kind::Primary, can).clicked() || (enter && can) {
                         engine.refresh_link(self.id, url.clone(), self.check.clone());
                     }
@@ -4142,7 +4295,7 @@ impl RenameDialog {
             let can = !moving && !name.is_empty() && !dir.is_empty();
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                    let enter = enter_for_default(ui);
                     if widgets::button(ui, pal, tr("ren.save"), Kind::Primary, can).clicked() || (enter && can && open) {
                         engine.move_file(self.id, name.clone(), PathBuf::from(&dir), self.state.clone());
                         // The answer can be in before the next frame: it still counts as new.
@@ -4160,6 +4313,65 @@ impl RenameDialog {
             self.open = false;
         }
         moved
+    }
+}
+
+/// "Verify checksum…": the checksum a finished file should have, typed or pasted.
+pub struct ChecksumDialog {
+    pub open: bool,
+    pub visible: bool,
+    id: u64,
+    name: String,
+    text: String,
+    focused: bool,
+}
+
+impl ChecksumDialog {
+    pub fn new(id: u64, name: String) -> Self {
+        Self { open: true, visible: true, id, name, text: String::new(), focused: false }
+    }
+
+    /// True once the check has been started.
+    pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine) -> bool {
+        let (mut started, mut cancel) = (false, false);
+        let open = self.open;
+        let out = modal(ctx, pal, Id::new("checksum_dialog"), open, 500.0, widgets::Icon::Hash, tr("ck.title"), |ui| {
+            ui.add(egui::Label::new(RichText::new(&self.name).color(pal.text_dim)).truncate());
+            ui.add_space(8.0);
+            let lbl = field_label(ui, pal, tr("ck.field"));
+            let edit = ui.add(input(&mut self.text).desired_width(f32::INFINITY));
+            let edit = widgets::named(edit, tr("ck.field")).labelled_by(lbl.id);
+            if !self.focused {
+                edit.request_focus();
+                self.focused = true;
+            }
+            let hash = util::parse_checksum(&self.text);
+            ui.add_space(4.0);
+            if hash.is_none() && !self.text.trim().is_empty() {
+                ui.label(RichText::new(tr("ck.bad")).size(12.0).color(pal.danger));
+            } else {
+                help(ui, pal, tr("ck.sub"));
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let enter = enter_for_default(ui);
+                    let go = widgets::button(ui, pal, tr("ck.go"), Kind::Primary, hash.is_some()).clicked();
+                    if let Some(hash) = hash.filter(|_| go || (enter && open)) {
+                        started = engine.set_checksum(self.id, hash);
+                        cancel = true;
+                    }
+                    if widgets::button(ui, pal, tr("del.cancel"), Kind::Ghost, true).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        });
+        self.visible = out.visible;
+        if cancel || close_requested(ctx, self.open, &out) {
+            self.open = false;
+        }
+        started
     }
 }
 
@@ -4213,7 +4425,7 @@ impl CloseDialog {
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::button(ui, pal, tr("close.tray"), Kind::Primary, true).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                    if widgets::button(ui, pal, tr("close.tray"), Kind::Primary, true).clicked() || enter_for_default(ui) {
                         res = Some(CloseChoice::Tray);
                     }
                     if widgets::button(ui, pal, tr("close.quit"), Kind::Secondary, true).clicked() {
@@ -4861,24 +5073,6 @@ fn release_lines(body: &str) -> Vec<(LineKind, String)> {
         .collect()
 }
 
-#[cfg(test)]
-mod release_notes_tests {
-    use super::*;
-
-    #[test]
-    fn keeps_whats_new_as_plain_lines() {
-        let body = "Intro line.\n\n## Install\n\nDownload it.\n\n## What's new\n\n**Downloads**\n- **Refresh link…**: see the [README](https://x/y).\n- `code` here\n\n![shot](https://x/s.png)\n";
-        assert_eq!(
-            release_lines(body),
-            vec![
-                (LineKind::Heading, "Downloads".to_string()),
-                (LineKind::Bullet, "Refresh link…: see the README.".to_string()),
-                (LineKind::Bullet, "code here".to_string()),
-            ]
-        );
-    }
-}
-
 // Keyboard shortcuts (Ctrl+/ or ?)
 
 pub struct ShortcutsDialog {
@@ -4896,7 +5090,7 @@ impl ShortcutsDialog {
         // Left column: adding, finding and moving through downloads; right: acting on them,
         // panels and dialogs.
         type Combo = &'static [&'static str];
-        const ROWS: [(&[Combo], &str); 21] = [
+        const ROWS: [(&[Combo], &str); 23] = [
             (&[&["Ctrl", "N"]], "keys.add"),
             (&[&["Ctrl", "V"]], "keys.paste"),
             (&[&["Ctrl", "Enter"]], "keys.start"),
@@ -4905,10 +5099,12 @@ impl ShortcutsDialog {
             (&[&["↑"], &["↓"], &["Home"], &["End"], &["PgUp"], &["PgDn"]], "keys.move"),
             (&[&["Shift", "↑"], &["Shift", "↓"]], "keys.extend"),
             (&[&["Enter"]], "keys.enter"),
+            (&[&["Ctrl", "Enter"]], "keys.folder"),
             (&[&["Space"]], "keys.space"),
             (&[&["Ctrl", "C"]], "keys.copy"),
             (&[&["F2"]], "keys.rename"),
             (&[&["Del"]], "keys.remove"),
+            (&[&["Ctrl", "Z"]], "keys.undo"),
             (&[&["Shift", "Del"]], "keys.delete"),
             (&[&["Ctrl", "D"]], "keys.details"),
             (&[&["Ctrl", "Q"]], "keys.queues"),
@@ -5004,5 +5200,63 @@ impl ShortcutsDialog {
         if close || close_requested(ctx, self.open, &out) {
             self.open = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{release_lines, LineKind};
+
+    #[test]
+    fn keeps_whats_new_as_plain_lines() {
+        let body = "Intro line.\n\n## Install\n\nDownload it.\n\n## What's new\n\n**Downloads**\n- **Refresh link…**: see the [README](https://x/y).\n- `code` here\n\n![shot](https://x/s.png)\n";
+        assert_eq!(
+            release_lines(body),
+            vec![
+                (LineKind::Heading, "Downloads".to_string()),
+                (LineKind::Bullet, "Refresh link…: see the README.".to_string()),
+                (LineKind::Bullet, "code here".to_string()),
+            ]
+        );
+    }
+
+    /// Enter on a focused switch flips it and nothing more; with nothing focused it confirms.
+    #[test]
+    fn enter_on_a_switch_does_not_confirm_deleting() {
+        use egui::{Event, Key, Modifiers};
+        let ctx = egui::Context::default();
+        crate::i18n::install_fonts(&ctx, crate::i18n::Language::En);
+        let pal = crate::ui::theme::Palette::for_theme(crate::model::ThemeId::System, egui::Color32::BLUE, true);
+        let mut switched = false;
+        for tabs in 0..=4 {
+            let mut d = super::DeleteDialog::new(vec![1]);
+            let mut t = (tabs + 1) as f64 * 100.0;
+            let mut run = |d: &mut super::DeleteDialog, key: Option<Key>| {
+                t += 0.5;
+                let events = key.into_iter().map(|key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }).collect();
+                let screen = egui::Rect::from_min_size(Default::default(), egui::vec2(1200.0, 800.0));
+                let mut res = None;
+                let _ = ctx.run(egui::RawInput { events, time: Some(t), screen_rect: Some(screen), ..Default::default() }, |ctx| res = d.show(ctx, &pal));
+                res
+            };
+            // Dropped focus from the round before.
+            ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+            for _ in 0..4 {
+                run(&mut d, None);
+            }
+            for _ in 0..tabs {
+                run(&mut d, Some(Key::Tab));
+                run(&mut d, None);
+            }
+            let res = run(&mut d, Some(Key::Enter));
+            if d.delete_files {
+                switched = true;
+                assert_eq!(res, None, "tabs={tabs}: the switch confirmed");
+            }
+            if tabs == 0 {
+                assert_eq!(res, Some(true));
+            }
+        }
+        assert!(switched, "the switch was never reached");
     }
 }

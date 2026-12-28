@@ -95,5 +95,13 @@
   "optVideoButtonSub": { "message": "Sie steht neben dem Player, nie darüber, in den Farben der Seite." },
   "cmdSendPage": { "message": "Links dieser Seite an Downtrail senden" },
   "cmdCapture": { "message": "Abfangen von Downloads ein- oder ausschalten" },
-  "optHow6": { "message": "Drücke *Alt+Shift+L*, um die Links einer Seite zu senden, oder *Alt+Shift+K*, um das Abfangen ein- oder auszuschalten. Beide Tasten lassen sich in den Tastenkürzeln für Erweiterungen des Browsers ändern." }
+  "optHow6": { "message": "Drücke *Alt+Shift+L*, um die Links einer Seite zu senden, oder *Alt+Shift+K*, um das Abfangen ein- oder auszuschalten. Beide Tasten lassen sich in den Tastenkürzeln für Erweiterungen des Browsers ändern." },
+
+  "menuLater": { "message": "Später mit Downtrail herunterladen" },
+  "popLater": { "message": "Später herunterladen" },
+  "popLaterQueue": { "message": "Warteschlange" },
+  "popNeverHere": { "message": "Auf dieser Website nie abfangen" },
+  "toastQueued": { "message": "Zur Warteschlange hinzugefügt" },
+  "toastSiteOff": { "message": "Downloads von $1 bleiben im Browser", "description": "$1: the site's address" },
+  "toastSiteOn": { "message": "Downloads von $1 gehen wieder an Downtrail", "description": "$1: the site's address" }
 }

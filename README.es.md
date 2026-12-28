@@ -9,24 +9,24 @@
 
 ## Descarga
 
-Downtrail 0.5.6 para Windows 10 y 11. Los botones de abajo son para PC x64; para ARM64 hay un [instalador](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-arm64.exe) y un [zip portable](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-arm64.zip).
+Downtrail 0.5.7 para Windows 10 y 11. Los botones de abajo son para PC x64; para ARM64 hay un [instalador](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-arm64.exe) y un [zip portable](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-arm64.zip). Las versiones ARM64 no se han probado en hardware ARM.
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe">Instalador</a></b><br>
-      <sub>8,4 MB. Añade Downtrail al menú Inicio y a Enviar a. Se actualiza desde Configuración → Acerca de.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe">Instalador</a></b><br>
+      <sub>8,5 MB. Añade Downtrail al menú Inicio y a Enviar a. Se actualiza desde Configuración → Acerca de.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip">Zip portable</a></b><br>
-      <sub>9,4 MB. Sin instalación: descomprime y ejecuta Downtrail.exe. Para una memoria USB, añade junto a él un archivo vacío llamado <code>portable</code>.</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip">Zip portable</a></b><br>
+      <sub>9,5 MB. Sin instalación: descomprime y ejecuta Downtrail.exe. Para una memoria USB, añade junto a él un archivo vacío llamado <code>portable</code>.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Complemento de Firefox</a></b><br>
-      <sub>Desde Firefox Add-ons. Para Chrome, Edge y otros navegadores Chromium, descarga el <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip">zip de la extensión</a> (<a href="#install-unpacked">cómo instalarla</a>).</sub>
+      <sub>Desde Firefox Add-ons. Para Chrome, Edge y otros navegadores Chromium, descarga el <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip">zip de la extensión</a> (<a href="#install-unpacked">cómo instalarla</a>).</sub>
     </td>
   </tr>
 </table>
@@ -123,7 +123,7 @@ La carpeta [extension/](extension) contiene una extensión Manifest V3 para Chro
 **Chrome / Edge / Brave**
 1. Abre `chrome://extensions` (o `edge://extensions`).
 2. Activa el **Modo de desarrollador**.
-3. Haz clic en **Cargar extensión sin empaquetar** y elige la carpeta: descomprime antes el [zip de la extensión](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip) de la versión, o usa la carpeta `extension` del repositorio.
+3. Haz clic en **Cargar extensión sin empaquetar** y elige la carpeta: descomprime antes el [zip de la extensión](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip) de la versión, o usa la carpeta `extension` del repositorio.
 4. Fija el icono de Downtrail en la barra de herramientas.
 
 **Firefox**
@@ -154,7 +154,8 @@ La extensión se comunica con la aplicación en `http://127.0.0.1:15160`. Si cam
 - **Buscar**: `Ctrl+F`
 - **Selección**: clic, `Ctrl`+clic, `Shift`+clic, `Ctrl+A`; flechas, `Inicio`, `Fin`, `RePág`, `AvPág` para moverse, `Shift` + flechas para ampliar
 - **Enter** o **doble clic** abre un archivo terminado (o pausa y reanuda uno en curso), **Espacio** pausa o reanuda la selección, **Ctrl+C** copia sus enlaces
-- **Supr** quita la selección de la lista (los archivos se quedan), **Shift+Supr** también elimina los archivos
+- **Supr** quita la selección de la lista (los archivos se quedan), **Shift+Supr** también elimina los archivos, **Ctrl+Z** recupera lo recién quitado
+- **Ctrl+Enter** muestra en su carpeta el archivo seleccionado
 - **Ctrl+K** abre la paleta de comandos, **Ctrl+D** muestra u oculta el panel de detalles, **Ctrl+Q** abre Colas, **Ctrl+,** abre Configuración; **Ctrl +**, **Ctrl −**, **Ctrl 0** cambian el tamaño de la interfaz
 - **Arrastra** filas a una cola de la barra lateral para moverlas; un archivo terminado arrastrado fuera de la ventana va al Explorador u otra aplicación
 - **Clic derecho** en una fila para abrir, mostrar en carpeta, mostrar registro, reanudar, pausar, actualizar enlace, volver a descargar, mover a una cola, límite de velocidad, copiar enlace, comprobar de nuevo, copiar suma y eliminar

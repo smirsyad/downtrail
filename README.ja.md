@@ -9,24 +9,24 @@
 
 ## ダウンロード
 
-Windows 10 / 11 向け Downtrail 0.5.6。下のボタンは x64 PC 用です。ARM64 には[インストーラー](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-arm64.exe)と[ポータブル版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-arm64.zip)があります。
+Windows 10 / 11 向け Downtrail 0.5.7。下のボタンは x64 PC 用です。ARM64 には[インストーラー](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-arm64.exe)と[ポータブル版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-arm64.zip)があります。ARM64 版は ARM の実機ではテストされていません。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe">インストーラー</a></b><br>
-      <sub>8.4 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe">インストーラー</a></b><br>
+      <sub>8.5 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip">ポータブル zip</a></b><br>
-      <sub>9.4 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip">ポータブル zip</a></b><br>
+      <sub>9.5 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
-      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
     </td>
   </tr>
 </table>
@@ -123,7 +123,7 @@ scoop install downtrail
 **Chrome / Edge / Brave**
 1. `chrome://extensions`（または `edge://extensions`）を開きます。
 2. **デベロッパーモード** をオンにします。
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
+3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
 4. Downtrail のアイコンをツールバーに固定します。
 
 **Firefox**
@@ -154,7 +154,8 @@ scoop install downtrail
 - **検索**：`Ctrl+F`
 - **選択**：クリック、`Ctrl`+クリック、`Shift`+クリック、`Ctrl+A`。矢印キー、`Home`、`End`、`PgUp`、`PgDn` で移動、`Shift` + 矢印キーで範囲を広げる
 - **Enter** または **ダブルクリック** で完了したファイルを開く（実行中なら一時停止 / 再開）、**Space** で選択項目を一時停止 / 再開、**Ctrl+C** でリンクをコピー
-- **Delete** で選択項目を一覧から削除（ファイルは残る）、**Shift+Delete** でファイルも削除
+- **Delete** で選択項目を一覧から削除（ファイルは残る）、**Shift+Delete** でファイルも削除、**Ctrl+Z** で直前に削除した項目を元に戻す
+- **Ctrl+Enter** で選択したファイルをフォルダーに表示
 - **Ctrl+K** でコマンドパレット、**Ctrl+D** で詳細パネルの表示 / 非表示、**Ctrl+Q** でキュー、**Ctrl+,** で設定。**Ctrl +**、**Ctrl −**、**Ctrl 0** で表示サイズを変更
 - 行をサイドバーのキューに **ドラッグ** すると移動できます。完了したファイルをウィンドウの外へドラッグすると、エクスプローラーや他のアプリに渡せます
 - 行を **右クリック** すると、開く、フォルダーで表示、ログを表示、再開、一時停止、リンクを更新、再ダウンロード、キューへ移動、速度制限、リンクをコピー、ファイルを再検証、チェックサムをコピー、削除

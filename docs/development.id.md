@@ -7,6 +7,7 @@
 ```sh
 cargo run --release
 cargo test
+node scripts/check.js   # semuanya: cargo test serta pemeriksaan ekstensi dan terjemahan
 ```
 
 Dengan toolchain MSVC bawaan (Visual Studio Build Tools terpasang), tidak perlu pengaturan tambahan. Dengan toolchain `x86_64-pc-windows-gnu`, pasang MinGW-w64 (misalnya `winget install BrechtSanders.WinLibs.POSIX.MSVCRT`), salin [.cargo/config.example.toml](../.cargo/config.example.toml) menjadi `.cargo/config.toml` dan isi jalurnya.

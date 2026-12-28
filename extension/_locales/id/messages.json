@@ -95,5 +95,13 @@
   "optVideoButtonSub": { "message": "Letaknya di samping pemutar, tidak menutupinya, dengan warna halaman itu." },
   "cmdSendPage": { "message": "Kirim tautan halaman ini ke Downtrail" },
   "cmdCapture": { "message": "Aktifkan atau matikan penangkapan unduhan" },
-  "optHow6": { "message": "Tekan *Alt+Shift+L* untuk mengirim tautan sebuah halaman, atau *Alt+Shift+K* untuk mengaktifkan atau mematikan penangkapan. Kedua tombol bisa diubah di halaman pintasan ekstensi peramban." }
+  "optHow6": { "message": "Tekan *Alt+Shift+L* untuk mengirim tautan sebuah halaman, atau *Alt+Shift+K* untuk mengaktifkan atau mematikan penangkapan. Kedua tombol bisa diubah di halaman pintasan ekstensi peramban." },
+
+  "menuLater": { "message": "Unduh nanti dengan Downtrail" },
+  "popLater": { "message": "Unduh nanti" },
+  "popLaterQueue": { "message": "Antrean" },
+  "popNeverHere": { "message": "Jangan pernah tangkap di situs ini" },
+  "toastQueued": { "message": "Ditambahkan ke antrean" },
+  "toastSiteOff": { "message": "Unduhan dari $1 tetap di browser", "description": "$1: the site's address" },
+  "toastSiteOn": { "message": "Unduhan dari $1 masuk ke Downtrail lagi", "description": "$1: the site's address" }
 }

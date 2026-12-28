@@ -36,14 +36,31 @@ fn wake() {
     }
 }
 
+/// A link without the sentence's punctuation after it. A closing bracket the link itself
+/// opened ("Map_(1900)") is part of it.
+fn trim_end_of_link(mut link: &str) -> &str {
+    while let Some(c) = link.chars().last() {
+        let open = match c {
+            ')' => Some('('),
+            ']' => Some('['),
+            '}' => Some('{'),
+            ',' | ';' | '\'' | '`' | '.' | '!' | '?' | ':' => None,
+            _ => break,
+        };
+        if open.is_some_and(|o| link.matches(o).count() >= link.matches(c).count()) {
+            break;
+        }
+        link = &link[..link.len() - 1];
+    }
+    link
+}
+
 /// The http(s)/ftp links in a piece of text, in order, without duplicates.
 pub fn links_in(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for token in text.split(|c: char| c.is_whitespace() || c == '"' || c == '<' || c == '>') {
         // Brackets/quotes around a link, and the sentence's punctuation after it.
-        let t = token
-            .trim_start_matches(|c: char| matches!(c, '(' | '[' | '{' | '\'' | '`'))
-            .trim_end_matches(|c: char| matches!(c, ')' | ']' | '}' | ',' | ';' | '\'' | '`' | '.' | '!' | '?' | ':'));
+        let t = trim_end_of_link(token.trim_start_matches(|c: char| matches!(c, '(' | '[' | '{' | '\'' | '`')));
         let lower = t.to_ascii_lowercase();
         if (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("ftp://"))
             && t.len() > 8

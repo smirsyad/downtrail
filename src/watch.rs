@@ -36,6 +36,24 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
+/// `name` with `old` swapped for `new` where it stands alone: a "6" that is a version isn't
+/// the 6 inside "x64".
+fn replace_version(name: &str, old: &str, new: &str) -> String {
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let (mut out, mut from) = (String::new(), 0);
+    for (at, _) in name.match_indices(old) {
+        let inside = (old.starts_with(|c: char| c.is_ascii_digit()) && digit(name[..at].chars().last()))
+            || (old.ends_with(|c: char| c.is_ascii_digit()) && digit(name[at + old.len()..].chars().next()));
+        if !inside {
+            out.push_str(&name[from..at]);
+            out.push_str(new);
+            from = at + old.len();
+        }
+    }
+    out.push_str(&name[from..]);
+    out
+}
+
 /// The asset that takes `old_name`'s place: the same name with the new version in it, or the
 /// same name where the name carries no version.
 pub fn successor<'a>(old_name: &str, old_tag: &str, new_tag: &str, names: &[&'a str]) -> Option<&'a str> {
@@ -43,7 +61,7 @@ pub fn successor<'a>(old_name: &str, old_tag: &str, new_tag: &str, names: &[&'a 
     let renamed = [(old_tag.to_string(), new_tag.to_string()), (bare(old_tag), bare(new_tag))]
         .into_iter()
         .filter(|(o, _)| !o.is_empty() && old_name.contains(o.as_str()))
-        .map(|(o, n)| old_name.replace(&o, &n));
+        .map(|(o, n)| replace_version(old_name, &o, &n));
     renamed.chain(std::iter::once(old_name.to_string())).find_map(|want| names.iter().copied().find(|n| *n == want))
 }
 

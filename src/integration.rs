@@ -141,10 +141,12 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
 
     let (status, payload): (&str, String) = match (method.as_str(), path) {
         ("OPTIONS", _) => ("204 No Content", String::new()),
-        ("GET", "/") | ("GET", "/ping") => (
-            "200 OK",
-            format!(r#"{{"ok":true,"app":"byterush","name":"Downtrail","version":"{}","video":{}}}"#, env!("CARGO_PKG_VERSION"), inner.video_ready()),
-        ),
+        ("GET", "/") | ("GET", "/ping") => {
+            // The queues' names are the user's own: only the extension is told them.
+            let queues = if sender == Sender::Extension { format!(r#","queues":{}"#, inner.queues_json()) } else { String::new() };
+            let version = env!("CARGO_PKG_VERSION");
+            ("200 OK", format!(r#"{{"ok":true,"app":"byterush","name":"Downtrail","version":"{version}","video":{}{queues}}}"#, inner.video_ready()))
+        }
         ("GET", "/add") => {
             let mut urls = Vec::new();
             let mut name = None;
@@ -155,13 +157,14 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
                     _ => {}
                 }
             }
-            accept(&inner, &sender, urls, name, Headers::new(), None, Vec::new(), Vec::new(), String::new()).await
+            accept(&inner, &sender, urls, name, Headers::new(), None, Vec::new(), Vec::new(), String::new(), None).await
         }
         ("POST", "/add") => {
             let (urls, name, headers, checksum, checksums) = parse_body(&body);
             let unchecked = parse_unchecked(&body, &urls);
             let title = parse_title(&body);
-            accept(&inner, &sender, urls, name, headers, checksum, checksums, unchecked, title).await
+            let later = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("later")?.as_u64());
+            accept(&inner, &sender, urls, name, headers, checksum, checksums, unchecked, title, later).await
         }
         _ => ("404 Not Found", r#"{"ok":false,"error":"not found"}"#.into()),
     };
@@ -360,6 +363,7 @@ async fn accept(
     checksums: Vec<(String, String)>,
     unchecked: Vec<String>,
     title: String,
+    later: Option<u64>,
 ) -> (&'static str, String) {
     let urls: Vec<String> = urls
         .into_iter()
@@ -381,7 +385,10 @@ async fn accept(
     let checksums = if urls.len() > 1 { checksums } else { Vec::new() };
     // Without the dialog only when the user turned it on, for one link from the extension that
     // isn't in the list already (a duplicate needs the dialog's choice).
-    let mut silent = *sender == Sender::Extension && n == 1 && inner.may_start_silently(&urls[0]);
+    // "Download later": one new link from the extension waits in its queue, nothing starts
+    // now, so it needs no setting. Anything else asks in the dialog.
+    let later = later.filter(|q| *sender == Sender::Extension && n == 1 && inner.may_add_later(&urls[0], *q));
+    let mut silent = later.is_none() && *sender == Sender::Extension && n == 1 && inner.may_start_silently(&urls[0]);
     if silent {
         // Look at the link first. A file starts (under the name the server gives it); a web page,
         // an error or no answer opens the dialog instead, which warns about it.
@@ -394,8 +401,18 @@ async fn accept(
             None => silent = false,
         }
     }
-    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked, title, cli: None });
-    ("200 OK", format!(r#"{{"ok":true,"accepted":{n},"started":{silent}}}"#))
+    // The same look before "Download later": a web or video page would be saved as a page.
+    // Those open the dialog, which offers the video's qualities and warns about pages.
+    let mut later = later;
+    if later.is_some() {
+        match inner.look_before_start(&urls[0], &headers).await {
+            Some(info) => name = name.or(info.file_name),
+            None => later = None,
+        }
+    }
+    inner.push_event(Event::AddRequest { urls, name, headers, checksum, checksums, page, silent, unchecked, title, cli: None, later });
+    let queued = later.is_some();
+    ("200 OK", format!(r#"{{"ok":true,"accepted":{n},"started":{silent},"queued":{queued}}}"#))
 }
 
 #[cfg(test)]

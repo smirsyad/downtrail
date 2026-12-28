@@ -82,9 +82,29 @@ impl App {
                 ui.painter().vline(full.left() + trail::X, full.top()..=max.bottom(), Stroke::new(2.0f32, trail::faint_color(pal)));
                 // Nothing to drag while the window allows only one height.
                 let grip = if short { Rect::NOTHING } else { Rect::from_min_max(pos2(max.left(), max.top() - 3.0), pos2(max.right(), max.top() + 4.0)) };
-                let g = ui.interact(grip, Id::new("details_grip"), egui::Sense::click_and_drag());
+                let sense = if short { egui::Sense::hover() } else { egui::Sense::click_and_drag() };
+                let g = ui.interact(grip, Id::new("details_grip"), sense);
                 let g = g.on_hover_cursor(egui::CursorIcon::ResizeVertical);
-                let lit = anim::bool_anim(ui.ctx(), Id::new("details_grip_lit"), g.hovered() || g.dragged(), 16.0);
+                g.widget_info(|| egui::WidgetInfo::slider(true, panel_h as f64, tr("det.grip")));
+                // From the keyboard: Up and Down size the panel, Enter puts it back.
+                let mut keyed = None;
+                if !short && g.has_focus() {
+                    ui.memory_mut(|m| m.set_focus_lock_filter(g.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
+                    let (up, down, enter) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::Enter)));
+                    if up || down {
+                        keyed = Some((panel_h + if up { 20.0 } else { -20.0 }).clamp(MIN_H, max_h));
+                    } else if enter {
+                        keyed = Some(PANEL_H);
+                    }
+                }
+                if let Some(h) = keyed {
+                    let mut s = self.settings.clone();
+                    s.details_h = h;
+                    self.engine.update_settings(s.clone());
+                    self.settings = s;
+                }
+                let at_keys = g.has_focus() && super::widgets::keyboard_nav();
+                let lit = anim::bool_anim(ui.ctx(), Id::new("details_grip_lit"), g.hovered() || g.dragged() || at_keys, 16.0);
                 if lit > 0.001 {
                     // It grows from the middle as it fades in.
                     let w = 36.0 * (0.6 + 0.4 * lit);
@@ -547,6 +567,9 @@ impl App {
                 .interact(r.expand2(vec2(6.0, 0.0)), Id::new(("det_tab", i)), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
             resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, *label));
+            if resp.has_focus() {
+                super::widgets::focus_ring(&painter, r.expand2(vec2(4.0, 0.0)), super::widgets::RADIUS, pal);
+            }
             if resp.clicked() {
                 self.set_details_tab(i);
             }

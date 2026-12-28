@@ -2,7 +2,72 @@
 
 ## Unreleased
 
+## 0.5.7 (2026-12-28)
+
+### New
+- Right-click a waiting download → Move to queue: start it next, earlier or later.
+- New download shows the free space in the folder, and warns when the file won't fit.
+- New download offers the folders you picked recently.
+- A download can start on a later day, not only at the next time the clock comes round.
+- Ctrl+Z puts back what was just removed from the list.
+- Ctrl+Enter shows the selected file in its folder.
+- Clear finished: right-click the Remove button, or find it with Ctrl+K. Cleared downloads stay in History.
+- Verify checksum: give a finished file the checksum it should have.
+- Copy SHA-256 of any finished file.
+- Settings → General can back up the list and settings every day, keeping the last 7.
+- Settings → General has separate switches for notifications about finished and failed downloads.
+- Hibernate is a choice when downloads finish, from the tray menu and per queue.
+- The extension has "Download later" on links and in its window, with a choice of queue.
+- The extension's window can stop capturing downloads on the current site.
+
+### Changed
+- The list remembers its sort order after a restart.
+- "Up next" lists downloads in the order their queue starts them, the next one on top.
+- "Resume all" starts no more in each queue than its "downloads at once" allows; the rest wait their turn.
+- Importing a backup asks before taking over anything that makes Downtrail run a program.
+- Downloads cleared by age go to History.
+
 ### Fixed
+- Pressing Enter on the "Also delete files" switch no longer confirms the deletion, and pressing Enter on Cancel no longer renames a file or starts a checksum check.
+- Exports and backups no longer hold passwords written into links.
+- Importing a backup asks before taking a queue that sleeps or shuts down the PC, and brings the Main queue's settings along.
+- A queue's stop time is honoured after the PC has slept through it.
+- "Start earlier" and "Start later" skip paused and failed downloads, and removing a queue no longer scrambles the order of the Main queue.
+- "Copy SHA-256" no longer writes over something you copied while it was working.
+- "Download later" opens the New download dialog for a web or video page instead of saving the page.
+- Extension: the video button no longer offers an earlier video on sites that change video in place, signed-in downloads work from Firefox containers, private-window downloads stay in the browser, and a pasted address works in the "never capture" list.
+- FTP servers that reply in other than UTF-8 connect, and a link with only a user name uses the saved password.
+- Older Google Drive links that carry a resource key download.
+- Non-English file names show correctly when picking files from a zip.
+- The New download dialog stays responsive when its folder is on a network drive that doesn't answer.
+- A misspelt command-line option is reported instead of ignored.
+- Exported backups no longer contain sign-in cookies or authorization headers.
+- A file in a .tar or .zip with a colon or other reserved character in its name unpacks as a file of its own, and two entries with one name are both kept.
+- HLS streams that change their initialization section partway come out complete.
+- DASH streams made of several periods are downloaded whole, or refused if they can't be joined, instead of stopping after the first.
+- A queue no longer reports it has finished, or shuts the PC down, while a retry is still planned.
+- A download too large for the disk, from a server that can't resume, waits for room instead of starting over again and again.
+- A queue's stop time after midnight works when the next day isn't ticked.
+- Video downloads keep to the queue's limit, the timetable and slow-downs.
+- The video button on a page keeps apart players whose links differ only after the question mark.
+- File names sent by servers with semicolons or accented letters come through whole.
+- Links ending in ")" or "]" keep it.
+- Very long file names are shortened so the file can be saved.
+- Empty (0-byte) files download instead of failing.
+- After a lost connection, every waiting download's server is checked, not only the first.
+- "Update now" keeps a for-all-users installation for all users.
+- Deleting a video or stream also removes its separate picture and sound pieces.
+- "Watch for new versions" no longer changes the 64 in x64 when looking for the next version's file.
+- A rule's folder typed without a drive is inside the download folder.
+- In Queues, Tab reaches the weekdays, Start now and Done.
+- Settings, New download, Queues and the sidebar scroll to the control the keyboard is on.
+- Dialogs no longer have three unnamed Tab stops before the close button.
+- Column headings and day headings can be reached and used from the keyboard.
+- Screen readers hear the row the arrow keys move to.
+- The details panel can be resized from the keyboard, and a greyed Pause button is named.
+- Toolbar buttons are reached from left to right.
+- Theme cards, accent colours, queue names, status bar items and the details tabs show where the keyboard is.
+- Screen readers announce single choices as radio buttons.
 - Moving through the sidebar with the keyboard outlines the whole row again, instead of showing four dots at its corners.
 - A queue's start and stop button can be reached from the keyboard: Tab to the queue, then Tab once more.
 - In the Queues heading, Tab reaches + before the gear, in the order they are shown.

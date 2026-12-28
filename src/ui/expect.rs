@@ -91,7 +91,7 @@ pub(crate) fn expected(rows: &[RowData], queues: &[Queue], s: &Settings, now_spe
             .filter(|r| r.running || r.waiting || (!q.active && r.rec.status == Status::Stopped && r.downloaded == 0))
             .collect();
         // Those already running first, then the engine's order.
-        members.sort_by_key(|r| (!r.running, r.rec.added_at, r.id));
+        members.sort_by_key(|r| (!r.running, r.rec.queue_key(), r.id));
         let bytes: Vec<Option<u64>> = members.iter().map(|r| left(r)).collect();
         let v = limited(speed, s, Some(q), base);
         for (r, (start, finish)) in members.iter().zip(line_up(&bytes, q.max_concurrent, v)) {

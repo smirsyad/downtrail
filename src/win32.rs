@@ -737,6 +737,28 @@ mod imp {
         }
     }
 
+    /// A number Windows moves on at every change to the clipboard.
+    pub fn clipboard_sequence() -> u32 {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetClipboardSequenceNumber() -> u32;
+        }
+        unsafe { GetClipboardSequenceNumber() }
+    }
+
+    /// Text in the PC's old (OEM) character set, which some zip tools still write names in.
+    pub fn from_oem(bytes: &[u8]) -> String {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn MultiByteToWideChar(page: u32, flags: u32, from: *const u8, from_len: i32, to: *mut u16, to_len: i32) -> i32;
+        }
+        const CP_OEMCP: u32 = 1;
+        // One UTF-16 unit at most for each byte.
+        let mut wide = vec![0u16; bytes.len()];
+        let n = unsafe { MultiByteToWideChar(CP_OEMCP, 0, bytes.as_ptr(), bytes.len() as i32, wide.as_mut_ptr(), wide.len() as i32) };
+        String::from_utf16_lossy(&wide[..n.max(0) as usize])
+    }
+
     /// The clipboard's text, if it holds any.
     pub fn clipboard_text() -> Option<String> {
         #[link(name = "user32")]
@@ -1188,6 +1210,20 @@ mod imp {
     /// Bumped when Windows reports a settings or colour change (accent colour included).
     static SETTINGS_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     static ACCENT: std::sync::Mutex<(u64, Option<[[u8; 4]; 8]>)> = std::sync::Mutex::new((0, None));
+
+    /// Whether the copy in `dir` was installed for all users (the installer says so in the
+    /// machine's part of the registry).
+    pub fn installed_for_all_users(dir: &std::path::Path) -> bool {
+        const KEY: &str = r"Microsoft\Windows\CurrentVersion\Uninstall\{8516E966-0233-4994-9DFF-8F6D7EFE10D9}_is1";
+        let trim = |s: &str| s.trim_end_matches('\\').to_lowercase();
+        let here = trim(&dir.to_string_lossy());
+        [format!(r"SOFTWARE\{KEY}"), format!(r"SOFTWARE\WOW6432Node\{KEY}")].iter().any(|path| {
+            winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+                .open_subkey(path)
+                .and_then(|k| k.get_value::<String, _>("InstallLocation"))
+                .is_ok_and(|at| trim(&at) == here)
+        })
+    }
 
     /// Windows' accent palette (8 shades, lightest first; index 3 is the accent itself), re-read
     /// after Windows reports a change.
@@ -1720,6 +1756,10 @@ mod imp {
     pub fn main_window() -> Option<isize> {
         None
     }
+    pub fn installed_for_all_users(_dir: &std::path::Path) -> bool {
+        false
+    }
+
     pub fn accent_palette() -> Option<[[u8; 4]; 8]> {
         None
     }
@@ -1752,6 +1792,12 @@ mod imp {
         true
     }
     pub fn post_mouse_release() {}
+    pub fn clipboard_sequence() -> u32 {
+        0
+    }
+    pub fn from_oem(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
     pub fn clipboard_text() -> Option<String> {
         None
     }

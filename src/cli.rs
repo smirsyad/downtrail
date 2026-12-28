@@ -61,6 +61,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Result<Cli
             // `downtrail:open` from the browser extension: just start (or show) Downtrail.
             _ if crate::autostart::is_app_link(&s) => {}
             _ if s.starts_with("http://") || s.starts_with("https://") || crate::ftp::is_ftp(&s) => cli.links.extend(crate::dropzone::links_in(&s)),
+            // A misspelt option must not be passed over.
+            _ if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => {
                 let p = cwd.join(PathBuf::from(&a));
                 if p.is_file() {
@@ -117,5 +119,7 @@ mod tests {
         assert!(run(&["--folder"]).is_err());
         assert!(run(&["--connections", "99"]).is_err());
         assert!(run(&["--checksum", "nope"]).is_err());
+        // Misspelt.
+        assert!(run(&["--forlder", "iso", "http://x.org/a"]).is_err());
     }
 }

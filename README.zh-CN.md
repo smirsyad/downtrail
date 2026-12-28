@@ -9,24 +9,24 @@
 
 ## 下载
 
-适用于 Windows 10 和 11 的 Downtrail 0.5.6。下面的按钮适用于 x64 电脑；ARM64 电脑请使用[安装程序](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-arm64.exe)或[便携版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-arm64.zip)。
+适用于 Windows 10 和 11 的 Downtrail 0.5.7。下面的按钮适用于 x64 电脑；ARM64 电脑请使用[安装程序](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-arm64.exe)或[便携版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-arm64.zip)。ARM64 版本尚未在 ARM 硬件上测试过。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-setup-x64.exe">安装程序</a></b><br>
-      <sub>8.4 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe">安装程序</a></b><br>
+      <sub>8.5 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/Downtrail-0.5.6-windows-x64.zip">便携 zip</a></b><br>
-      <sub>9.4 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip">便携 zip</a></b><br>
+      <sub>9.5 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
-      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
     </td>
   </tr>
 </table>
@@ -123,7 +123,7 @@ scoop install downtrail
 **Chrome / Edge / Brave**
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.6/downtrail-extension-chrome-0.1.15.zip)，或者使用仓库中的 `extension` 文件夹。
+3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip)，或者使用仓库中的 `extension` 文件夹。
 4. 将 Downtrail 图标固定到工具栏。
 
 **Firefox**
@@ -154,7 +154,8 @@ scoop install downtrail
 - **搜索**：`Ctrl+F`
 - **选择**：单击、`Ctrl`+单击、`Shift`+单击、`Ctrl+A`；方向键、`Home`、`End`、`PgUp`、`PgDn` 移动，`Shift` + 方向键扩展选择
 - **Enter** 或 **双击** 打开已完成的文件（或暂停/继续进行中的下载），**空格** 暂停或继续所选项，**Ctrl+C** 复制其链接
-- **Delete** 从列表中移除所选项（文件保留），**Shift+Delete** 同时删除文件
+- **Delete** 从列表中移除所选项（文件保留），**Shift+Delete** 同时删除文件，**Ctrl+Z** 撤销刚才的移除
+- **Ctrl+Enter** 在文件夹中显示所选文件
 - **Ctrl+K** 打开命令面板，**Ctrl+D** 显示或隐藏详情面板，**Ctrl+Q** 打开队列，**Ctrl+,** 打开设置；**Ctrl +**、**Ctrl −**、**Ctrl 0** 调整界面大小
 - 将行 **拖动** 到侧边栏中的队列即可移动；把已完成的文件拖出窗口可放到资源管理器或其他应用
 - **右键** 单击一行可打开、在文件夹中显示、显示日志、继续、暂停、刷新链接、重新下载、移到队列、限速、复制链接、重新校验、复制校验和以及删除

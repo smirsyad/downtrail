@@ -7,6 +7,7 @@
 ```sh
 cargo run --release
 cargo test
+node scripts/check.js   # todo: cargo test y las comprobaciones de la extensión y las traducciones
 ```
 
 Con la cadena de herramientas MSVC predeterminada (con Visual Studio Build Tools instalado) no hace falta nada más. Con la cadena `x86_64-pc-windows-gnu`, instala MinGW-w64 (por ejemplo `winget install BrechtSanders.WinLibs.POSIX.MSVCRT`), copia [.cargo/config.example.toml](../.cargo/config.example.toml) a `.cargo/config.toml` y completa sus rutas.

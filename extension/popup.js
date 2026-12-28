@@ -35,6 +35,7 @@ function setStatus(info, port) {
   document.body.classList.toggle("is-offline", !online);
   const app = online && info.version ? `Downtrail v${info.version}` : "Downtrail";
   $("version").textContent = `${app} · ${BR.t("popExtVersion", chrome.runtime.getManifest().version)}`;
+  showLater((info && info.queues) || []);
   $("sendBtn").disabled = !usable();
   $("grab").disabled = !usable();
   for (const b of document.querySelectorAll("#videoList .btn")) b.disabled = !usable();
@@ -43,6 +44,17 @@ function setStatus(info, port) {
   // The app came up after the popup opened: the page-video button depends on its answer.
   if (videosShown) showVideos();
   watchApp(port);
+}
+
+/** "Download later" under "Send a link", with a queue to pick when there is more than one. */
+function showLater(queues) {
+  const pick = $("laterQueue");
+  const chosen = pick.value;
+  pick.textContent = "";
+  for (const q of queues) pick.add(new Option(q.name, q.id));
+  if (queues.some((q) => String(q.id) === chosen)) pick.value = chosen;
+  pick.hidden = queues.length < 2;
+  $("laterRow").hidden = !queues.length;
 }
 
 /** While the app isn't running, check again every 2 seconds so the popup turns live when it starts. */
@@ -62,9 +74,9 @@ function usable() {
   return online || canOpen;
 }
 
-/** Toast text for a sent link: the app either started it or opened its dialog. */
+/** Toast text for a sent link: the app started it, queued it, or opened its dialog. */
 function sentText(res) {
-  return BR.t(res.started ? "toastStarted" : "toastSent");
+  return BR.t(res.queued ? "toastQueued" : res.started ? "toastStarted" : "toastSent");
 }
 
 /** Toast for a send() result: `okText` when it worked, the error otherwise. */
@@ -75,9 +87,20 @@ function sendToast(res, okText) {
 
 function setCapture(on, animate) {
   $("capture").setAttribute("aria-checked", String(on));
+  showSite(on, animate);
   // Only meaningful while downloads are being taken. Folds when switched, not when the popup opens.
   if (animate) BR.fold($("skipNext"), on);
   else $("skipNext").hidden = !on;
+}
+
+// The open tab's host, when the tab is a web page.
+let siteHost = "";
+
+/** "Never capture on this site", while captures are on and the tab is a web page. */
+function showSite(on, animate) {
+  const show = on && !!siteHost;
+  if (animate) BR.fold($("siteRow"), show);
+  else $("siteRow").hidden = !show;
 }
 
 /** How long "Let the next download stay in the browser" waits for that download. */
@@ -98,10 +121,12 @@ async function init() {
   BR.localize();
   const s = await BR.settings();
   canOpen = s.openApp;
+  [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  siteHost = activeTab && /^https?:/i.test(activeTab.url || "") ? BR.hostOf(activeTab.url) : "";
+  if (siteHost) $("neverHere").setAttribute("aria-checked", String(BR.isExcluded(activeTab.url, s)));
   setCapture(s.capture);
   const { skipUntil = 0 } = await chrome.storage.local.get("skipUntil");
   setSkip(Date.now() < skipUntil);
-  [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   setStatus(await BR.ping(s.port), s.port);
   $("link").focus();
   if (activeTab && /^https?:/i.test(activeTab.url || "")) showVideos();
@@ -186,8 +211,16 @@ $("skipNext").addEventListener("click", async () => {
   toast(BR.t(armed ? "toastSkipArmed" : "toastCaptureOn"));
 });
 
-$("sendForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
+$("neverHere").addEventListener("click", async () => {
+  const never = $("neverHere").getAttribute("aria-checked") !== "true";
+  $("neverHere").setAttribute("aria-checked", String(never));
+  const s = await BR.settings();
+  await chrome.storage.local.set({ excludedHosts: BR.setExcluded(s.excludedHosts, siteHost, never) });
+  toast(BR.t(never ? "toastSiteOff" : "toastSiteOn", siteHost));
+});
+
+/** Sends the typed link: now, or (`later`) to wait in that queue. */
+async function sendTyped(later) {
   const input = $("link");
   const url = input.value.trim();
   if (!/^https?:\/\/\S+$/i.test(url)) {
@@ -195,14 +228,14 @@ $("sendForm").addEventListener("submit", async (e) => {
     input.focus();
     return;
   }
-  const btn = $("sendBtn");
+  const btn = later ? $("laterBtn") : $("sendBtn");
   btn.disabled = true;
   // Through the background page: if the app has to be opened first, this popup closes on the
   // way, and the background finishes the send.
-  const res = (await chrome.runtime.sendMessage({ type: "send", urls: [url], referrer: activeTab && activeTab.url })) || {};
+  const res = (await chrome.runtime.sendMessage({ type: "send", urls: [url], referrer: activeTab && activeTab.url, later })) || {};
   btn.disabled = !usable();
   if (res.ok) {
-    btn.classList.add("done");
+    if (!later) btn.classList.add("done");
     input.value = "";
     toast(sentText(res));
     setTimeout(() => btn.classList.remove("done"), 1600);
@@ -210,7 +243,14 @@ $("sendForm").addEventListener("submit", async (e) => {
     shake(input);
     toast(BR.errorText(res.error), "err");
   }
+}
+
+$("sendForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  sendTyped();
 });
+
+$("laterBtn").addEventListener("click", () => sendTyped(Number($("laterQueue").value)));
 
 $("grab").addEventListener("click", async () => {
   if (!activeTab || activeTab.id === undefined) return;

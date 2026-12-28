@@ -67,6 +67,16 @@ pub(crate) fn safe_name(name: &str) -> Option<String> {
     Some(parts.iter().map(|p| util::sanitize_filename(p)).collect::<Vec<_>>().join("/"))
 }
 
+/// An entry's name. Flag bit 11 says it is UTF-8, and many tools write UTF-8 without saying
+/// so; what isn't is in the PC's old character set, which Windows' own zips use.
+fn entry_name(raw: &[u8], flags: u16) -> String {
+    match std::str::from_utf8(raw) {
+        Ok(s) => s.to_string(),
+        Err(_) if flags & (1 << 11) == 0 => crate::win32::from_oem(raw),
+        Err(_) => String::from_utf8_lossy(raw).into_owned(),
+    }
+}
+
 /// The files of a table of contents, and how many of them can't be fetched.
 fn parse_directory(dir: &[u8], shift: u64) -> Option<(Vec<ZipJob>, usize)> {
     let (mut files, mut skipped, mut at) = (Vec::new(), 0, 0);
@@ -80,7 +90,7 @@ fn parse_directory(dir: &[u8], shift: u64) -> Option<(Vec<ZipJob>, usize)> {
         let extra_len = usize::from(u16_at(dir, at + 30)?);
         let comment_len = usize::from(u16_at(dir, at + 32)?);
         let mut offset = u64::from(u32_at(dir, at + 42)?);
-        let name = String::from_utf8_lossy(dir.get(at + 46..at + 46 + name_len)?).into_owned();
+        let mut name = entry_name(dir.get(at + 46..at + 46 + name_len)?, flags);
         let mut extra = dir.get(at + 46 + name_len..at + 46 + name_len + extra_len)?;
         // Zip64: the numbers that didn't fit, in this order.
         while let (Some(id), Some(len)) = (u16_at(extra, 0), u16_at(extra, 2)) {
@@ -92,6 +102,12 @@ fn parse_directory(dir: &[u8], shift: u64) -> Option<(Vec<ZipJob>, usize)> {
                         *value = u64_at(field, next)?;
                         next += 8;
                     }
+                }
+            }
+            // Info-ZIP's Unicode name: a version byte, a CRC, then the name in UTF-8.
+            if id == 0x7075 && field.first() == Some(&1) {
+                if let Some(utf8) = field.get(5..).and_then(|n| std::str::from_utf8(n).ok()) {
+                    name = utf8.to_string();
                 }
             }
             extra = &extra[4 + usize::from(len)..];

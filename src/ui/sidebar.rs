@@ -252,6 +252,7 @@ impl App {
                         Shape::rect_filled(foot, egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r }, pal.accent),
                     ]));
                 }
+                widgets::follow_focus(ui);
             });
         self.nav_content_h = out.content_size.y;
         widgets::scroll_cue(ui, pal, cue_id, out.inner_rect, out.state.offset.y, out.content_size.y, pal.sidebar, 0.0, 52.0, out.inner_rect.bottom() + 12.0);
@@ -457,7 +458,8 @@ impl App {
             }
         }
 
-        if toggle_a > 0.01 {
+        // There even while it is faded out, so Shift+Tab from the next row finds it too.
+        if wide > 0.5 {
             if let Some((qid, running)) = item.queue_toggle {
                 let c = pos2(rect.right() - 20.0, rect.center().y);
                 let br = Rect::from_center_size(c, vec2(26.0, 26.0));

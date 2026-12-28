@@ -76,7 +76,11 @@ pub enum Event {
         title: String,
         /// What the command line asked for (`--folder` and so on).
         cli: Option<crate::cli::CliAdd>,
+        /// "Download later" from the extension: the queue to wait in, with no dialog.
+        later: Option<u64>,
     },
+    /// The SHA-256 asked for with `hash_file`, or None if the file couldn't be read.
+    Hashed(Option<String>),
     /// A queue ran out of downloads: its name, and what it asks for then (`Queue::when_done`).
     QueueFinished(String, u8),
     SchedulerStarted(String),
@@ -234,6 +238,21 @@ pub const JOB_UNPACK: u32 = 2;
 pub struct ImportSummary {
     pub downloads: usize,
     pub queues: usize,
+}
+
+fn read_export(path: &std::path::Path) -> Result<Persist> {
+    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+    serde_json::from_slice(&bytes).context("not a Downtrail export")
+}
+
+/// "When finished": 1 opens the file (which runs it, if it is a program), 3 runs the command.
+fn runs_something(after: u8) -> bool {
+    after == 1 || after == 3
+}
+
+/// Headers that sign someone in; they stay out of exports and backups.
+fn is_secret_header(name: &str) -> bool {
+    ["cookie", "authorization", "proxy-authorization"].iter().any(|h| name.eq_ignore_ascii_case(h))
 }
 
 /// Below this much free space on its drive, a running download pauses.
@@ -483,6 +502,8 @@ pub struct Item {
     retry_at: AtomicI64,
     /// When that wait began, so it can be shown part done.
     retry_from: AtomicI64,
+    /// Free bytes its drive needs before a queue tries it again, after it ran out (0 = none).
+    space_needed: AtomicU64,
     /// Work still going on with the finished file: `JOB_SCAN`, `JOB_UNPACK`.
     post_jobs: AtomicU32,
     /// The address its connections fetch, worked out at each start (`share_links::resolve`):
@@ -515,6 +536,7 @@ impl Item {
             retries: AtomicU32::new(0),
             retry_at: AtomicI64::new(0),
             retry_from: AtomicI64::new(0),
+            space_needed: AtomicU64::new(0),
             post_jobs: AtomicU32::new(0),
             fetch_url: Mutex::new(None),
             same_file_tags: Mutex::new(Vec::new()),
@@ -666,6 +688,8 @@ pub struct Inner {
     /// The timed speed limit (Settings → Network) applies right now.
     /// The timetable speed applied right now, in KB/s (0: none).
     timed_rate: AtomicU64,
+    /// The minute the queue schedules were last looked at (0: not yet).
+    schedule_seen: std::sync::atomic::AtomicI64,
     polite: Mutex<polite::Polite>,
     /// The hold while others use the network, bytes/s (0: none).
     polite_cap: AtomicU64,
@@ -694,6 +718,69 @@ pub struct Engine(Arc<Inner>);
 /// hand-over, no Start with Windows changes).
 pub fn isolated() -> bool {
     std::env::var_os("BYTERUSH_DATA_DIR").is_some()
+}
+
+/// How many automatic backups are kept.
+const BACKUPS_KEPT: usize = 7;
+
+impl Inner {
+    fn export(&self, path: &std::path::Path) -> Result<()> {
+        let persist = Persist {
+            next_id: self.next_id.load(Relaxed),
+            downloads: self
+                .items
+                .read()
+                .iter()
+                .map(|i| {
+                    let mut rec = i.rec.lock().clone();
+                    // A sign-in doesn't belong in a file that may be shared: not in the headers,
+                    // and not as a password written into a link.
+                    rec.headers.retain(|(k, _)| !is_secret_header(k));
+                    for (_, v) in rec.headers.iter_mut() {
+                        *v = util::without_password(v);
+                    }
+                    rec.url = util::without_password(&rec.url);
+                    rec.page_url = util::without_password(&rec.page_url);
+                    rec
+                })
+                .collect(),
+            queues: self.queues.read().clone(),
+            settings: self.settings.read().clone(),
+            usage: self.usage.lock().clone(),
+            logs: Default::default(),
+            // An export is often moved to another PC or shared; what was removed stays here.
+            history: Vec::new(),
+            month_warned: String::new(),
+        };
+        std::fs::write(path, serde_json::to_vec_pretty(&persist)?).with_context(|| format!("cannot write {}", path.display()))
+    }
+
+    fn backup_dir(&self) -> PathBuf {
+        self.data_file.parent().map(|d| d.join("backups")).unwrap_or_else(|| PathBuf::from("backups"))
+    }
+
+    /// Writes today's backup if there is none yet, and drops the ones past the last few.
+    fn tick_backup(&self) {
+        if !self.settings.read().auto_backup {
+            return;
+        }
+        let dir = self.backup_dir();
+        let today = dir.join(format!("Downtrail-{}.json", chrono::Local::now().format("%Y-%m-%d")));
+        if today.exists() || std::fs::create_dir_all(&dir).is_err() || self.export(&today).is_err() {
+            return;
+        }
+        let Ok(files) = std::fs::read_dir(&dir) else { return };
+        // Only files this wrote: the dated names sort by age.
+        let mut ours: Vec<PathBuf> = files
+            .flatten()
+            .map(|f| f.path())
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.len() == "Downtrail-0000-00-00.json".len() && n.starts_with("Downtrail-") && n.ends_with(".json")))
+            .collect();
+        ours.sort();
+        for old in ours.iter().rev().skip(BACKUPS_KEPT) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
 }
 
 /// Where the saved state lives (see `data_dir`).
@@ -917,6 +1004,7 @@ impl Engine {
             generation: AtomicU64::new(0),
             index: Mutex::new((u64::MAX, std::collections::HashMap::new())),
             timed_rate: AtomicU64::new(0),
+            schedule_seen: Default::default(),
             polite: Mutex::default(),
             polite_cap: AtomicU64::new(0),
             received_total: AtomicU64::new(0),
@@ -1057,36 +1145,49 @@ impl Engine {
     /// Writes the download list, queues, settings and usage to `path` (a backup, or to move
     /// to another PC).
     pub fn export(&self, path: &std::path::Path) -> Result<()> {
-        let inner = &self.0;
-        let persist = Persist {
-            next_id: inner.next_id.load(Relaxed),
-            downloads: inner.items.read().iter().map(|i| i.rec.lock().clone()).collect(),
-            queues: inner.queues.read().clone(),
-            settings: inner.settings.read().clone(),
-            usage: inner.usage.lock().clone(),
-            logs: Default::default(),
-            // An export is often moved to another PC or shared; what was removed stays here.
-            history: Vec::new(),
-            month_warned: String::new(),
-        };
-        std::fs::write(path, serde_json::to_vec_pretty(&persist)?).with_context(|| format!("cannot write {}", path.display()))
+        self.0.export(path)
+    }
+
+    /// Where the automatic backups go.
+    pub fn backup_dir(&self) -> PathBuf {
+        self.0.backup_dir()
     }
 
     /// Adds what an export file has: downloads not already in the list (same link and file),
     /// queues by name, settings (except this PC's window layout and Start with Windows), and
     /// usage. Downloads that were running come in paused.
-    pub fn import(&self, path: &std::path::Path) -> Result<ImportSummary> {
-        let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let p: Persist = serde_json::from_slice(&bytes).context("not a Downtrail export")?;
+    ///
+    /// `programs`: also take what makes Downtrail run something (commands, the video programs'
+    /// paths, "open" or "run" when finished). Only with the person's yes.
+    pub fn import(&self, path: &std::path::Path, programs: bool) -> Result<ImportSummary> {
+        let p = read_export(path)?;
         let inner = &self.0;
         let mut summary = ImportSummary::default();
         // Queues: same name means the same queue; new ones get new ids.
         let mut queue_map = std::collections::HashMap::new();
         {
             let mut queues = inner.queues.write();
-            for q in p.queues {
-                let id = match queues.iter().find(|e| e.name == q.name) {
-                    Some(e) => e.id,
+            for mut q in p.queues {
+                // Sleeping or shutting down the PC is taken only with the same yes.
+                if !programs {
+                    q.when_done = 0;
+                }
+                let same = queues.iter_mut().find(|e| e.name == q.name || q.id == MAIN_QUEUE && e.id == MAIN_QUEUE);
+                let id = match same {
+                    Some(e) => {
+                        // What the file's queue has set comes along; a plain one changes nothing.
+                        let plain = Queue::new(e.id, &e.name);
+                        if q.schedule.enabled || q.speed_limit_kbps > 0 || q.finish_at.is_some() || q.when_done > 0 || q.max_concurrent != plain.max_concurrent {
+                            e.max_concurrent = q.max_concurrent.max(1);
+                            e.schedule = q.schedule.clone();
+                            e.speed_limit_kbps = q.speed_limit_kbps;
+                            e.finish_at = q.finish_at;
+                            if programs {
+                                e.when_done = q.when_done.min(3);
+                            }
+                        }
+                        e.id
+                    }
                     None => {
                         let id = inner.next_id.fetch_add(1, Relaxed);
                         queues.push(Queue { id, active: false, ..q.clone() });
@@ -1100,12 +1201,15 @@ impl Engine {
         {
             let mut items = inner.items.write();
             let known: std::collections::HashSet<(String, PathBuf)> =
-                items.iter().map(|i| { let r = i.rec.lock(); (r.url.clone(), r.path()) }).collect();
+                items.iter().map(|i| { let r = i.rec.lock(); (util::without_password(&r.url), r.path()) }).collect();
             for mut rec in p.downloads {
-                if known.contains(&(rec.url.clone(), rec.path())) {
+                if known.contains(&(util::without_password(&rec.url), rec.path())) {
                     continue;
                 }
                 rec.id = inner.next_id.fetch_add(1, Relaxed);
+                if !programs && runs_something(rec.after) {
+                    rec.after = 0;
+                }
                 rec.queue_id = rec.queue_id.and_then(|q| queue_map.get(&q).copied());
                 if matches!(rec.status, Status::Downloading | Status::Connecting) {
                     rec.status = Status::Stopped;
@@ -1115,6 +1219,14 @@ impl Engine {
             }
         }
         let keep = self.settings();
+        let mut p_settings = p.settings;
+        if !programs {
+            p_settings.allow_commands = keep.allow_commands;
+            p_settings.after_command = keep.after_command.clone();
+            p_settings.ytdlp_path = keep.ytdlp_path.clone();
+            p_settings.ffmpeg_path = keep.ffmpeg_path.clone();
+            p_settings.js_path = keep.js_path.clone();
+        }
         // Taken up the same way as a change made in Settings: site logins, the proxy, custom
         // categories, the speed limit and the browser integration all follow.
         self.update_settings(Settings {
@@ -1122,7 +1234,7 @@ impl Engine {
             columns: keep.columns,
             start_with_windows: keep.start_with_windows,
             onboarding_done: true,
-            ..p.settings
+            ..p_settings
         });
         inner.sync_queue_limits();
         {
@@ -1136,6 +1248,21 @@ impl Engine {
         inner.mark_dirty();
         inner.repaint();
         Ok(summary)
+    }
+
+    /// Whether an export file would change what Downtrail runs, so the person has to be asked.
+    pub fn import_runs_programs(&self, path: &std::path::Path) -> Result<bool> {
+        let p = read_export(path)?;
+        let now = self.settings();
+        let s = &p.settings;
+        let new_path = |theirs: &str, ours: &str| !theirs.trim().is_empty() && theirs != ours;
+        Ok((s.allow_commands && !now.allow_commands)
+            || new_path(&s.after_command, &now.after_command)
+            || new_path(&s.ytdlp_path, &now.ytdlp_path)
+            || new_path(&s.ffmpeg_path, &now.ffmpeg_path)
+            || new_path(&s.js_path, &now.js_path)
+            || p.queues.iter().any(|q| q.when_done > 0)
+            || p.downloads.iter().any(|r| runs_something(r.after)))
     }
 
     /// What a metered connection, battery power or full screen currently does to downloads.
@@ -1255,6 +1382,32 @@ impl Engine {
         true
     }
 
+    /// Gives a finished download the checksum it should have, and checks the file against it.
+    pub fn set_checksum(&self, id: u64, hash: String) -> bool {
+        let Some(item) = self.0.find(id) else { return false };
+        {
+            let mut r = item.rec.lock();
+            if r.status != Status::Completed || r.checksum_checking {
+                return false;
+            }
+            (r.checksum, r.checksum_source, r.checksum_ok) = (Some(hash), None, None);
+        }
+        item.touch();
+        self.0.mark_dirty();
+        verify_checksum(&self.0, &item);
+        true
+    }
+
+    /// Works out a finished file's SHA-256 off the UI thread; the answer comes as `Event::Hashed`.
+    pub fn hash_file(&self, id: u64) {
+        let Some(path) = self.file_path(id) else { return };
+        let inner = self.0.clone();
+        std::thread::spawn(move || {
+            let hash = util::file_sha256(&path).ok();
+            inner.push_event(Event::Hashed(hash));
+        });
+    }
+
     /// Sets a speed limit for these downloads (KB/s, 0 for none). Applies at once.
     pub fn set_speed_limit(&self, ids: &[u64], kbps: u64) {
         for id in ids {
@@ -1276,7 +1429,7 @@ impl Engine {
 
     /// Resumes every paused (stopped, unfinished) download.
     pub fn resume_all(&self) {
-        let ids: Vec<u64> = self
+        let paused: Vec<(Arc<Item>, Option<u64>)> = self
             .0
             .items
             .read()
@@ -1285,11 +1438,30 @@ impl Engine {
             .filter_map(|i| {
                 let r = i.rec.lock();
                 // One waiting for its own time keeps waiting.
-                (r.status == Status::Stopped && r.start_at.is_none()).then_some(r.id)
+                (r.status == Status::Stopped && r.start_at.is_none()).then(|| (i.clone(), r.queue_id))
             })
             .collect();
-        for id in ids {
-            self.0.start(id);
+        // Each queue takes only as many as it runs at once; the rest wait their turn in it.
+        let mut room: std::collections::HashMap<u64, usize> = self.0.queues.read().iter().map(|q| (q.id, q.max_concurrent.max(1))).collect();
+        for item in self.0.items.read().iter().filter(|i| i.is_running()) {
+            if let Some(free) = item.rec.lock().queue_id.and_then(|q| room.get_mut(&q)) {
+                *free = free.saturating_sub(1);
+            }
+        }
+        let mut waiting = std::collections::HashSet::new();
+        for (item, queue) in paused {
+            if let Some((q, free)) = queue.and_then(|q| room.get_mut(&q).map(|free| (q, free))) {
+                if *free == 0 {
+                    item.user_paused.store(false, Relaxed);
+                    waiting.insert(q);
+                    continue;
+                }
+                *free -= 1;
+            }
+            self.0.start(item.id);
+        }
+        for q in self.0.queues.write().iter_mut().filter(|q| waiting.contains(&q.id) && !q.active) {
+            (q.active, q.drain, q.ran, q.resumed) = (true, false, false, true);
         }
     }
 
@@ -1447,9 +1619,7 @@ impl Engine {
             inner.repaint();
             let res = async {
                 let path = fetch_installer(&inner.client, &installer, &sums).await?;
-                let all_users = std::env::current_exe()
-                    .map(|e| e.to_string_lossy().to_lowercase().contains("program files"))
-                    .unwrap_or(false);
+                let all_users = std::env::current_exe().ok().and_then(|e| e.parent().map(crate::win32::installed_for_all_users)).unwrap_or(false);
                 let mode = if all_users { "/ALLUSERS" } else { "/CURRENTUSER" };
                 std::process::Command::new(&path)
                     .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", mode, "/LAUNCH=1"])
@@ -1737,6 +1907,7 @@ impl Engine {
             speed_limit_kbps: 0,
             in_order: false,
             queue_id: o.queue_id,
+            queue_pos: None,
             headers: o.headers,
             validator: None,
             checksum_lookup: o.checksum.is_none() && o.find_checksum && inner.settings.read().find_checksums && web,
@@ -1906,32 +2077,15 @@ impl Engine {
             rm
         };
         self.0.generation.fetch_add(1, Relaxed);
-        if self.0.settings.read().keep_history {
-            let now = util::now_unix();
-            let mut history = self.0.history.lock();
-            for item in &removed {
-                let r = item.rec.lock();
-                history.push(HistoryEntry {
-                    id: r.id,
-                    url: r.url.clone(),
-                    file_name: r.file_name.clone(),
-                    save_dir: r.save_dir.clone(),
-                    size: r.total_size,
-                    completed_at: r.completed_at.filter(|_| r.status == Status::Completed),
-                    removed_at: now,
-                });
-            }
-            let extra = history.len().saturating_sub(HISTORY_MAX);
-            history.drain(..extra);
-        }
+        self.0.remember(&removed);
         for item in removed {
             if let Some(t) = item.task.lock().as_ref() {
                 t.cancel();
             }
             if delete_files {
-                let (path, work) = {
+                let (path, work, stream) = {
                     let r = item.rec.lock();
-                    (r.path(), r.video.is_some().then(|| video::work_dir(&r)))
+                    (r.path(), r.video.is_some().then(|| video::work_dir(&r)), r.stream.is_some())
                 };
                 let item = item.clone();
                 let permanently = self.0.settings.read().delete_permanently;
@@ -1953,6 +2107,15 @@ impl Engine {
                     };
                     if ours {
                         let _ = util::delete_file(&path, permanently);
+                    }
+                    // A stream's separate picture and sound, or its .mp4 in the making.
+                    if stream {
+                        for part in ["video.part", "audio.part", "mp4.part"] {
+                            let part = streams::sibling(&path, part);
+                            if part.is_file() {
+                                let _ = util::delete_file(&part, permanently);
+                            }
+                        }
                     }
                     if let Some(work) = work {
                         // Unfinished pieces go where deleted files go, as the dialog says.
@@ -2035,11 +2198,57 @@ impl Engine {
         }
     }
 
+    /// Whether a download waits its turn in a queue, so it can be moved within it: not one
+    /// that is running, paused by hand, failed or finished.
+    pub fn can_move_in_queue(&self, id: u64) -> bool {
+        self.0.find(id).is_some_and(|i| {
+            let r = i.rec.lock();
+            r.queue_id.is_some() && r.status == Status::Stopped && !i.is_running() && !i.user_paused()
+        })
+    }
+
+    /// Moves an unfinished download earlier or later among those waiting in its queue.
+    pub fn move_in_queue(&self, id: u64, to: crate::model::QueueMove) {
+        use crate::model::QueueMove;
+        let items = self.0.items.read();
+        let Some(queue) = items.iter().find(|i| i.id == id).and_then(|i| i.rec.lock().queue_id) else { return };
+        let mut members: Vec<(i64, u64, &Arc<Item>)> = items
+            .iter()
+            .filter(|i| !i.is_running() && !i.user_paused())
+            .filter_map(|i| {
+                let r = i.rec.lock();
+                (r.queue_id == Some(queue) && r.status == Status::Stopped).then(|| (r.queue_key(), i.id, i))
+            })
+            .collect();
+        members.sort_by_key(|m| (m.0, m.1));
+        let Some(from) = members.iter().position(|m| m.1 == id) else { return };
+        let at = match to {
+            QueueMove::Next => 0,
+            QueueMove::Earlier => from.saturating_sub(1),
+            QueueMove::Later => (from + 1).min(members.len() - 1),
+        };
+        if at == from {
+            return;
+        }
+        // Numbered from just before the first, so ones added later still come after them all.
+        let first = members[0].0 - members.len() as i64;
+        let moved = members.remove(from);
+        members.insert(at, moved);
+        for (n, (_, _, item)) in members.iter().enumerate() {
+            item.rec.lock().queue_pos = Some(first + n as i64);
+            item.touch();
+        }
+        self.0.mark_dirty();
+    }
+
     pub fn set_queue(&self, ids: &[u64], queue: Option<u64>) {
         let wanted: std::collections::HashSet<u64> = ids.iter().copied().collect();
         for item in self.0.items.read().iter().filter(|i| wanted.contains(&i.id)) {
             {
                 let mut r = item.rec.lock();
+                if r.queue_id != queue {
+                    r.queue_pos = None;
+                }
                 r.queue_id = queue;
                 // A queue has its own times.
                 if queue.is_some() {
@@ -2065,7 +2274,7 @@ impl Engine {
             e.max_concurrent = q.max_concurrent.max(1);
             e.schedule = q.schedule.clone();
             e.speed_limit_kbps = q.speed_limit_kbps;
-            e.when_done = q.when_done.min(2);
+            e.when_done = q.when_done.min(3);
             e.finish_at = q.finish_at;
         }
         self.0.sync_queue_limits();
@@ -2082,6 +2291,8 @@ impl Engine {
             let mut r = item.rec.lock();
             if r.queue_id == Some(id) {
                 r.queue_id = Some(MAIN_QUEUE);
+                // A place set by hand was a place in the queue that is gone.
+                r.queue_pos = None;
             }
         }
         self.0.sync_queue_limits();
@@ -2586,29 +2797,35 @@ impl Inner {
                 matches!(r.status, Status::Failed(_)).then(|| (i.id, r.url.clone(), r.file_name.clone()))
             })
             .collect();
-        let Some((_, url, _)) = failed.first().cloned() else { return };
-        let Ok(u) = url::Url::parse(&url) else { return };
-        let (Some(host), Some(port)) = (u.host_str().map(str::to_string), u.port_or_known_default()) else { return };
+        // Each server answers for its own downloads: one that stays down holds back no others.
+        let mut servers: std::collections::HashMap<(String, u16), Vec<(u64, String)>> = Default::default();
+        for (id, url, name) in failed {
+            let Ok(u) = url::Url::parse(&url) else { continue };
+            let (Some(host), Some(port)) = (u.host_str().map(str::to_string), u.port_or_known_default()) else { continue };
+            servers.entry((host, port)).or_default().push((id, name));
+        }
+        if servers.is_empty() {
+            return;
+        }
         self.net_probe.store(true, Relaxed);
         let inner = self.clone();
         self.rt.spawn(async move {
-            let ok = matches!(
-                tokio::time::timeout(Duration::from_secs(4), crate::proxy::connect(&host, port)).await,
-                Ok(Ok(_))
-            );
-            if ok {
-                let mut names = Vec::new();
-                for (id, _, name) in failed {
-                    if let Some(item) = inner.find(id) {
-                        if item.net_failed.swap(false, Relaxed) {
-                            inner.start(id);
-                            names.push(name);
-                        }
+            let answered = futures_util::future::join_all(servers.into_iter().map(|((host, port), waiting)| async move {
+                let ok = matches!(tokio::time::timeout(Duration::from_secs(4), crate::proxy::connect(&host, port)).await, Ok(Ok(_)));
+                if ok { waiting } else { Vec::new() }
+            }))
+            .await;
+            let mut names = Vec::new();
+            for (id, name) in answered.into_iter().flatten() {
+                if let Some(item) = inner.find(id) {
+                    if item.net_failed.swap(false, Relaxed) {
+                        inner.start(id);
+                        names.push(name);
                     }
                 }
-                if !names.is_empty() {
-                    inner.push_event(Event::NetworkResumed { names });
-                }
+            }
+            if !names.is_empty() {
+                inner.push_event(Event::NetworkResumed { names });
             }
             inner.net_probe.store(false, Relaxed);
         });
@@ -2756,6 +2973,18 @@ fn short_error(e: &anyhow::Error) -> String {
 impl Inner {
     /// Whether a link from the browser extension may start without the dialog: the setting is
     /// on and the link isn't in the list already (`integration::accept`).
+    /// The queues the extension offers for "Download later", as JSON.
+    pub(crate) fn queues_json(&self) -> String {
+        let list: Vec<serde_json::Value> = self.queues.read().iter().map(|q| serde_json::json!({"id": q.id, "name": q.display_name()})).collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// Whether "Download later" can add this link without asking: a queue there is, and a
+    /// link not already in the list.
+    pub(crate) fn may_add_later(&self, url: &str, queue: u64) -> bool {
+        self.queues.read().iter().any(|q| q.id == queue) && !self.items.read().iter().any(|i| i.rec.lock().url == url)
+    }
+
     pub(crate) fn may_start_silently(&self, url: &str) -> bool {
         self.settings.read().silent_start && !self.items.read().iter().any(|i| i.rec.lock().url == url)
     }
@@ -2782,6 +3011,7 @@ impl Inner {
                 unchecked: Vec::new(),
                 title: String::new(),
                 cli: Some(add.clone()),
+                later: None,
             };
             let mut ask = Vec::new();
             for url in urls {
@@ -2880,6 +3110,7 @@ impl Inner {
             rec.start_at = None;
         }
         item.user_paused.store(false, Relaxed);
+        item.space_needed.store(0, Relaxed);
         let token = CancellationToken::new();
         *task = Some(token.clone());
         item.running.store(true, Relaxed);
@@ -2912,6 +3143,7 @@ impl Inner {
             q.active = true;
             q.ran = false;
             q.drain = false;
+            q.resumed = false;
         }
         for item in self.items.read().iter() {
             if item.rec.lock().queue_id == Some(id) {
@@ -2967,7 +3199,7 @@ impl Inner {
                 .iter()
                 .filter(|i| i.rec.lock().queue_id == Some(qid))
                 .collect();
-            members.sort_by_key(|i| (i.rec.lock().added_at, i.id));
+            members.sort_by_key(|i| (i.rec.lock().queue_key(), i.id));
             let running = members.iter().filter(|i| i.is_running()).count();
             let candidates: Vec<u64> = members
                 .iter()
@@ -2977,6 +3209,10 @@ impl Inner {
                 .map(|i| i.id)
                 .collect();
             if running == 0 && candidates.is_empty() {
+                // One is waiting for its automatic retry: the queue isn't done yet.
+                if members.iter().any(|i| i.retry_at().is_some()) {
+                    continue;
+                }
                 // Paused by hand part-way: the queue stops, but it hasn't finished, so nothing is
                 // announced and its "when done" action doesn't run.
                 if members.iter().any(|i| i.user_paused() && i.rec.lock().status == Status::Stopped) {
@@ -2988,6 +3224,9 @@ impl Inner {
                 let mut then = 0;
                 if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == qid) {
                     q.active = false;
+                    if q.resumed {
+                        continue;
+                    }
                     then = if q.ran { q.when_done } else { 0 };
                 }
                 self.push_event(Event::QueueFinished(name, then));
@@ -3008,8 +3247,12 @@ impl Inner {
                 if free == 0 {
                     break;
                 }
+                let Some(item) = self.find(id) else { continue };
+                let need = item.space_needed.load(Relaxed);
+                if need > 0 && crate::win32::disk_free(&item.rec.lock().save_dir).is_some_and(|f| f < need) {
+                    continue;
+                }
                 if per_site > 0 {
-                    let Some(item) = self.find(id) else { continue };
                     let count = busy.entry(site_of(&item.rec.lock().url)).or_insert(0);
                     if *count >= per_site {
                         continue;
@@ -3097,6 +3340,29 @@ impl Inner {
         }
     }
 
+    /// Puts downloads that left the list into History, if that is kept.
+    fn remember(&self, removed: &[Arc<Item>]) {
+        if !self.settings.read().keep_history {
+            return;
+        }
+        let now = util::now_unix();
+        let mut history = self.history.lock();
+        for item in removed {
+            let r = item.rec.lock();
+            history.push(HistoryEntry {
+                id: r.id,
+                url: r.url.clone(),
+                file_name: r.file_name.clone(),
+                save_dir: r.save_dir.clone(),
+                size: r.total_size,
+                completed_at: r.completed_at.filter(|_| r.status == Status::Completed),
+                removed_at: now,
+            });
+        }
+        let extra = history.len().saturating_sub(HISTORY_MAX);
+        history.drain(..extra);
+    }
+
     /// Removes finished downloads older than `auto_clear_days` from the list (files are kept).
     fn tick_cleanup(&self) {
         let days = self.settings.read().auto_clear_days;
@@ -3104,40 +3370,71 @@ impl Inner {
             return;
         }
         let cutoff = util::now_unix() - days as i64 * 86_400;
-        let removed = {
+        let removed: Vec<Arc<Item>> = {
             let mut items = self.items.write();
-            let before = items.len();
-            items.retain(|i| {
+            let (old, keep) = items.drain(..).partition(|i| {
                 let r = i.rec.lock();
-                !(r.status == Status::Completed && r.completed_at.is_some_and(|t| t < cutoff))
+                r.status == Status::Completed && r.completed_at.is_some_and(|t| t < cutoff)
             });
-            before - items.len()
+            *items = keep;
+            old
         };
-        if removed > 0 {
-            crate::perf::note(&format!("auto-cleanup removed {removed} finished downloads"));
+        if !removed.is_empty() {
+            self.remember(&removed);
+            crate::perf::note(&format!("auto-cleanup removed {} finished downloads", removed.len()));
             self.generation.fetch_add(1, Relaxed);
             self.mark_dirty();
         }
     }
 
     fn tick_schedule(self: &Arc<Self>) {
-        use chrono::{Datelike, Local, Timelike};
-        let now = Local::now();
+        self.tick_schedule_at(chrono::Local::now());
+    }
+
+    fn tick_schedule_at(self: &Arc<Self>, now: chrono::DateTime<chrono::Local>) {
+        use chrono::{Datelike, Local, TimeZone, Timelike};
         let key = now.timestamp() / 60;
         let day = now.weekday().num_days_from_monday() as usize;
         let hm = (now.hour() as u8, now.minute() as u8);
+        // The minutes slept through since the last look, newest first (a week is plenty).
+        let seen = self.schedule_seen.swap(key, Relaxed);
+        let missed: Vec<(usize, (u8, u8))> = if seen > 0 {
+            ((seen + 1).max(key - 8 * 24 * 60)..key)
+                .rev()
+                .filter_map(|m| Local.timestamp_opt(m * 60, 0).single())
+                .map(|t| (t.weekday().num_days_from_monday() as usize, (t.hour() as u8, t.minute() as u8)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut to_start = Vec::new();
         let mut to_stop = Vec::new();
         for q in self.queues.write().iter_mut() {
             let s = &q.schedule;
-            if !s.enabled || !s.days[day] {
+            if !s.enabled {
                 continue;
             }
-            if hm == (s.start_h, s.start_m) && q.last_start_key != Some(key) {
+            if s.days[day] && hm == (s.start_h, s.start_m) && q.last_start_key != Some(key) {
                 q.last_start_key = Some(key);
                 to_start.push((q.id, q.display_name().to_string()));
             }
-            if s.stop_enabled && hm == (s.stop_h, s.stop_m) && q.last_stop_key != Some(key) {
+            // A stop time the PC slept through still stops the queue, unless a later start
+            // time passed as well.
+            let slept_past_stop = q.active
+                && s.stop_enabled
+                && missed
+                    .iter()
+                    .find_map(|&(d, t)| {
+                        if s.days[d] && t == (s.start_h, s.start_m) {
+                            Some(false)
+                        } else {
+                            (s.stops_on(d) && t == (s.stop_h, s.stop_m)).then_some(true)
+                        }
+                    })
+                    .unwrap_or(false);
+            let stops_now = s.stop_enabled && s.stops_on(day) && hm == (s.stop_h, s.stop_m);
+            let starts_now = s.days[day] && hm == (s.start_h, s.start_m);
+            if (stops_now || slept_past_stop && !starts_now) && q.last_stop_key != Some(key) {
                 q.last_stop_key = Some(key);
                 to_stop.push((q.id, q.display_name().to_string()));
             }
@@ -3264,6 +3561,10 @@ async fn tick_loop(inner: Arc<Inner>) {
         if n % 120 == 6 {
             inner.tick_cleanup();
         }
+        if n % 120 == 12 {
+            let inner = inner.clone();
+            tokio::task::spawn_blocking(move || inner.tick_backup());
+        }
         if n % 20 == 1 {
             inner.tick_pace();
         }
@@ -3347,11 +3648,15 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
         let (size, resumable) = crate::ftp::probe(&u).await?;
         return Ok(ProbeInfo { size, resumable, file_name: util::filename_from_url(url).map(|n| util::sanitize_filename(&n)), checksum: None, validator: None, page: false, playlist: false });
     }
-    let resp = with_headers(client.get(url), headers, url)
+    let mut resp = with_headers(client.get(url), headers, url)
         .header(RANGE, "bytes=0-0")
         .send()
         .await
         .context("connection failed")?;
+    // An empty file has no first byte to give: ask again for the whole of it.
+    if resp.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+        resp = with_headers(client.get(url), headers, url).send().await.context("connection failed")?;
+    }
     let status = resp.status();
     if status == StatusCode::TOO_MANY_REQUESTS || status == StatusCode::SERVICE_UNAVAILABLE {
         return Err(Throttled(status, retry_after(resp.headers())).into());
@@ -3362,8 +3667,8 @@ pub async fn probe(client: &reqwest::Client, url: &str, headers: &Headers) -> Re
     let headers = resp.headers();
     let cd_name = headers
         .get(CONTENT_DISPOSITION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(util::parse_content_disposition);
+        .map(|v| util::header_text(v.as_bytes()))
+        .and_then(|v| util::parse_content_disposition(&v));
     let url_name = util::filename_from_url(resp.url().as_str());
     let (size, resumable) = if status == StatusCode::PARTIAL_CONTENT {
         let total = headers
@@ -3676,7 +3981,14 @@ fn inside(folder: &std::path::Path, entry: &str) -> Option<PathBuf> {
     for c in std::path::Path::new(&entry.replace('\\', "/")).components() {
         match c {
             Component::Normal(part) => {
-                out.push(part);
+                // A colon would write into a hidden NTFS stream of an empty file, and Windows
+                // refuses the other marks: they become "_".
+                let part = part.to_string_lossy();
+                if part.contains(['<', '>', ':', '"', '|', '?', '*']) || part.chars().any(char::is_control) {
+                    out.push(util::sanitize_filename(&part));
+                } else {
+                    out.push(&*part);
+                }
                 any = true;
             }
             Component::CurDir => {}
@@ -3697,9 +4009,16 @@ fn sevenz_error(what: &str, e: sevenz_rust2::Error) -> anyhow::Error {
 /// Writes one archive entry's bytes to `out`, making its folders, with the archive's Mark of
 /// the Web if it had one.
 fn write_entry(out: &std::path::Path, data: &mut dyn std::io::Read, mark: Option<&[u8]>) -> Result<()> {
+    let mut out = out.to_path_buf();
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
+        // Two entries that end up with one name are both kept.
+        if out.is_file() {
+            let name = out.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            out = dir.join(util::unique_name(dir, &name, |_| false));
+        }
     }
+    let out = out.as_path();
     let mut w = std::fs::File::create(out).with_context(|| format!("cannot create {}", out.display()))?;
     std::io::copy(data, &mut w).with_context(|| format!("cannot unpack {}", out.display()))?;
     if let Some(mark) = mark {
@@ -3969,7 +4288,11 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
             Err(e) if is_disk_full(&e) => {
                 // Not a failure: it can continue once there's space. Paused, with a warning.
                 rec.status = Status::Stopped;
-                Some(Event::DiskFull { free: crate::win32::disk_free(&rec.save_dir).unwrap_or(0) })
+                let free = crate::win32::disk_free(&rec.save_dir).unwrap_or(0);
+                // A queue leaves it alone until there is room, instead of starting it again at once.
+                let left = rec.total_size.map_or(0, |t| t.saturating_sub(if rec.resumable { rec.downloaded() } else { 0 }));
+                item.space_needed.store((left + DISK_RESERVE).max(free + 64 * 1024 * 1024), Relaxed);
+                Some(Event::DiskFull { free })
             }
             Err(e) => {
                 let msg = short_error(&e);

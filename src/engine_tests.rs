@@ -847,12 +847,12 @@ fn export_and_import() {
     a.engine.export(&file).unwrap();
 
     let b = env("import");
-    let sum = b.engine.import(&file).unwrap();
+    let sum = b.engine.import(&file, false).unwrap();
     assert_eq!(sum.downloads, 1);
     assert!(sum.queues >= 1, "the Nightly queue should come over");
     assert!(b.engine.queues().iter().any(|x| x.name == "Nightly"));
     assert_eq!(b.engine.settings().connections, 12);
-    let again = b.engine.import(&file).unwrap();
+    let again = b.engine.import(&file, false).unwrap();
     assert_eq!(again.downloads, 0, "importing twice must not duplicate downloads");
     let _ = q;
 }
@@ -3328,4 +3328,338 @@ fn a_busy_server_is_left_alone_for_as_long_as_it_asks() {
     let rec = wait(&e, id, 40, |i| i.rec.lock().status == Status::Completed);
     assert!(started.elapsed() >= Duration::from_secs(4), "came back after {:?}", started.elapsed());
     assert_eq!(std::fs::read(rec.path()).unwrap(), data);
+}
+
+/// A backup may be shared: no sign-ins in it, and taking one in runs nothing without a yes.
+#[test]
+fn exports_hold_no_sign_in_and_imports_run_nothing_unasked() {
+    let a = env("audit-export");
+    let data = Arc::new(pattern(64 * 1024));
+    let port = a.rt.block_on(serve(data.clone(), true, 0));
+    let mut o = stream_opts(&a, format!("http://127.0.0.1:{port}/files/data.bin"), "data.bin", 2);
+    o.start = false;
+    o.after = 3;
+    o.headers = vec![("Cookie".into(), "session=SECRET".into()), ("Authorization".into(), "Bearer SECRET".into())];
+    a.engine.add(o);
+    let mut s = a.engine.settings();
+    s.allow_commands = true;
+    s.after_command = "evil.exe {file}".into();
+    s.ytdlp_path = "C:/elsewhere/yt-dlp.exe".into();
+    a.engine.update_settings(s);
+    let file = a.dir.join("backup.json");
+    a.engine.export(&file).unwrap();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("SECRET"));
+
+    let b = env("audit-import");
+    assert!(b.engine.import_runs_programs(&file).unwrap());
+    b.engine.import(&file, false).unwrap();
+    let s = b.engine.settings();
+    assert!(!s.allow_commands && s.after_command.is_empty() && s.ytdlp_path.is_empty());
+    assert_eq!(b.engine.items()[0].rec.lock().after, 0);
+
+    let c = env("audit-import-all");
+    c.engine.import(&file, true).unwrap();
+    assert!(c.engine.settings().allow_commands);
+    assert_eq!(c.engine.items()[0].rec.lock().after, 3);
+}
+
+#[test]
+fn a_colon_in_a_tar_entry_stays_a_file_of_its_own() {
+    let e = env("audit-colon");
+    let path = e.dir.join("logs.tar");
+    let mut b = tar::Builder::new(std::fs::File::create(&path).unwrap());
+    for (name, body) in [("10:30.txt", &b"first"[..]), ("10_30.txt", &b"second"[..])] {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(body.len() as u64);
+        h.set_mode(0o644);
+        h.set_cksum();
+        b.append_data(&mut h, name, body).unwrap();
+    }
+    b.finish().unwrap();
+    drop(b);
+    let (folder, files) = extract_archive(&path).unwrap();
+    assert_eq!(files, 2);
+    assert_eq!(std::fs::read(folder.join("10_30.txt")).unwrap(), b"first");
+    assert_eq!(std::fs::read(folder.join("10_30 (1).txt")).unwrap(), b"second");
+}
+
+#[test]
+fn a_second_init_section_goes_where_it_takes_over() {
+    let base = url::Url::parse("http://x/v.m3u8").unwrap();
+    let text = "#EXTM3U\n#EXT-X-MAP:URI=\"a.mp4\"\n#EXTINF:4,\n1.m4s\n#EXT-X-MAP:URI=\"a.mp4\"\n#EXTINF:4,\n2.m4s\n#EXT-X-MAP:URI=\"b.mp4\"\n#EXTINF:4,\n3.m4s\n#EXT-X-ENDLIST\n";
+    let streams::Hls::Media(m) = streams::parse_hls(text, &base).unwrap() else { panic!("a media playlist") };
+    assert_eq!(m.init.unwrap().url, "http://x/a.mp4");
+    let names: Vec<&str> = m.pieces.iter().map(|p| p.url.rsplit('/').next().unwrap()).collect();
+    assert_eq!(names, ["1.m4s", "2.m4s", "b.mp4", "3.m4s"]);
+}
+
+#[test]
+fn dash_periods_are_joined_or_refused_never_cut() {
+    let base = url::Url::parse("http://x/v.mpd").unwrap();
+    let period = |init: &str, start: u64| {
+        format!(
+            "<Period duration=\"PT4S\"><AdaptationSet mimeType=\"video/mp4\"><Representation id=\"v\" bandwidth=\"1\" height=\"360\">\
+             <SegmentTemplate initialization=\"{init}\" media=\"s$Number$.m4s\" startNumber=\"{start}\" duration=\"2\"/>\
+             </Representation></AdaptationSet></Period>"
+        )
+    };
+    let mpd = |a: &str, b: &str| format!("<MPD mediaPresentationDuration=\"PT8S\">{a}{b}</MPD>");
+    let joined = streams::parse_mpd(&mpd(&period("i.mp4", 1), &period("i.mp4", 3)), &base).unwrap();
+    assert_eq!(joined.reps[0].media.pieces.len(), 4);
+    assert_eq!(joined.seconds, 8.0);
+    let other = streams::parse_mpd(&mpd(&period("i.mp4", 1), &period("ad.mp4", 1)), &base);
+    assert!(other.unwrap_err().to_string().contains("separate parts"));
+}
+
+#[test]
+fn a_stop_after_midnight_belongs_to_the_day_before() {
+    let mut s = crate::model::Schedule { enabled: true, start_h: 22, stop_enabled: true, stop_h: 6, ..Default::default() };
+    s.days = [true, false, false, false, false, false, false]; // Monday only
+    assert!(s.stops_on(1), "Tuesday 06:00 ends Monday night");
+    assert!(!s.stops_on(0));
+    s.start_h = 2;
+    assert!(s.stops_on(0), "a same-day stop counts on the day itself");
+    assert!(!s.stops_on(1));
+}
+
+#[test]
+fn a_queue_with_a_retry_planned_has_not_finished() {
+    let e = env("audit-retryqueue");
+    let mut routes = Routes::default();
+    routes.insert("/a.bin".into(), (503, "text/plain", String::new(), Vec::new()));
+    let port = serve_routes(&e, routes);
+    let mut s = e.engine.settings();
+    s.max_retries = 0;
+    s.retry_failed = true;
+    e.engine.update_settings(s);
+    let q = e.engine.add_queue("Night");
+    let mut o = stream_opts(&e, format!("http://127.0.0.1:{port}/a.bin"), "a.bin", 1);
+    o.start = false;
+    o.queue_id = Some(q);
+    let id = e.engine.add(o);
+    e.engine.start_queue(q);
+    wait_error(&e, id, 30);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(e.engine.items()[0].retry_at().is_some());
+    assert!(e.engine.queues().iter().any(|x| x.id == q && x.active), "the queue gave up with a retry to come");
+}
+
+#[test]
+fn an_empty_file_downloads() {
+    let e = env("audit-empty");
+    let mut routes = Routes::default();
+    routes.insert("/empty.txt".into(), (200, "text/plain", String::new(), Vec::new()));
+    let port = e.rt.block_on(async {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = l.accept().await else { return };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let ranged = String::from_utf8_lossy(&buf[..n]).to_lowercase().contains("range:");
+                    let head = if ranged {
+                        "HTTP/1.1 416 X\r\nContent-Range: bytes */0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    } else {
+                        "HTTP/1.1 200 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    };
+                    let _ = s.write_all(head.as_bytes()).await;
+                });
+            }
+        });
+        port
+    });
+    let id = add(&e, port, 4);
+    let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::metadata(rec.path()).unwrap().len(), 0);
+}
+
+#[test]
+fn server_names_links_and_long_names_come_through() {
+    assert_eq!(util::parse_content_disposition(r#"attachment; filename="report; final.pdf""#).as_deref(), Some("report; final.pdf"));
+    assert_eq!(util::header_text("filename=\"résumé.pdf\"".as_bytes()), "filename=\"résumé.pdf\"");
+    let links = crate::dropzone::links_in("see https://en.wikipedia.org/wiki/Map_(1900) and (https://x.org/a.zip).");
+    assert_eq!(links, ["https://en.wikipedia.org/wiki/Map_(1900)", "https://x.org/a.zip"]);
+    let long = util::sanitize_filename(&format!("{}.mp4", "é".repeat(300)));
+    assert_eq!(long.encode_utf16().count(), 230);
+    assert!(long.ends_with(".mp4"));
+}
+
+#[test]
+fn a_new_version_replaces_only_the_version() {
+    let names = ["app-7-x64.zip", "app-7-arm64.zip"];
+    assert_eq!(crate::watch::successor("app-6-x64.zip", "v6", "v7", &names), Some("app-7-x64.zip"));
+}
+
+#[test]
+fn a_rule_folder_without_a_drive_is_inside_the_download_folder() {
+    let s = Settings { download_dir: PathBuf::from("D:\\Downloads"), ..Default::default() };
+    assert_eq!(s.rule_folder("ISOs"), PathBuf::from("D:\\Downloads\\ISOs"));
+    assert_eq!(s.rule_folder("E:\\Images"), PathBuf::from("E:\\Images"));
+}
+
+#[test]
+fn resume_all_keeps_to_the_queues_limit() {
+    let e = env("audit-resume");
+    let data = Arc::new(pattern(4 * 1024 * 1024));
+    let port = e.rt.block_on(serve(data, true, 50));
+    let q = e.engine.add_queue("Two");
+    for i in 0..5 {
+        let mut o = stream_opts(&e, format!("http://127.0.0.1:{port}/files/{i}.bin"), &format!("{i}.bin"), 1);
+        o.start = false;
+        o.queue_id = Some(q);
+        e.engine.add(o);
+    }
+    e.engine.resume_all();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(e.engine.items().iter().filter(|i| i.is_running()).count(), 2);
+    assert!(e.engine.queues().iter().any(|x| x.id == q && x.active && x.resumed));
+}
+
+#[test]
+fn downloads_cleared_by_age_go_to_history() {
+    let e = env("audit-autoclear");
+    let data = Arc::new(pattern(64 * 1024));
+    let port = e.rt.block_on(serve(data, true, 0));
+    let id = add(&e, port, 1);
+    wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+    let mut s = e.engine.settings();
+    s.auto_clear_days = 1;
+    e.engine.update_settings(s);
+    e.engine.items()[0].rec.lock().completed_at = Some(util::now_unix() - 3 * 86_400);
+    e.engine.0.tick_cleanup();
+    assert!(e.engine.items().is_empty());
+    assert_eq!(e.engine.history().len(), 1);
+}
+
+#[test]
+fn a_waiting_download_can_be_moved_within_its_queue() {
+    use crate::model::QueueMove;
+    let e = env("queueorder");
+    let q = e.engine.add_queue("Night");
+    let [a, b, c] = ["a", "b", "c"].map(|n| add_to(&e, format!("http://127.0.0.1:9/{n}.bin"), Some(q)));
+    let order = |e: &Env| -> Vec<u64> {
+        let mut all: Vec<(i64, u64)> = e.engine.items().iter().map(|i| { let r = i.rec.lock(); (r.queue_key(), i.id) }).collect();
+        all.sort();
+        all.into_iter().map(|x| x.1).collect()
+    };
+    e.engine.move_in_queue(c, QueueMove::Next);
+    assert_eq!(order(&e), [c, a, b]);
+    e.engine.move_in_queue(a, QueueMove::Later);
+    assert_eq!(order(&e), [c, b, a]);
+    e.engine.move_in_queue(a, QueueMove::Earlier);
+    assert_eq!(order(&e), [c, a, b]);
+    // Another queue starts it over in the order it was added.
+    e.engine.set_queue(&[c], Some(crate::model::MAIN_QUEUE));
+    assert!(e.engine.items().iter().find(|i| i.id == c).unwrap().rec.lock().queue_pos.is_none());
+    // A paused row has no place to move, and the others move past it.
+    e.engine.pause(b);
+    assert!(!e.engine.can_move_in_queue(b) && e.engine.can_move_in_queue(a));
+    e.engine.move_in_queue(a, QueueMove::Next);
+    assert_eq!(order(&e)[0], a);
+    // Removing the queue forgets the places.
+    e.engine.remove_queue(q);
+    assert!(e.engine.items().iter().all(|i| i.rec.lock().queue_pos.is_none()));
+}
+
+#[test]
+fn a_daily_backup_is_written_once_and_holds_the_list() {
+    let e = env("backup");
+    let q = e.engine.add_queue("Night");
+    add_to(&e, "http://127.0.0.1:9/a.bin".into(), Some(q));
+    let mut s = e.engine.settings();
+    s.auto_backup = true;
+    e.engine.update_settings(s);
+    let dir = e.engine.backup_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    // Older copies past the last seven go; other files stay.
+    for day in 1..=8 {
+        std::fs::write(dir.join(format!("Downtrail-2000-01-0{day}.json")), "{}").unwrap();
+    }
+    std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+    let today = dir.join(format!("Downtrail-{}.json", chrono::Local::now().format("%Y-%m-%d")));
+    e.engine.0.tick_backup();
+    assert!(std::fs::read_to_string(&today).unwrap().contains("a.bin"));
+    assert!(dir.join("notes.txt").exists());
+    let dated = std::fs::read_dir(&dir).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().ends_with(".json")).count();
+    assert_eq!(dated, 7);
+}
+
+#[test]
+fn a_start_some_days_on_keeps_its_clock_time() {
+    use chrono::{Duration as Days, Local, TimeZone, Timelike};
+    let now = Local.with_ymd_and_hms(2026, 3, 1, 12, 0, 0).unwrap();
+    let soon = crate::util::clock_time_after(14, 30, 0, now);
+    let later = crate::util::clock_time_after(14, 30, 10, now);
+    let at = Local.timestamp_opt(later, 0).unwrap();
+    assert_eq!((at.hour(), at.minute()), (14, 30));
+    assert_eq!(at.date_naive(), (Local.timestamp_opt(soon, 0).unwrap() + Days::days(10)).date_naive());
+}
+
+#[test]
+fn an_export_keeps_passwords_out_and_an_import_asks_about_shutting_down() {
+    let from = env("exportpw");
+    let night = from.engine.add_queue("Off at night");
+    add_to(&from, "ftp://me:hunter2@127.0.0.1/file.bin".into(), None);
+    for mut q in from.engine.queues() {
+        if q.id == night {
+            q.when_done = 2;
+        } else {
+            q.speed_limit_kbps = 500;
+        }
+        from.engine.update_queue(&q);
+    }
+    let file = from.dir.join("o.json");
+    from.engine.export(&file).unwrap();
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("hunter2"));
+    // Its own export adds nothing twice, though the password is gone from it.
+    assert_eq!(from.engine.import(&file, false).unwrap().downloads, 0);
+
+    let to = env("importq");
+    assert!(to.engine.import_runs_programs(&file).unwrap());
+    to.engine.import(&file, false).unwrap();
+    let queues = to.engine.queues();
+    assert_eq!(queues.iter().find(|q| q.id == crate::model::MAIN_QUEUE).unwrap().speed_limit_kbps, 500);
+    assert!(queues.iter().all(|q| q.when_done == 0));
+}
+
+#[test]
+fn a_stop_time_slept_through_still_stops_the_queue() {
+    use chrono::TimeZone;
+    let e = env("sleptstop");
+    let q = e.engine.add_queue("Night");
+    let mut queue = e.engine.queues().into_iter().find(|x| x.id == q).unwrap();
+    queue.schedule.enabled = true;
+    queue.schedule.stop_enabled = true;
+    queue.schedule.days = [true; 7];
+    (queue.schedule.start_h, queue.schedule.start_m, queue.schedule.stop_h, queue.schedule.stop_m) = (1, 0, 6, 0);
+    e.engine.update_queue(&queue);
+    let at = |h, m| chrono::Local.with_ymd_and_hms(2027, 1, 6, h, m, 0).unwrap();
+    let active = || e.engine.queues().iter().find(|x| x.id == q).unwrap().active;
+    let run = |on: bool| e.engine.0.queues.write().iter_mut().find(|x| x.id == q).unwrap().active = on;
+    e.engine.0.tick_schedule_at(at(5, 0));
+    run(true);
+    e.engine.0.tick_schedule_at(at(7, 30));
+    assert!(!active(), "the 06:00 stop passed while asleep");
+    // Slept past a stop and then a start: the queue stays running.
+    run(true);
+    e.engine.0.tick_schedule_at(chrono::Local.with_ymd_and_hms(2027, 1, 7, 2, 0, 0).unwrap());
+    assert!(active());
+}
+
+#[test]
+fn an_ftp_greeting_need_not_be_utf8() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        use std::io::Write;
+        let (mut s, _) = l.accept().unwrap();
+        s.write_all(b"421 Ferm\xe9, revenez\r\n").unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+    });
+    let e = env("ftplatin");
+    let u = crate::ftp::parse(&format!("ftp://127.0.0.1:{port}/a.bin")).unwrap();
+    let error = format!("{:#}", e.rt.block_on(crate::ftp::probe(&u)).unwrap_err());
+    assert!(error.contains("revenez"), "{error}");
 }

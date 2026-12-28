@@ -137,8 +137,16 @@ impl App {
             self.actions_left(ui, pal, cache);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
+                // The places are taken from the right; the controls are then made from the left,
+                // so Tab goes through them in the order they are seen.
+                let h = ui.available_height();
+                let mut caption = [Rect::NOTHING; 3];
                 if compact {
-                    self.window_controls(ui, pal, maximized);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for slot in &mut caption {
+                        *slot = ui.allocate_space(vec2(46.0, h)).1;
+                    }
+                    ui.spacing_mut().item_spacing.x = 2.0;
                     let (r, _) = ui.allocate_exact_size(vec2(9.0, 24.0), Sense::hover());
                     ui.painter().vline(r.center().x, r.y_range(), Stroke::new(1.0f32, pal.border));
                 } else {
@@ -149,29 +157,58 @@ impl App {
                 let tight = ui.available_width() < 300.0;
                 // Dialogs at the far end; the panel toggle, which changes the layout, beside
                 // the search box with a small gap between the two kinds.
-                if icon_button(ui, pal, Id::new("tb_settings"), Icon::Gear, tr("tb.settings_tip"), true, false).clicked() {
-                    self.actions.push(Action::OpenSettings);
-                }
-                // Keyboard shortcuts (also F1).
-                let keys_tip = format!("{} (F1)", tr("keys.title"));
-                if !tight && icon_button(ui, pal, Id::new("tb_keys"), Icon::Keyboard, &keys_tip, true, false).clicked() {
-                    self.actions.push(Action::ShowShortcuts);
-                }
-                if !tight && icon_button(ui, pal, Id::new("tb_queues"), Icon::Calendar, tr("tb.queues_tip"), true, false).clicked() {
-                    self.actions.push(Action::OpenQueues);
-                }
+                let slot = |ui: &mut Ui| ui.allocate_space(vec2(34.0, 34.0)).1;
+                let settings_at = slot(ui);
+                let keys_at = (!tight).then(|| slot(ui));
+                let queues_at = (!tight).then(|| slot(ui));
                 ui.add_space(8.0);
-                if icon_button(ui, pal, Id::new("tb_details"), Icon::Panel, tr("tb.details_tip"), true, self.details_open).clicked() {
-                    self.actions.push(Action::ToggleDetails);
-                }
+                let details_at = slot(ui);
                 ui.add_space(6.0);
+                let filter_at = slot(ui);
+                ui.add_space(6.0);
+                let search_at = ui.available_rect_before_wrap();
+                let within = |ui: &mut Ui, at: Rect, add: &mut dyn FnMut(&mut Ui)| {
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| add(ui));
+                };
+
+                within(ui, search_at, &mut |ui| self.search_box(ui, pal, cache));
                 // Filters (size, date added, site) and saved views, next to the search they refine.
                 let on = self.filter_bar || self.smart.is_active();
-                if icon_button(ui, pal, Id::new("tb_filter"), Icon::Filter, tr("tb.filter_tip"), true, on).clicked() {
-                    self.filter_bar = !self.filter_bar;
+                within(ui, filter_at, &mut |ui| {
+                    if icon_button(ui, pal, Id::new("tb_filter"), Icon::Filter, tr("tb.filter_tip"), true, on).clicked() {
+                        self.filter_bar = !self.filter_bar;
+                    }
+                });
+                let open = self.details_open;
+                within(ui, details_at, &mut |ui| {
+                    if icon_button(ui, pal, Id::new("tb_details"), Icon::Panel, tr("tb.details_tip"), true, open).clicked() {
+                        self.actions.push(Action::ToggleDetails);
+                    }
+                });
+                if let Some(at) = queues_at {
+                    within(ui, at, &mut |ui| {
+                        if icon_button(ui, pal, Id::new("tb_queues"), Icon::Calendar, tr("tb.queues_tip"), true, false).clicked() {
+                            self.actions.push(Action::OpenQueues);
+                        }
+                    });
                 }
-                ui.add_space(6.0);
-                self.search_box(ui, pal, cache);
+                if let Some(at) = keys_at {
+                    within(ui, at, &mut |ui| {
+                        // Keyboard shortcuts (also F1).
+                        let keys_tip = format!("{} (F1)", tr("keys.title"));
+                        if icon_button(ui, pal, Id::new("tb_keys"), Icon::Keyboard, &keys_tip, true, false).clicked() {
+                            self.actions.push(Action::ShowShortcuts);
+                        }
+                    });
+                }
+                within(ui, settings_at, &mut |ui| {
+                    if icon_button(ui, pal, Id::new("tb_settings"), Icon::Gear, tr("tb.settings_tip"), true, false).clicked() {
+                        self.actions.push(Action::OpenSettings);
+                    }
+                });
+                if compact {
+                    self.window_controls(ui, pal, maximized, caption);
+                }
             });
         });
     }
@@ -212,7 +249,17 @@ impl App {
         }
         // Right-click: everything, for a while. A greyed button keeps the menu, since during
         // a timed pause nothing is running and "resume now" lives here.
-        let pause = if can_pause { pause } else { ui.interact(pause.rect, Id::new("tb_pause_idle"), Sense::click()) };
+        // Greyed, it is still a stop for Tab (with its menu), so it needs its name and outline.
+        let pause = if can_pause {
+            pause
+        } else {
+            let idle = ui.interact(pause.rect, Id::new("tb_pause_idle"), Sense::click());
+            idle.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, pause_tip));
+            if idle.has_focus() {
+                widgets::focus_ring(ui.painter(), idle.rect.shrink(1.0), widgets::RADIUS, pal);
+            }
+            idle
+        };
         pause.context_menu(|ui| {
             ui.set_min_width(190.0);
             for (minutes, key) in crate::util::PAUSE_CHOICES {
@@ -239,6 +286,28 @@ impl App {
         self.bin_rect = Some(del.rect);
         if del.clicked() {
             self.actions.push(Action::Remove(ids.clone()));
+        }
+        // Right-click: clear what has finished, with nothing selected too.
+        let finished = cache.finished_ids();
+        if !finished.is_empty() {
+            // Greyed, it is still a stop for Tab (like Pause), so it needs its name and outline.
+            let del = if ids.is_empty() {
+                let idle = ui.interact(del.rect, Id::new("tb_delete_idle"), Sense::click());
+                idle.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("tb.delete_tip")));
+                if idle.has_focus() {
+                    widgets::focus_ring(ui.painter(), idle.rect.shrink(1.0), widgets::RADIUS, pal);
+                }
+                idle
+            } else {
+                del
+            };
+            del.context_menu(|ui| {
+                ui.set_min_width(190.0);
+                if ui.button(tr("menu.clear_finished")).clicked() {
+                    self.actions.push(Action::Remove(finished.clone()));
+                    ui.close_menu();
+                }
+            });
         }
 
         // Start (or stop) the queue in view: shown only while that does something, i.e. the
@@ -482,22 +551,20 @@ impl App {
         widgets::paint_text_font(p, at, Align2::LEFT_CENTER, &text, FontId::proportional(12.0), fade(col, a.max(0.05)), max_w).right()
     }
 
-    fn window_controls(&mut self, ui: &mut Ui, pal: &Palette, maximized: bool) {
+    /// `at`: the places of close, maximise and minimise.
+    fn window_controls(&mut self, ui: &mut Ui, pal: &Palette, maximized: bool, at: [Rect; 3]) {
         let ctx = ui.ctx().clone();
-        let h = ui.available_height();
         let buttons = [
-            ("close", Icon::Close, tr("win.close")),
+            ("min", Icon::Minimize, tr("win.minimize"), at[2]),
             (
                 "max",
                 if maximized { Icon::Restore } else { Icon::Maximize },
                 if maximized { tr("win.restore") } else { tr("win.maximize") },
+                at[1],
             ),
-            ("min", Icon::Minimize, tr("win.minimize")),
+            ("close", Icon::Close, tr("win.close"), at[0]),
         ];
-        let spacing = ui.spacing().item_spacing.x;
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (key, icon, tip) in buttons {
-            let (_, rect) = ui.allocate_space(vec2(46.0, h));
+        for (key, icon, tip, rect) in buttons {
             let id = Id::new(("winctl", key));
             let resp = ui.interact(rect, id, Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
@@ -531,7 +598,6 @@ impl App {
                 }
             }
         }
-        ui.spacing_mut().item_spacing.x = spacing;
     }
 
     /// Compact mode only: a thin border and resize edges, since the OS frame is gone.
@@ -641,6 +707,9 @@ impl App {
             let h = anim::bool_anim(ui.ctx(), Id::new(("sb_h", key)), resp.hovered(), 18.0);
             if h > 0.01 {
                 ui.painter().rect_filled(area, widgets::RADIUS, fade(pal.row_hover, h * 1.8));
+            }
+            if resp.has_focus() {
+                widgets::focus_ring(ui.painter(), area.shrink(2.0), widgets::RADIUS, pal);
             }
             resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip)
         };
@@ -794,7 +863,12 @@ impl App {
         }
         // "Then: shut down" while that's armed in the tray menu; click to cancel.
         let after = super::tray::after_done();
-        let after_text = (after != 0).then(|| format!("{}  ×", if after == 2 { tr("sb.after_shutdown") } else { tr("sb.after_sleep") }));
+        let after_key = match after {
+            2 => "sb.after_shutdown",
+            3 => "sb.after_hibernate",
+            _ => "sb.after_sleep",
+        };
+        let after_text = (after != 0).then(|| format!("{}  ×", tr(after_key)));
         if let Some((text, a)) = self.sb_fade(&ctx, "after", after_text) {
             let g = galley(text, fade(pal.warning, a));
             let x0 = anim::smooth(&ctx, Id::new("sb_x_after"), rx - g.size().x, 14.0);

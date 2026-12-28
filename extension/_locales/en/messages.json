@@ -95,5 +95,13 @@
   "optVideoButtonSub": { "message": "It sits beside the player, never over it, in the page's own colours." },
   "cmdSendPage": { "message": "Send this page's links to Downtrail" },
   "cmdCapture": { "message": "Turn download capture on or off" },
-  "optHow6": { "message": "Press *Alt+Shift+L* to send a page's links, or *Alt+Shift+K* to turn capture on or off. The browser's extension shortcuts page can change both keys." }
+  "optHow6": { "message": "Press *Alt+Shift+L* to send a page's links, or *Alt+Shift+K* to turn capture on or off. The browser's extension shortcuts page can change both keys." },
+
+  "menuLater": { "message": "Download later with Downtrail" },
+  "popLater": { "message": "Download later" },
+  "popLaterQueue": { "message": "Queue" },
+  "popNeverHere": { "message": "Never capture on this site" },
+  "toastQueued": { "message": "Added to the queue" },
+  "toastSiteOff": { "message": "Downloads from $1 stay in the browser", "description": "$1: the site's address" },
+  "toastSiteOn": { "message": "Downloads from $1 go to Downtrail again", "description": "$1: the site's address" }
 }

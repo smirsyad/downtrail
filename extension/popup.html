@@ -166,6 +166,27 @@
       .skip[hidden] {
         display: none;
       }
+      .later {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .later .btn {
+        padding: 6px 12px;
+        font-size: 12px;
+      }
+      .later select {
+        flex: 1;
+        min-width: 0;
+        font-size: 12px;
+      }
+      .later[hidden],
+      .site[hidden] {
+        display: none;
+      }
+      .site {
+        margin-top: 10px;
+      }
     </style>
   </head>
   <body>
@@ -195,6 +216,12 @@
         </button>
       </div>
       <button id="skipNext" class="btn skip" type="button" aria-pressed="false"></button>
+      <div id="siteRow" class="row site" hidden>
+        <div class="sub" data-i18n="popNeverHere"></div>
+        <button id="neverHere" class="switch" role="switch" aria-checked="false" data-i18n-aria="popNeverHere">
+          <span class="knob"></span>
+        </button>
+      </div>
     </section>
 
     <section class="card anim" style="--i: 2">
@@ -206,6 +233,10 @@
           <svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         </button>
       </form>
+      <div id="laterRow" class="later" hidden>
+        <button id="laterBtn" class="btn" type="button" data-i18n="popLater"></button>
+        <select id="laterQueue" class="field" data-i18n-aria="popLaterQueue" hidden></select>
+      </div>
     </section>
 
     <section id="videos" class="card videos anim" style="--i: 3" aria-live="polite">

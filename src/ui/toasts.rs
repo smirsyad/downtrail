@@ -35,6 +35,8 @@ pub enum ToastAction {
     WhatsNew,
     /// Download the newer version of a watched download.
     GetNewer(u64),
+    /// Copy the SHA-256 that was worked out after something else had been copied.
+    CopyHash,
 }
 
 struct Toast {

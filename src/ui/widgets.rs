@@ -166,7 +166,9 @@ pub fn named_slider<N: egui::emath::Numeric>(
     let step = if span <= 5.0 { 0.05 } else if lo >= 50.0 { 10.0 } else { 1.0 };
     let steps = (span / step).round() as usize;
     paint_slider(ui, pal, &s, ((value.to_f64() - lo) / span) as f32, if steps <= 10 { steps } else { 0 });
-    let v = number_field(ui, pal, value, range, step, 48.0, name, number);
+    // The one short range is the animation speed, a multiplier.
+    let off = if span <= 5.0 { format!("{:.2}×", value.to_f64()) } else { format!("{:.0}", value.to_f64()) };
+    let v = number_field_as(ui, pal, value, range, step, 48.0, name, &off, number);
     s.union(v)
 }
 
@@ -705,13 +707,22 @@ pub fn line_rail(ui: &mut Ui, pal: &Palette, id: Id, options: &[&str], icons: &[
     changed
 }
 
-/// Toggle chip.
+/// One of several choices, of which one is picked.
 pub fn chip(ui: &mut Ui, pal: &Palette, id: Id, text: &str, selected: bool) -> Response {
+    chip_as(ui, pal, id, text, selected, egui::WidgetType::RadioButton)
+}
+
+/// A chip that is on or off by itself (a weekday).
+pub fn toggle_chip(ui: &mut Ui, pal: &Palette, id: Id, text: &str, selected: bool) -> Response {
+    chip_as(ui, pal, id, text, selected, egui::WidgetType::Checkbox)
+}
+
+fn chip_as(ui: &mut Ui, pal: &Palette, id: Id, text: &str, selected: bool, kind: egui::WidgetType) -> Response {
     let font = if selected { semi(12.0) } else { FontId::proportional(12.0) };
     let w = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), pal.text).size().x + 24.0;
     let (rect, _) = ui.allocate_exact_size(vec2(w.max(44.0), 28.0), Sense::hover());
     let resp = ui.interact(rect, id, Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, selected, text));
+    resp.widget_info(|| egui::WidgetInfo::selected(kind, true, selected, text));
     let ctx = ui.ctx();
     let s = anim::bool_anim(ctx, id.with("s"), selected, 14.0);
     let h = anim::bool_anim(ctx, id.with("h"), resp.hovered(), 16.0);
@@ -1121,6 +1132,26 @@ pub fn number_field<N: egui::emath::Numeric>(
     name: &str,
     cfg: impl FnOnce(egui::DragValue) -> egui::DragValue,
 ) -> Response {
+    let v = value.to_f64();
+    let off = if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.2}") };
+    number_field_as(ui, pal, value, range, step, value_w, name, &off, cfg)
+}
+
+/// `number_field`, saying what a greyed one reads. egui's number box takes keyboard focus even
+/// when greyed and then drops it, which sends Tab back to the start, so a greyed field shows
+/// `off` as plain text instead.
+#[allow(clippy::too_many_arguments)]
+pub fn number_field_as<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    pal: &Palette,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+    value_w: f32,
+    name: &str,
+    off: &str,
+    cfg: impl FnOnce(egui::DragValue) -> egui::DragValue,
+) -> Response {
     const H: f32 = 30.0;
     let cell = if value_w < 40.0 { 22.0 } else { 28.0 };
     let (rect, place) = ui.allocate_exact_size(vec2(value_w + 2.0 * cell, H), Sense::hover());
@@ -1171,8 +1202,12 @@ pub fn number_field<N: egui::emath::Numeric>(
         w.bg_stroke = Stroke::NONE;
         w.expansion = 0.0;
     }
-    let mut field = child.put(inner.shrink(2.0), cfg(egui::DragValue::new(value).range(range)));
-    let focused = field.has_focus();
+    let mut field = if enabled {
+        child.put(inner.shrink(2.0), cfg(egui::DragValue::new(value).range(range)))
+    } else {
+        child.put(inner.shrink(2.0), egui::Label::new(off).selectable(false))
+    };
+    let focused = enabled && field.has_focus();
     let p = ui.painter();
     if focused {
         p.rect_filled(Rect::from_min_max(pos2(inner.left(), inner.bottom() - 5.0), pos2(inner.right(), inner.bottom() - 2.0)), 0.0, pal.accent);
@@ -1748,6 +1783,22 @@ pub fn friendly_error(raw: &str) -> String {
             }
         }
         None => raw.to_string(),
+    }
+}
+
+/// Call last inside a scroll area's contents: when the keyboard moves focus to a control
+/// there that is out of view, the area scrolls to it.
+pub fn follow_focus(ui: &Ui) {
+    let Some(id) = ui.memory(|m| m.focused()) else { return };
+    let key = ui.id().with("follow_focus");
+    if ui.data(|d| d.get_temp::<Id>(key)) == Some(id) {
+        return;
+    }
+    // A control not seen yet is tried again next frame.
+    let Some(r) = ui.ctx().read_response(id) else { return };
+    ui.data_mut(|d| d.insert_temp(key, id));
+    if r.layer_id == ui.layer_id() && ui.min_rect().contains(r.rect.center()) {
+        ui.scroll_to_rect(r.rect.expand(8.0), None);
     }
 }
 

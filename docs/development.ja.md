@@ -7,6 +7,7 @@
 ```sh
 cargo run --release
 cargo test
+node scripts/check.js   # すべて：cargo test に加え、拡張機能と翻訳のチェック
 ```
 
 既定の MSVC ツールチェーン（Visual Studio Build Tools をインストール済み）なら追加の設定は不要です。`x86_64-pc-windows-gnu` ツールチェーンでは、MinGW-w64 をインストールし（例：`winget install BrechtSanders.WinLibs.POSIX.MSVCRT`）、[.cargo/config.example.toml](../.cargo/config.example.toml) を `.cargo/config.toml` にコピーしてパスを記入してください。

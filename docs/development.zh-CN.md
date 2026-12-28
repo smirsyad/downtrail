@@ -7,6 +7,7 @@
 ```sh
 cargo run --release
 cargo test
+node scripts/check.js   # 全部检查：cargo test 以及扩展和翻译检查
 ```
 
 使用默认的 MSVC 工具链（已安装 Visual Studio Build Tools）时无需额外配置。使用 `x86_64-pc-windows-gnu` 工具链时，请安装 MinGW-w64（例如 `winget install BrechtSanders.WinLibs.POSIX.MSVCRT`），将 [.cargo/config.example.toml](../.cargo/config.example.toml) 复制为 `.cargo/config.toml` 并填写路径。
