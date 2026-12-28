@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Moving through the sidebar with the keyboard outlines the whole row again, instead of showing four dots at its corners.
+- A queue's start and stop button can be reached from the keyboard: Tab to the queue, then Tab once more.
+- In the Queues heading, Tab reaches + before the gear, in the order they are shown.
+
 ## 0.5.6 (2026-12-27)
 
 ### Changed

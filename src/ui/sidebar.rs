@@ -361,7 +361,9 @@ impl App {
             painter.rect_filled(rect, super::widgets::RADIUS, fade(pal.row_hover, hover * 1.6 * alpha));
         }
         if resp.has_focus() {
-            super::widgets::focus_ring(&painter, rect.shrink(1.0), super::widgets::RADIUS, pal);
+            // The ring is drawn 4 px outside what it is given, and the row clips to itself (for
+            // the fold animation): given the row itself, only its corners would show.
+            super::widgets::focus_ring(&painter, rect.shrink(4.0), super::widgets::RADIUS - 2.0, pal);
         }
         // Narrow window: icon centred, label and count fold away (the tooltip names it).
         let n = self.nav_narrow;
@@ -426,8 +428,12 @@ impl App {
         )
         .expand(3.0 * bump);
 
-        // A queue that can start or stop: a round button takes the count's place on hover.
-        let toggle_a = anim::bool_anim(&ctx, id.with("qbtn"), item.queue_toggle.is_some() && (resp.hovered() || ctx.rect_contains_pointer(ui.layer_id(), rect)) && wide > 0.5, 16.0);
+        // A queue that can start or stop: a button takes the count's place on hover, or while the
+        // keyboard is on the row or on the button itself (Tab goes from the row to it).
+        let qbtn_id = id.with("qbtn_hit");
+        let at_keys = widgets::keyboard_nav() && (resp.has_focus() || ctx.memory(|m| m.has_focus(qbtn_id)));
+        let at_pointer = resp.hovered() || ctx.rect_contains_pointer(ui.layer_id(), rect);
+        let toggle_a = anim::bool_anim(&ctx, id.with("qbtn"), item.queue_toggle.is_some() && (at_pointer || at_keys) && wide > 0.5, 16.0);
         // Where the right-hand things start: the count pill, or the button while it shows.
         let right_edge = pill.left().min(egui::lerp(pill.left()..=rect.right() - 34.0, toggle_a));
         // The label gets all the room up to the count pill.
@@ -456,7 +462,7 @@ impl App {
                 let c = pos2(rect.right() - 20.0, rect.center().y);
                 let br = Rect::from_center_size(c, vec2(26.0, 26.0));
                 let tip = trf(if running { "tb.stop_queue_tip" } else { "tb.start_queue_tip" }, &[("name", &item.label)]);
-                let b = ui.interact(br, id.with("qbtn_hit"), Sense::click()).on_hover_text(&tip).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let b = ui.interact(br, qbtn_id, Sense::click()).on_hover_text(&tip).on_hover_cursor(egui::CursorIcon::PointingHand);
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &tip));
                 let bh = anim::bool_anim(&ctx, id.with("qbtn_h"), b.hovered(), 20.0);
                 let a = toggle_a * alpha;
@@ -465,6 +471,11 @@ impl App {
                 painter.rect_stroke(plate, widgets::RADIUS, egui::Stroke::new(1.0f32, fade(lerp_color(pal.border, pal.accent, bh), a)), egui::StrokeKind::Inside);
                 let icon = if running { Icon::QueueStop } else { Icon::QueuePlay };
                 widgets::paint_icon_anim(&painter, c, 13.0, icon, fade(lerp_color(pal.text, pal.on_accent, bh), a), bh, 0.0);
+                if b.has_focus() {
+                    // Inside the row's clip, like the row's own ring.
+                    widgets::focus_ring(&painter, br.shrink(2.0), widgets::RADIUS, pal);
+                }
+                // Enter and Space count as a click on the focused button.
                 if b.clicked() {
                     self.actions.push(if running { Action::StopQueue(qid) } else { Action::StartQueue(qid) });
                 }
@@ -573,9 +584,7 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
         draw(painter, br.center(), h, lerp_color(pal.text_faint, pal.accent, h));
         resp.on_hover_text(tip).clicked()
     };
-    let gear = action_tip.is_some_and(|tip| {
-        button(r.right() - 12.0, tip, "gear", &|p, c, h, col| super::widgets::paint_icon_anim(p, c, 12.0, Icon::Gear, col, h, 0.0))
-    });
+    // Left to right, which is also the order Tab reaches them in.
     let plus = add_tip.is_some_and(|tip| {
         button(r.right() - 36.0, tip, "add", &|p, c, h, col| {
             // The plus turns a quarter on hover, like the Add button's.
@@ -586,6 +595,9 @@ fn section(ui: &mut Ui, pal: &Palette, title: &str, action_tip: Option<&str>, ad
             p.line_segment([rot(-5.0, 0.0), rot(5.0, 0.0)], st);
             p.line_segment([rot(0.0, -5.0), rot(0.0, 5.0)], st);
         })
+    });
+    let gear = action_tip.is_some_and(|tip| {
+        button(r.right() - 12.0, tip, "gear", &|p, c, h, col| super::widgets::paint_icon_anim(p, c, 12.0, Icon::Gear, col, h, 0.0))
     });
     (gear, plus, toggled)
 }
