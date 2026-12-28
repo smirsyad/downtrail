@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+- Downtrail for Android can notify you when a download finishes or fails on the PC, also while the app is closed. Turn it on in the app's settings.
+- Downtrail for Android finds the PC again when the router has given it a new address, without pairing again.
+
 ## 0.6.0 (2026-12-29)
 
 ### New

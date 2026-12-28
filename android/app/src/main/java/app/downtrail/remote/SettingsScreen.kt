@@ -43,6 +43,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onTheme: (Int) -> Unit,
     onPermissions: () -> Unit,
+    notify: Boolean,
+    onNotify: (Boolean) -> Unit,
     onForget: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -63,6 +65,13 @@ fun SettingsScreen(
                 state.address?.let { Info(R.string.address, it) }
                 Spacer(Modifier.height(10.dp))
                 Unpair(onForget)
+
+                Section(R.string.notifications)
+                StopChoice(
+                    listOf(stringResource(R.string.notify_off), stringResource(R.string.notify_on)),
+                    if (notify) 1 else 0, { onNotify(it == 1) }, Modifier.padding(top = 6.dp),
+                )
+                Text(stringResource(R.string.notify_note), Modifier.padding(top = 8.dp), color = p.faint, fontSize = 13.sp)
             }
 
             Section(R.string.appearance)

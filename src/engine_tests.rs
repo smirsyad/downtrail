@@ -3812,6 +3812,48 @@ fn a_phone_request_that_is_wrong_is_refused() {
 }
 
 #[test]
+fn a_waiting_phone_hears_only_of_what_finished_or_failed() {
+    let e = env("phone_news");
+    let (port, tls, cancel) = phone_listener(&e);
+    let (code, _) = pairing_code(&e);
+    let token = phone_ask(&e, port, &tls, phone_pair(&code)).1["token"].as_str().unwrap().to_string();
+    let id = add_to(&e, "http://user:hunter2@files.example.org/news.bin".into(), None);
+    let news = e.engine.phone_news();
+    assert_eq!((news["done"].as_array().unwrap().len(), news["failed"].as_array().unwrap().len()), (0, 0));
+
+    let item = e.engine.items().into_iter().find(|i| i.id == id).unwrap();
+    item.rec.lock().status = Status::Failed("cannot write C:\\Users\\Someone\\news.bin: full".into());
+    let failed = e.engine.phone_news();
+    assert_eq!(failed["failed"][0]["error"], "cannot write (file): full");
+
+    let mut stream = e.rt.block_on(phone_send(port, &tls, phone_get("/news", &token)));
+    let got = e.rt.block_on(async {
+        let mut got = String::new();
+        let mut chunk = [0u8; 4096];
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !got.contains("news.bin") {
+                let n = stream.read(&mut chunk).await.unwrap();
+                assert!(n > 0, "closed early: {got}");
+                got.push_str(&String::from_utf8_lossy(&chunk[..n]));
+            }
+        })
+        .await
+        .expect("no news");
+        got
+    });
+    assert!(got.contains("event: news") && !got.contains("hunter2"), "{got}");
+
+    let mut rec = item.rec.lock();
+    rec.status = Status::Completed;
+    rec.completed_at = Some(crate::util::now_unix() - 2 * 24 * 3600);
+    drop(rec);
+    assert_eq!(e.engine.phone_news()["done"].as_array().unwrap().len(), 0, "old news");
+    item.rec.lock().completed_at = Some(crate::util::now_unix());
+    assert_eq!(e.engine.phone_news()["done"][0]["name"], "news.bin");
+    cancel.cancel();
+}
+
+#[test]
 fn a_phone_hears_of_changes_until_it_is_removed() {
     let e = env("phone_events");
     let (port, tls, cancel) = phone_listener(&e);

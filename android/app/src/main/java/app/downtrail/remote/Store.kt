@@ -62,6 +62,11 @@ class Store(context: Context) {
             .apply()
     }
 
+    /** The PC was found at a new address. Nothing is kept if the phone has been unpaired. */
+    fun moved(hosts: List<String>) {
+        if (prefs.contains("token")) prefs.edit().putString("hosts", hosts.joinToString(",")).apply()
+    }
+
     fun saveList(text: String, at: Long) = prefs.edit().putString("list", text).putLong("listAt", at).apply()
 
     fun lastList(): Pair<Snapshot, Long>? {

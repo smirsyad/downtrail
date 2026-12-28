@@ -50,6 +50,43 @@ class ProtocolTest {
     }
 
     @Test
+    fun onlyNewsNotSeenBeforeIsTold() {
+        fun news(done: String, failed: String) = News.parse("""{"v":1,"pc":"DESK","done":[$done],"failed":[$failed]}""")
+        val first = news("""{"id":1,"name":"a.zip","at":100}""", "")
+        // Turning notifications on tells nothing of what was already there.
+        assertEquals(emptyList<NewsItem>(), first.fresh(null))
+        val seen = first.items.map { it.key }.toSet()
+        val next = news(
+            """{"id":1,"name":"a.zip","at":100}""",
+            """{"id":2,"name":"b.iso","error":"The server said no"}""",
+        )
+        assertEquals(listOf("b.iso"), next.fresh(seen).map { it.name })
+        assertEquals("The server said no", next.fresh(seen)[0].error)
+        // Downloaded again, it finishes at another time.
+        assertEquals(1, news("""{"id":1,"name":"a.zip","at":200}""", "").fresh(seen).size)
+    }
+
+    @Test
+    fun aPcThatIsOffIsAskedLessAndLess() {
+        assertEquals(listOf(2L, 4L, 8L, 16L), (0..3).map(::retryAfter))
+        assertEquals(300L, retryAfter(20))
+        assertEquals(300L, retryAfter(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun onlyAHomeNetworkIsSearched() {
+        val around = neighbours("192.168.1.23")
+        assertEquals(253, around.size)
+        assertEquals("192.168.1.1", around.first())
+        assertEquals(false, "192.168.1.23" in around)
+        assertEquals(253, neighbours("172.20.4.4").size)
+        // A carrier's or a public address, or no address at all.
+        for (other in listOf("100.72.1.2", "8.8.8.8", "172.32.0.1", "fe80::1", "")) {
+            assertEquals(other, emptyList<String>(), neighbours(other))
+        }
+    }
+
+    @Test
     fun aLinkIsFoundInSharedText() {
         assertEquals("https://x.org/a.zip?k=1", firstLink("Look: https://x.org/a.zip?k=1."))
         assertNull(firstLink("no link here"))

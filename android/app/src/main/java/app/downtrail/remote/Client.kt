@@ -31,8 +31,12 @@ class Pin(private val fingerprint: String) : X509TrustManager {
 }
 
 /** Talks to one PC, over the address of its list that answers. */
-class Client(private val hosts: List<String>, private val port: Int, fingerprint: String, private val token: String?) {
+class Client(hosts: List<String>, private val port: Int, fingerprint: String, private val token: String?) {
     private val sockets = SSLContext.getInstance("TLS").apply { init(null, arrayOf(Pin(fingerprint)), SecureRandom()) }.socketFactory
+
+    /** Where the PC may be, the likeliest first. */
+    @Volatile
+    var hosts = hosts
 
     @Volatile
     private var good: String? = null
@@ -70,6 +74,14 @@ class Client(private val hosts: List<String>, private val port: Int, fingerprint
             }
         }
         throw failure ?: IOException("no address")
+    }
+
+    /** Looks for the PC among [candidates] and remembers where it is. */
+    fun search(candidates: List<String>): String? {
+        val found = findPinned(candidates, port, sockets) ?: return null
+        good = found
+        hosts = (listOf(found) + hosts).distinct().take(8)
+        return found
     }
 
     private fun answer(c: HttpURLConnection): String {
@@ -110,16 +122,19 @@ class Client(private val hosts: List<String>, private val port: Int, fingerprint
     }
 
     /** Calls [onList] with each list until the connection ends. Blocks; [stop] ends it. */
-    fun events(onList: (String) -> Unit) {
-        // The PC says something at least every 15 seconds.
-        val c = connect("/events") { readTimeout = 40000 }
+    // The PC says something at least every 15 seconds.
+    fun events(onList: (String) -> Unit) = follow("/events", 40_000, onList)
+
+    /** Follows a stream of the PC's, giving up after [quietMs] without a word from it. */
+    fun follow(path: String, quietMs: Int, onData: (String) -> Unit) {
+        val c = connect(path) { readTimeout = quietMs }
         stream = c
         try {
             if (c.responseCode != 200) answer(c)
             c.inputStream.bufferedReader().use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
-                    if (line.startsWith("data: ")) onList(line.substring(6))
+                    if (line.startsWith("data: ")) onData(line.substring(6))
                 }
             }
         } finally {

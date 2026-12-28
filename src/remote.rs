@@ -10,6 +10,8 @@
 //!   POST /pair    {"v":1,"code":"…","name":"…"} -> {"v":1,"token":"…","id":"…","pc":"…"}
 //!   GET  /list    Authorization: Bearer <token>  -> the list (android/fixtures/list.json)
 //!   GET  /events  the same list as server-sent events, one each time it changes
+//!   GET  /news    server-sent events for a phone that isn't showing the list: only what
+//!                 finished in the last day and what failed, one each time that changes
 //!   POST /add     {"v":1,"url":"…","queue":1,"later":false} -> {"added":true,"id":7}, or
 //!                 {"added":false,"asked":true} when the PC has to be asked about the link
 //!   POST /action  {"v":1,"id":7,"do":"pause"|"resume"|"retry"|"remove"}  (files stay)
@@ -545,6 +547,31 @@ impl Engine {
         Ok(json!({"v": VERSION, "ok": true}))
     }
 
+    /// What a phone that isn't showing the list is told: the downloads that finished in the
+    /// last day and those that failed, the newest 50 of each. A failure that will be retried
+    /// by itself isn't one yet. The phone keeps what it has seen, so what happened while it
+    /// was away is still new to it.
+    pub(crate) fn phone_news(&self) -> Value {
+        let since = crate::util::now_unix() - 24 * 3600;
+        let (mut done, mut failed) = (Vec::new(), Vec::new());
+        for item in self.items().iter().rev() {
+            let retrying = item.retry_at().is_some();
+            let r = item.rec.lock();
+            match &r.status {
+                Status::Completed if done.len() < 50 => {
+                    if let Some(at) = r.completed_at.filter(|at| *at >= since) {
+                        done.push(json!({"id": r.id, "name": r.file_name, "at": at}));
+                    }
+                }
+                Status::Failed(why) if !retrying && failed.len() < 50 => {
+                    failed.push(json!({"id": r.id, "name": r.file_name, "error": scrubbed(why)}));
+                }
+                _ => {}
+            }
+        }
+        json!({"v": VERSION, "pc": pc_name(), "done": done, "failed": failed})
+    }
+
     /// The list as the phone gets it. No cookies, headers, sign-ins or full addresses: only the
     /// site's name, and the last two folders of where the file goes.
     pub(crate) fn phone_list(&self) -> Value {
@@ -905,7 +932,15 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(engine: &Engine, peer: IpAddr
     };
     let done = match (r.method.as_str(), r.path.as_str()) {
         ("GET", "/list") => return reply(sock, "200 OK", &engine.phone_list()).await,
-        ("GET", "/events") => return events(engine, &phone, sock).await,
+        ("GET", "/events") => {
+            let list = || engine.phone_list();
+            return events(engine, &phone, sock, phone.id.clone(), "list", 15, list).await;
+        }
+        ("GET", "/news") => {
+            // A comment only every 30 seconds: a waiting phone should be woken seldom.
+            let news = || engine.phone_news();
+            return events(engine, &phone, sock, format!("{}/news", phone.id), "news", 30, news).await;
+        }
         ("POST", path @ ("/add" | "/action" | "/queue" | "/pause")) => {
             let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
             if body["v"].as_u64() != Some(1) {
@@ -930,12 +965,21 @@ fn flooded(phone: &Phone) -> bool {
     phone.fails.lock().values().map(|(n, _)| n).sum::<u32>() > MAX_FAILS_ALL
 }
 
-/// Server-sent events: the whole list whenever it changes (looked at every second), and a
-/// comment now and then so both ends notice a lost connection.
-async fn events<S: AsyncWrite + Unpin>(engine: &Engine, phone: &Paired, sock: &mut S) -> std::io::Result<()> {
-    // One stream a phone: a new one ends the one before.
+/// Server-sent events: what `make` gives, sent as `event` whenever it changes (looked at
+/// every second), and a comment after `quiet_for` unchanged seconds so both ends notice a
+/// lost connection.
+async fn events<S: AsyncWrite + Unpin>(
+    engine: &Engine,
+    phone: &Paired,
+    sock: &mut S,
+    key: String,
+    event: &str,
+    quiet_for: u32,
+    make: impl Fn() -> Value,
+) -> std::io::Result<()> {
+    // One stream of a kind for each phone: a new one ends the one before.
     let mine = CancellationToken::new();
-    if let Some(old) = engine.phone().streams.lock().insert(phone.id.clone(), mine.clone()) {
+    if let Some(old) = engine.phone().streams.lock().insert(key, mine.clone()) {
         old.cancel();
     }
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
@@ -943,15 +987,15 @@ async fn events<S: AsyncWrite + Unpin>(engine: &Engine, phone: &Paired, sock: &m
     let mut last = String::new();
     let mut quiet = 0u32;
     while !mine.is_cancelled() && engine.paired_with(&phone.token).is_some() {
-        let now = engine.phone_list().to_string();
+        let now = make().to_string();
         let out = if now != last {
             quiet = 0;
-            let out = format!("event: list\ndata: {now}\n\n");
+            let out = format!("event: {event}\ndata: {now}\n\n");
             last = now;
             Some(out)
         } else {
             quiet += 1;
-            (quiet % 15 == 0).then(|| ": still here\n\n".to_string())
+            (quiet % quiet_for == 0).then(|| ": still here\n\n".to_string())
         };
         if let Some(out) = out {
             tokio::time::timeout(REQUEST_TIME, async {

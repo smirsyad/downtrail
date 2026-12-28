@@ -133,6 +133,8 @@ fun App(
     onForget: () -> Unit,
     onTheme: (Int) -> Unit,
     onPermissions: () -> Unit,
+    notify: Boolean,
+    onNotify: (Boolean) -> Unit,
     onMessageShown: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -154,7 +156,7 @@ fun App(
             enter = slideInHorizontally(tween(280)) { it } + fadeIn(tween(200)),
             exit = slideOutHorizontally(tween(240)) { it } + fadeOut(tween(240)),
         ) {
-            SettingsScreen(state, allowed, { settings = false }, onTheme, onPermissions) {
+            SettingsScreen(state, allowed, { settings = false }, onTheme, onPermissions, notify, onNotify) {
                 settings = false
                 onForget()
             }

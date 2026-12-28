@@ -82,13 +82,16 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
         val pc = client ?: return
         watching?.cancel()
         watching = viewModelScope.launch(Dispatchers.IO) {
+            var searched: String? = null
             while (isActive && client === pc) {
+                var heard = false
                 try {
                     var saved = 0L
                     pc.events { text ->
                         if (!isActive) return@events
                         val list = runCatching { Snapshot.parse(text) }.getOrNull() ?: return@events
                         val now = System.currentTimeMillis()
+                        heard = true
                         state.update { it.copy(list = list, live = true, asOf = now, address = pc.address) }
                         // Kept for while the PC is away; not on every tick.
                         if (now - saved > 5000) {
@@ -103,6 +106,8 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (isActive) {
                     state.update { it.copy(live = false) }
+                    // Nothing came at all: the router may have given the PC a new address.
+                    if (!heard) searched = lookAround(getApplication(), pc, searched)
                     delay(3000)
                 }
             }
@@ -126,6 +131,7 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
         client = null
         paired = null
         store.forget()
+        NotifyService.set(getApplication(), false)
         state.update { UiState(message = message, shared = it.shared, theme = it.theme) }
     }
 

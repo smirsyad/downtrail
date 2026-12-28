@@ -22,6 +22,12 @@ class LiveTest {
 
         val token = Client(link.hosts, link.port, link.fingerprint, null).pair(link.code, "Kotlin test")
         val pc = Client(link.hosts, link.port, link.fingerprint, token)
+
+        // A phone that has the wrong address finds the PC by its certificate.
+        val moved = Client(listOf("127.0.0.9"), link.port, link.fingerprint, token)
+        assertEquals("127.0.0.1", moved.search(listOf("127.0.0.2", "127.0.0.1")))
+        moved.list()
+        assertEquals(null, wrong.search(listOf("127.0.0.1")))
         val id = pc.add(file, null, false).getLong("id")
 
         var seen = ""
@@ -38,6 +44,16 @@ class LiveTest {
         watcher.join(20000)
         pc.stop()
         assertEquals("done", seen)
+
+        // What the notification service reads.
+        var told: News? = null
+        runCatching {
+            pc.follow("/news", 20_000) { text ->
+                told = News.parse(text)
+                pc.stop()
+            }
+        }
+        assertEquals(1, told!!.items.count { it.id == id && !it.failed })
 
         assertEquals(409, assertThrows(Refused::class.java) { pc.add(file, null, false) }.status)
         pc.action(id, "remove")

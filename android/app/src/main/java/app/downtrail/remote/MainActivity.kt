@@ -1,6 +1,7 @@
 package app.downtrail.remote
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -31,8 +32,31 @@ class MainActivity : ComponentActivity() {
         if (!localNetwork()) model.say(R.string.local_network) else model.start()
     }
 
+    private var notify by mutableStateOf(false)
+
+    private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) turnNotify(true) else model.say(R.string.notify_refused)
+    }
+
+    private fun chooseNotify(on: Boolean) {
+        val manager = getSystemService(NotificationManager::class.java)
+        when {
+            !on -> turnNotify(false)
+            Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS) ->
+                askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            !manager.areNotificationsEnabled() -> model.say(R.string.notify_refused)
+            else -> turnNotify(true)
+        }
+    }
+
+    private fun turnNotify(on: Boolean) {
+        NotifyService.set(this, on)
+        notify = on
+    }
+
     private fun look() {
         allowed = Allowed(granted(Manifest.permission.CAMERA), localNetwork())
+        notify = NotifyService.wanted(this)
     }
 
     /** The app's own page in the phone's settings, where permissions are changed. */
@@ -91,6 +115,8 @@ class MainActivity : ComponentActivity() {
                     onForget = { model.unpair() },
                     onTheme = model::theme,
                     onPermissions = ::openPermissions,
+                    notify = notify,
+                    onNotify = ::chooseNotify,
                     onMessageShown = { model.say(null) },
                 )
             }
@@ -119,6 +145,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.start()
+        // Picks the watching up again if Android had ended it.
+        NotifyService.start(this)
     }
 
     override fun onStop() {
