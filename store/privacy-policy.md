@@ -1,6 +1,6 @@
 # Downtrail privacy policy
 
-**Effective date:** 26 December 2026
+**Effective date:** 28 December 2026
 
 This policy covers the Downtrail browser extension and the Downtrail desktop app.
 
@@ -19,7 +19,7 @@ When you send a link to Downtrail (by clicking a captured download, using the ri
 
 When you choose “Download all links on this page…”, the extension reads the link addresses on that page and sends the ones matching your file types. When it sends links from a page (a captured download, “Download link with Downtrail” or “Download all links on this page…”), it also looks on that page for the checksum shown next to each link or on a line naming its file, and sends only those checksums, so the app can check the finished files. It does not send anything else from the page. When you open the extension's popup on a web page, it looks at the addresses of the video files and streams (HLS and DASH playlists) that page plays, to list them in the popup; they stay there unless you click Download, which sends that one address to the app. “Send this page’s video” sends the address of the page you are on. It appears only when the app reports that the video pack is on. To place its “Download video” button, the extension also looks for video players on the web pages you visit and reads the page’s background and text colours; nothing leaves the browser unless you click the button, which sends that video’s address or the page’s address to the app. You can turn the button off in the extension’s settings.
 
-The extension stores its settings in your browser’s local storage: the app port, whether capture is on, file types, the size threshold, excluded sites and the cookie-sharing choice.
+The extension stores its settings in your browser’s local storage: the app port, whether capture is on, file types, the size threshold, excluded sites and the cookie-sharing choice, and the names of the app’s queues, for “Download later”.
 
 ## What the app does with it
 
@@ -33,7 +33,7 @@ The app also keeps, on your computer only:
 - on each finished file, a note that it came from the internet with the link it came from and the page that link was on, as browsers do (Windows’ “Mark of the Web”), so Windows can check the file before it runs. It stays with the file; the file’s Properties → Unblock removes it;
 - if you turn on “Offer to download copied links”, a look at text you copy in other apps, to offer the links in it. The text is checked on your computer and not stored or sent anywhere. If you turn on the Ctrl+Alt+D shortcut, pressing it also reads the text you last copied, to put its links in the New download window.
 
-If you use **Export** (Settings → General), the app writes your download list, queues, settings and usage counts to the file you choose. Downloads that haven’t finished may include their site cookies in that file, so keep it private.
+If you use **Export** (Settings → General), the app writes your download list, queues, settings and usage counts to the file you choose. With **Back up automatically** on, it writes a copy each day on your computer and keeps the last 7. Passwords written into links, sign-in cookies and authorization headers are left out.
 
 ## Finding checksums
 
