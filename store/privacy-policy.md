@@ -1,12 +1,12 @@
 # Downtrail privacy policy
 
-**Effective date:** 28 December 2026
+**Effective date:** 29 December 2026
 
-This policy covers the Downtrail browser extension and the Downtrail desktop app.
+This policy covers the Downtrail browser extension, the Downtrail desktop app and Downtrail for Android.
 
 ## Summary
 
-Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads (you can turn both off), and, only if you turn on the optional video pack, to download its programs from GitHub. If you use a proxy, the app’s web requests go through it. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
+Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads (you can turn both off), and, only if you turn on the optional video pack, to download its programs from GitHub. If you use a proxy, the app’s web requests go through it. Only if you turn on “Control from your phone”, the app also answers the phones you pair with it, on your local network. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
 
 ## What the extension handles
 

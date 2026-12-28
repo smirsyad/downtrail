@@ -215,17 +215,30 @@ async fn passive_port(c: &mut Control) -> Result<u16> {
         }
     }
     let text = c.expect("PASV", &[227]).await?;
-    let inner = text.split('(').nth(1).and_then(|s| s.split(')').next()).unwrap_or("");
-    let nums: Vec<u16> = inner.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+    pasv_port(&text).ok_or_else(|| anyhow!("FTP server sent an unreadable passive-mode reply"))
+}
+
+/// The port in "(h1,h2,h3,h4,p1,p2)": each of the six is one byte.
+fn pasv_port(text: &str) -> Option<u16> {
+    let inner = text.split('(').nth(1)?.split(')').next()?;
+    let nums: Vec<u8> = inner.split(',').map(|s| s.trim().parse().ok()).collect::<Option<_>>()?;
     match nums.as_slice() {
-        [_, _, _, _, p1, p2] => Ok(p1 * 256 + p2),
-        _ => bail!("FTP server sent an unreadable passive-mode reply"),
+        [_, _, _, _, p1, p2] => Some(u16::from_be_bytes([*p1, *p2])),
+        _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passive_replies() {
+        assert_eq!(pasv_port("227 Entering Passive Mode (10,0,0,1,19,136)."), Some(5000));
+        assert_eq!(pasv_port("227 (10,0,0,1,999,1)"), None);
+        assert_eq!(pasv_port("227 (10,0,0,1,x,1,2)"), None);
+        assert_eq!(pasv_port("227 nothing"), None);
+    }
 
     #[test]
     fn links() {

@@ -60,7 +60,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Result<Cli
             "--autostart" => {}
             // `downtrail:open` from the browser extension: just start (or show) Downtrail.
             _ if crate::autostart::is_app_link(&s) => {}
-            _ if s.starts_with("http://") || s.starts_with("https://") || crate::ftp::is_ftp(&s) => cli.links.extend(crate::dropzone::links_in(&s)),
+            _ if is_link(&s) => cli.links.extend(crate::dropzone::links_in(&s)),
             // A misspelt option must not be passed over.
             _ if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => {
@@ -71,8 +71,16 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Result<Cli
             }
         }
     }
-    cli.links.dedup();
+    // Each link once, wherever it was repeated.
+    let mut seen = std::collections::HashSet::new();
+    cli.links.retain(|l| seen.insert(l.clone()));
     Ok(cli)
+}
+
+/// A link given on its own, in any case ("HTTPS://" as some programs write it).
+fn is_link(arg: &str) -> bool {
+    let lower = arg.to_ascii_lowercase();
+    ["http://", "https://", "ftp://"].iter().any(|scheme| lower.starts_with(scheme))
 }
 
 /// Kept beside the download list. The running app only takes `CliAdd` from a request that
@@ -112,6 +120,12 @@ mod tests {
         assert_eq!(cli.add.folder.as_deref(), Some(Path::new(r"C:\here\out")));
         assert_eq!((cli.add.name.as_deref(), cli.add.queue.as_deref(), cli.add.connections), (Some("b.zip"), Some("Nightly"), Some(4)));
         assert_eq!(run(&["--pause-all"]).unwrap().command, Some(command::PAUSE_ALL));
+    }
+
+    #[test]
+    fn links_in_any_case_each_once() {
+        let cli = run(&["HTTPS://x.org/a.zip", "http://x.org/b.zip", "HTTPS://x.org/a.zip"]).unwrap();
+        assert_eq!(cli.links, ["HTTPS://x.org/a.zip", "http://x.org/b.zip"]);
     }
 
     #[test]

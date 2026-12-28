@@ -1,6 +1,6 @@
 [package]
 name = "downtrail"
-version = "0.5.7"
+version = "0.6.0"
 edition = "2021"
 description = "Downtrail - a fast multi-connection download manager with a fully animated UI"
 license = "MIT"
@@ -42,6 +42,10 @@ sevenz-rust2 = { version = "0.27.0", default-features = false, features = ["defl
 quick-xml = "0.37"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+ring = "0.17.14"
+qrcode = { version = "0.15.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"

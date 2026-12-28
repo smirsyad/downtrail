@@ -108,13 +108,13 @@
       </header>
 
       <h1>Privacy policy</h1>
-      <p class="date">Effective date: 28 December 2026</p>
+      <p class="date">Effective date: 29 December 2026</p>
 
-      <p>This policy covers the Downtrail browser extension and the Downtrail desktop app.</p>
+      <p>This policy covers the Downtrail browser extension, the Downtrail desktop app and Downtrail for Android.</p>
 
       <h2>Summary</h2>
       <p class="summary">
-        Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads (you can turn both off), and, only if you turn on the optional video pack, to download its programs from GitHub. If you use a proxy, the app’s web requests go through it. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
+        Downtrail has no servers. The extension sends information only to the Downtrail app on your own computer, and the app uses it only to download the files you ask for. Apart from the downloads themselves, the app contacts the internet only to check GitHub for updates and to look for the checksums sites publish for your downloads (you can turn both off), and, only if you turn on the optional video pack, to download its programs from GitHub. If you use a proxy, the app’s web requests go through it. Only if you turn on “Control from your phone”, the app also answers the phones you pair with it, on your local network. Nothing about you is sent to us or to anyone else, and nothing is sold or shared.
       </p>
 
       <h2>What the extension handles</h2>
@@ -170,6 +170,18 @@
       <p>Each file is checked against the SHA-256 checksum its release publishes, and one that doesn’t match is deleted. They are saved in <code>%LOCALAPPDATA%\Downtrail\tools</code>. If the programs are already on your computer you can use those instead, and then nothing is downloaded for them. The app never updates them by itself: it asks GitHub for a newer yt-dlp only when you click <strong>Check for update</strong> or <strong>Update now</strong> in Settings → Video. These requests carry only the app’s name and version, like the update checks above.</p>
       <p>When you add a link from a video site with the pack on, the app runs yt-dlp on your computer. yt-dlp contacts the video site, and the servers the site uses for the video, the way a browser would: they see your IP address and the page you asked for, and their own privacy policies apply. Nothing is sent to the authors of yt-dlp, ffmpeg or Deno. If the extension sent the site’s cookies with the link, the app writes them to a temporary file for that one download and deletes it when the download ends; any left after a crash are deleted the next time the app starts, once they are a day old. New download also shows the video’s thumbnail: the app fetches that picture from the site’s image server, sending only its address. Turn off <strong>Show video thumbnails</strong> in Settings → Video to stop this.</p>
       <p>You can turn the pack off at any time, and remove the programs it downloaded in the same place. Copies of the programs that were already on your computer are never touched.</p>
+
+      <h2>Control from your phone</h2>
+      <p>Downtrail for Android shows and controls the downloads on your PC. It works only after you turn on <strong>Control from your phone</strong> (Settings → Integration) and pair the phone by scanning a QR code. The phone talks to the PC directly over your local network, or over a private network of your own such as a VPN, on an encrypted connection the phone accepts only from the PC it paired with. Nothing goes through a server.</p>
+      <p>A paired phone receives:</p>
+      <ul>
+        <li>the PC’s name, the app’s version, the free space in the download folder and the names of your queues;</li>
+        <li>for each download: its file name, size, progress, speed, state, when it was added and finished or is due to start, its number of connections and queue, the name of the site it comes from (not the full link), the last two folders of where it is saved, and its error message with links and file paths removed.</li>
+      </ul>
+      <p>Cookies, sign-ins, request headers, full addresses and the files themselves are never sent to the phone.</p>
+      <p>A paired phone sends the links you share with it, commands such as pause, resume, retry and remove (removing from the phone never deletes a file), and, when pairing, the phone’s model name.</p>
+      <p>The PC keeps its certificate and key, locked to your Windows account, and each paired phone’s name and a fingerprint of its sign-in token. The phone keeps the PC’s name and local addresses, the certificate’s fingerprint, the token (encrypted by Android), the last list it received, so you can see it while the PC is away, and your appearance choice. The app is left out of Android’s backups. The camera is used only to read the QR code; no picture is saved or sent. Android may ask you to allow the app to reach devices on your local network.</p>
+      <p>Unpair in the Android app’s settings or on the PC. Uninstalling the Android app removes everything it stored.</p>
 
       <h2>Virus scanning</h2>
       <p>If you turn on “Scan finished downloads”, the app asks Microsoft Defender on your computer to scan each finished file. Downtrail itself sends nothing anywhere for this. Microsoft Defender works according to your Windows security settings, which may include Microsoft’s cloud protection.</p>

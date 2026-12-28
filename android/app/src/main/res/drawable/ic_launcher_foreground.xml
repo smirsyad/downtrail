@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The desktop's "Exit" mark (assets/icon.svg), inside the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="768" android:viewportHeight="768">
+    <group android:translateX="128" android:translateY="128">
+        <path android:fillColor="#FFFFFF" android:pathData="M224,92h64v198h-64z M172.6,179.4L256,262.7L339.4,179.4L384.6,224.6L256,353.3L127.4,224.6z M128,376h256v48h-256z" />
+    </group>
+</vector>

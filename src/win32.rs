@@ -1334,6 +1334,11 @@ mod imp {
             }
             _ => {}
         }
+        // With the app's own title bar the whole window is its client area, so a minimized
+        // window reports 160 x 28 instead of the usual 0 x 0. The window library would resize
+        // the picture to that and draw a tiny layout, which is then stretched across the window
+        // on restore (a huge Add button). Report no size, as a standard window does.
+        let lparam = if msg == WM_SIZE && wparam == SIZE_MINIMIZED { 0 } else { lparam };
         CallWindowProcW(PREV_WNDPROC.load(Ordering::Relaxed), hwnd, msg, wparam, lparam)
     }
 

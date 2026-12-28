@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "pc": "DESKTOP-PC",
+  "app": "0.6.0",
+  "speed": 12400000,
+  "paused_until": null,
+  "free": 1200000000000,
+  "queues": [{ "id": 1, "name": "Main queue", "running": true }],
+  "downloads": [
+    {
+      "id": 7,
+      "name": "linux.iso",
+      "state": "downloading",
+      "size": 6100000000,
+      "done": 3900000000,
+      "speed": 12400000,
+      "eta": 177,
+      "queue": 1,
+      "from": "releases.example.org",
+      "folder": "Downloads\\Compressed",
+      "added": 1798000000,
+      "connections": 8,
+      "parts": [1.0, 1.0, 0.82, 0.6, 0.55, 0.4, 0.38, 0.2]
+    },
+    {
+      "id": 6,
+      "name": "driver-pack.zip",
+      "state": "failed",
+      "error": "The file isn't on the server (404)",
+      "done": 0,
+      "speed": 0,
+      "from": "files.example.net",
+      "folder": "Downloads",
+      "added": 1797999000,
+      "connections": 8
+    },
+    {
+      "id": 5,
+      "name": "manual-en.pdf",
+      "state": "done",
+      "size": 4404019,
+      "done": 4404019,
+      "speed": 0,
+      "from": "docs.example.org",
+      "folder": "Downloads\\Documents",
+      "added": 1797998000,
+      "finished": 1797998100,
+      "connections": 8
+    },
+    {
+      "id": 4,
+      "name": "nas-snapshot.7z",
+      "state": "scheduled",
+      "done": 0,
+      "speed": 0,
+      "from": "nas.local",
+      "folder": "Downloads\\Compressed",
+      "added": 1797997000,
+      "starts": 1798030800,
+      "connections": 8
+    }
+  ]
+}

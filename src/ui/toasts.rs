@@ -37,6 +37,8 @@ pub enum ToastAction {
     GetNewer(u64),
     /// Copy the SHA-256 that was worked out after something else had been copied.
     CopyHash,
+    /// Unpair the phone that just paired (its id as a number).
+    Unpair(u64),
 }
 
 struct Toast {

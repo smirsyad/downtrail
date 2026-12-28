@@ -19,6 +19,7 @@ mod trail;
 pub mod widgets;
 
 pub use app::App;
+pub(crate) use dialogs::quick_options;
 
 /// A file or folder picker owned by the main window: it opens over the app and stays above it.
 /// Without an owner Windows puts it wherever the last one was, and it can end up behind.

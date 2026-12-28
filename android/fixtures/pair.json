@@ -1,0 +1,5 @@
+{
+  "request": { "v": 1, "code": "0123456789abcdef0123456789abcdef", "name": "Pixel 8" },
+  "reply": { "v": 1, "token": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", "id": "0011223344556677", "pc": "DESKTOP-PC" },
+  "link": "downtrail://pair?v=1&h=192.168.1.5&p=15161&f=0000000000000000000000000000000000000000000000000000000000000000&c=0123456789abcdef0123456789abcdef&n=DESKTOP-PC"
+}

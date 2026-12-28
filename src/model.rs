@@ -227,6 +227,9 @@ pub struct DownloadRecord {
     /// Set when this is one file out of a .zip at `url`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zip: Option<ZipJob>,
+    /// Other links that serve the same file; its parts are shared out between them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mirrors: Vec<String>,
     /// Be done by this time (Unix seconds): the speed is held to just enough for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish_by: Option<i64>,
@@ -816,6 +819,9 @@ pub struct Settings {
     pub notify: bool,
     pub integration: bool,
     pub port: u16,
+    /// Answer paired phones on the local network (`remote.rs`). Off unless the user turns it on.
+    pub phone: bool,
+    pub phone_port: u16,
     pub language: crate::i18n::Language,
     /// Hide the OS title bar and put window controls in the app's own top bar.
     pub compact_titlebar: bool,
@@ -1065,6 +1071,8 @@ impl Default for Settings {
             notify: true,
             integration: true,
             port: 15160,
+            phone: false,
+            phone_port: crate::remote::DEFAULT_PORT,
             language: crate::i18n::Language::System,
             compact_titlebar: true,
             close_action: CloseAction::Ask,

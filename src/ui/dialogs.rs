@@ -231,7 +231,7 @@ fn group(ui: &mut Ui, pal: &Palette, text: &str) {
 const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
 const FIREFOX_ADDON_URL: &str = "https://addons.mozilla.org/firefox/addon/downtrail/";
 /// The newest browser extension that goes with this release (bump it with extension/manifest.json).
-const LATEST_EXTENSION: &str = "0.1.14";
+const LATEST_EXTENSION: &str = "0.1.16";
 
 /// Whether version `a` ("0.1.8") is older than `b` ("0.1.9"), compared number by number.
 fn version_older(a: &str, b: &str) -> bool {
@@ -460,6 +460,50 @@ fn link(ui: &mut Ui, pal: &Palette, text: &str) -> Response {
         widgets::focus_ring(ui.painter(), resp.rect.expand(1.0), 4.0, pal);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// What a link added without any dialog becomes (a paired phone's, `remote.rs`): the usual
+/// folder and connections, a site rule's, sorting by type and the name template. `queue`
+/// (else the rule's, else the main one) is where it waits when it doesn't `start`.
+pub(crate) fn quick_options(url: String, name: Option<String>, s: &Settings, queue: Option<u64>, start: bool) -> Option<(crate::engine::AddOptions, u64)> {
+    let AddResult::Add(req) = AddDialog::quick(url, name, Headers::new(), None, s, queue.unwrap_or(MAIN_QUEUE), None) else { return None };
+    let options = crate::engine::AddOptions {
+        url: req.urls.into_iter().next()?,
+        after: req.after,
+        file_name: req.name,
+        save_dir: req.dir,
+        connections: req.connections,
+        queue_id: (!start).then_some(queue.unwrap_or(req.queue)),
+        start,
+        size_hint: None,
+        resumable_hint: false,
+        headers: req.headers,
+        checksum: req.checksum,
+        checksum_source: req.checksum_source,
+        find_checksum: req.find_checksum,
+        overwrite: req.overwrite,
+    };
+    Some((options, req.limit_kbps))
+}
+
+/// A QR code, always black on white with its quiet margin (a camera needs both, in any theme),
+/// its squares on whole pixels.
+fn qr_code(ui: &mut Ui, text: &str) {
+    let Ok(code) = qrcode::QrCode::new(text.as_bytes()) else { return };
+    let width = code.width();
+    let cells = width + 8;
+    let ppp = ui.ctx().pixels_per_point();
+    let cell = (232.0 * ppp / cells as f32).floor().max(1.0) / ppp;
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(cell * cells as f32), Sense::hover());
+    let origin = pos2((rect.min.x * ppp).round() / ppp, (rect.min.y * ppp).round() / ppp);
+    let painter = ui.painter();
+    painter.rect_filled(Rect::from_min_size(origin, rect.size()), widgets::RADIUS, egui::Color32::WHITE);
+    for (i, colour) in code.to_colors().into_iter().enumerate() {
+        if colour == qrcode::Color::Dark {
+            let at = origin + vec2((i % width + 4) as f32, (i / width + 4) as f32) * cell;
+            painter.rect_filled(Rect::from_min_size(at, egui::Vec2::splat(cell)), 0.0, egui::Color32::BLACK);
+        }
+    }
 }
 
 /// Opens a document shipped next to the executable (installer and zip), or its online copy.
@@ -3485,6 +3529,111 @@ impl SettingsDialog {
             });
         ui.add_space(6.0);
         help(ui, pal, tr("set.integration_note"));
+        self.phone(ui, pal, engine);
+    }
+
+    /// Settings → Integration: "Control from your phone" (`remote.rs`).
+    fn phone(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
+        ui.add_space(20.0);
+        toggle_row(ui, pal, tr("set.phone"), tr("set.phone_sub"), &mut self.s.phone);
+        if !self.s.phone {
+            return;
+        }
+        ui.add_space(8.0);
+        let state = engine.phone_state();
+        let listening = matches!(state, IntegrationState::Listening(_));
+        ui.horizontal(|ui| {
+            let l = ui.label(RichText::new(tr("set.phone_port")).color(pal.text_dim));
+            settings_find::mark(ui, tr("set.phone_port"), l.rect);
+            widgets::number_field(ui, pal, &mut self.s.phone_port, 1024..=65535, 1.0, 60.0, tr("set.phone_port"), |d| d);
+        });
+        let (col, txt) = match state {
+            IntegrationState::Listening(p) => (pal.success, trf("set.phone_listening", &[("port", &p)])),
+            IntegrationState::Starting => (pal.warning, tr("set.starting").to_string()),
+            IntegrationState::Disabled => (pal.text_faint, tr("set.off").to_string()),
+            IntegrationState::Failed(e) => (pal.danger, e),
+        };
+        ui.horizontal_wrapped(|ui| {
+            let (dot_rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+            widgets::dot(ui.painter(), dot_rect.center(), 3.5, col);
+            ui.label(RichText::new(txt).size(12.0).color(pal.text_dim));
+        });
+        if listening && engine.phone_blocked() {
+            ui.label(RichText::new(tr("set.phone_blocked")).size(12.0).color(pal.warning));
+        } else {
+            help(ui, pal, tr("set.phone_firewall"));
+        }
+        // What went wrong with the last change to the paired phones.
+        let failed = egui::Id::new("phone_failed");
+        let change = |ui: &mut Ui, result: Result<(), String>| {
+            let error = result.err();
+            ui.data_mut(|d| match error {
+                Some(e) => d.insert_temp(failed, e),
+                None => d.remove::<String>(failed),
+            });
+        };
+        if let Some(e) = ui.data(|d| d.get_temp::<String>(failed)) {
+            ui.label(RichText::new(trf("set.phone_save_failed", &[("error", &e)])).size(12.0).color(pal.danger));
+        }
+        if engine.phone_file_damaged() {
+            help(ui, pal, tr("set.phone_reset_sub"));
+            if widgets::small_button(ui, pal, None, tr("set.phone_reset"), Kind::Secondary, true).clicked() {
+                change(ui, engine.reset_phones());
+            }
+            return;
+        }
+        ui.add_space(8.0);
+        match engine.pairing() {
+            Some(pairing) => {
+                if pairing.link.contains("&h=") {
+                    qr_code(ui, &pairing.link);
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("set.phone_scan")).color(pal.text));
+                    let left = format!("{}:{:02}", pairing.seconds_left / 60, pairing.seconds_left % 60);
+                    help(ui, pal, &trf("set.phone_left", &[("time", &left)]));
+                } else {
+                    ui.label(RichText::new(tr("set.phone_no_network")).color(pal.warning));
+                }
+                ui.add_space(4.0);
+                let cancel = widgets::small_button(ui, pal, None, tr("add.cancel"), Kind::Secondary, true);
+                if cancel.clicked() {
+                    engine.cancel_pairing();
+                }
+                // A new code opens below the edge: bring it into view, once.
+                if ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("show_pairing"))).is_some() {
+                    // With the rows under it, clear of the fade at the edge.
+                    ui.scroll_to_rect(cancel.rect.expand2(vec2(0.0, 48.0)), None);
+                }
+                // The countdown, and the code going once a phone has used it.
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+            }
+            None => {
+                let pair = widgets::small_button(ui, pal, None, tr("set.phone_pair"), Kind::Secondary, listening);
+                settings_find::mark(ui, tr("set.phone_pair"), pair.rect);
+                if pair.clicked() {
+                    engine.start_pairing();
+                    ui.data_mut(|d| d.insert_temp(egui::Id::new("show_pairing"), true));
+                }
+            }
+        }
+        ui.add_space(8.0);
+        let phones = engine.phones();
+        if phones.is_empty() {
+            help(ui, pal, tr("set.phone_none"));
+        }
+        for phone in &phones {
+            ui.horizontal_wrapped(|ui| {
+                let ago = super::topbar::relative_time(phone.paired);
+                ui.label(RichText::new(trf("set.phone_line", &[("name", &phone.name), ("ago", &ago)])).size(12.0).color(pal.text_dim));
+                ui.add_space(8.0);
+                if widgets::small_button(ui, pal, None, tr("set.phone_remove"), Kind::Ghost, true).clicked() {
+                    change(ui, engine.remove_phone(&phone.id));
+                }
+            });
+        }
+        if phones.len() > 1 && widgets::small_button(ui, pal, None, tr("set.phone_unpair_all"), Kind::Secondary, true).clicked() {
+            change(ui, engine.remove_all_phones());
+        }
     }
 
     /// Settings → Video: the switch for video-site downloads and the programs it needs.
@@ -4122,11 +4271,32 @@ pub struct RefreshDialog {
     focused: bool,
     /// The check result shown last frame (to notice a new one).
     last: crate::engine::LinkCheck,
+    /// The page the link was on, to reopen it.
+    page: String,
+    /// The browser extension can reach the app, so it can bring the new link.
+    can_browser: bool,
+    /// Waiting for it to do so.
+    waiting: bool,
 }
 
 impl RefreshDialog {
-    pub fn new(id: u64, name: String, url: String) -> Self {
+    /// The id of the download this gives a new link.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// The new link arrived from the browser.
+    pub fn captured(&mut self, engine: &Engine, url: String, headers: Headers) {
+        self.url = url.clone();
+        self.waiting = false;
+        engine.refresh_link(self.id, url, Some(headers), self.check.clone());
+    }
+
+    pub fn new(id: u64, name: String, url: String, page: String, can_browser: bool) -> Self {
         Self {
+            page,
+            can_browser: can_browser && !crate::ftp::is_ftp(&url),
+            waiting: false,
             open: true,
             visible: true,
             id,
@@ -4170,10 +4340,21 @@ impl RefreshDialog {
                 }
                 LinkCheck::NotResumable => (tr("ref.no_resume").to_string(), pal.danger),
                 LinkCheck::Failed(e) => (trf("ref.failed", &[("error", e)]), pal.danger),
+                _ if self.waiting => (tr("ref.waiting").to_string(), pal.text_dim),
                 _ => (String::new(), pal.text_dim),
             };
             if !msg.is_empty() {
                 ui.label(RichText::new(msg).size(12.0).color(col));
+            }
+            if self.can_browser && !self.waiting && state != LinkCheck::Checking {
+                ui.add_space(4.0);
+                if widgets::button(ui, pal, tr("ref.from_browser"), Kind::Secondary, true).clicked() {
+                    self.waiting = true;
+                    engine.await_link(Some(self.id));
+                    if !self.page.is_empty() {
+                        let _ = open::that(&self.page);
+                    }
+                }
             }
             ui.add_space(12.0);
             let url = self.url.trim().to_string();
@@ -4182,7 +4363,7 @@ impl RefreshDialog {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let enter = enter_for_default(ui);
                     if widgets::button(ui, pal, tr("ref.check"), Kind::Primary, can).clicked() || (enter && can) {
-                        engine.refresh_link(self.id, url.clone(), self.check.clone());
+                        engine.refresh_link(self.id, url.clone(), None, self.check.clone());
                     }
                     if matches!(state, LinkCheck::Different { .. } | LinkCheck::NotResumable)
                         && widgets::button(ui, pal, tr("ref.restart"), Kind::Secondary, can).clicked()
@@ -4202,8 +4383,85 @@ impl RefreshDialog {
         }
         if res.is_some() {
             self.open = false;
+            engine.await_link(None);
         }
         res
+    }
+}
+
+// Mirrors
+
+/// Other links that serve the same file, one per line.
+pub struct MirrorsDialog {
+    pub open: bool,
+    pub visible: bool,
+    id: u64,
+    name: String,
+    links: String,
+    state: Arc<Mutex<crate::engine::MirrorState>>,
+    focused: bool,
+}
+
+impl MirrorsDialog {
+    pub fn new(id: u64, name: String, mirrors: Vec<String>) -> Self {
+        Self { open: true, visible: true, id, name, links: mirrors.join("\n"), state: Arc::default(), focused: false }
+    }
+
+    pub fn show(&mut self, ctx: &Context, pal: &Palette, engine: &Engine) {
+        use crate::engine::{MirrorFault, MirrorState};
+        let state = self.state.lock().clone();
+        let checking = state == MirrorState::Checking;
+        let mut close = false;
+        let open = self.open;
+        let out = modal(ctx, pal, Id::new("mirrors_dialog"), open, 500.0, widgets::Icon::Link, tr("mir.title"), |ui| {
+            ui.label(RichText::new(trf("mir.body", &[("name", &self.name)])).color(pal.text_dim));
+            ui.add_space(10.0);
+            let lbl = field_label(ui, pal, tr("mir.links"));
+            let edit = TextEdit::multiline(&mut self.links).desired_width(ui.available_width()).desired_rows(4).margin(Margin::symmetric(10, 7)).interactive(!checking).show(ui);
+            let resp = widgets::named(edit.response, tr("mir.links")).labelled_by(lbl.id);
+            if !self.focused {
+                resp.request_focus();
+                self.focused = true;
+            }
+            ui.add_space(6.0);
+            match &state {
+                MirrorState::Checking => {
+                    ui.label(RichText::new(tr("mir.checking")).size(12.0).color(pal.text_dim));
+                }
+                MirrorState::Done { kept, refused } => {
+                    ui.label(RichText::new(trf("mir.kept", &[("n", &kept.len())])).size(12.0).color(if refused.is_empty() { pal.success } else { pal.text_dim }));
+                    for (link, fault) in refused {
+                        let why = match fault {
+                            MirrorFault::NotWeb => tr("mir.not_web").to_string(),
+                            MirrorFault::Size => tr("mir.size").to_string(),
+                            MirrorFault::NoResume => tr("ref.no_resume").to_string(),
+                            MirrorFault::Content => tr("mir.content").to_string(),
+                            MirrorFault::NoOriginal => tr("mir.no_original").to_string(),
+                            MirrorFault::Failed(e) => e.clone(),
+                        };
+                        let host = url::Url::parse(link).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| link.clone());
+                        ui.label(RichText::new(format!("{host}: {why}")).size(12.0).color(pal.danger));
+                    }
+                }
+                MirrorState::Idle => {}
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::button(ui, pal, tr("mir.save"), Kind::Primary, !checking).clicked() {
+                        let links = self.links.lines().map(str::to_string).collect();
+                        engine.set_mirrors(self.id, links, self.state.clone());
+                    }
+                    if widgets::button(ui, pal, tr("del.cancel"), Kind::Ghost, true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+        self.visible = out.visible;
+        if close || close_requested(ctx, self.open, &out) {
+            self.open = false;
+        }
     }
 }
 
@@ -4803,7 +5061,7 @@ impl UsageDialog {
                     if widgets::button(ui, pal, tr("csv.export"), Kind::Secondary, true).clicked() {
                         // Every day counted, not only the ones in the chart.
                         let days = engine.usage_days(400).into_iter().filter(|(_, b)| *b > 0).map(|(d, b)| vec![d.format("%Y-%m-%d").to_string(), b.to_string()]);
-                        save_csv("Downtrail-usage.csv", &["date", "bytes"], days);
+                        save_csv(ui.ctx(), "Downtrail-usage.csv",&["date", "bytes"], days);
                     }
                 });
             });
@@ -4941,7 +5199,7 @@ impl HistoryDialog {
                             let rows = engine.history().into_iter().map(|e| {
                                 vec![e.file_name, e.url, e.save_dir.display().to_string(), e.size.map(|s| s.to_string()).unwrap_or_default(), e.completed_at.map(day).unwrap_or_default(), day(e.removed_at)]
                             });
-                            save_csv("Downtrail-history.csv", &["name", "link", "folder", "bytes", "finished", "removed"], rows);
+                            save_csv(ui.ctx(), "Downtrail-history.csv",&["name", "link", "folder", "bytes", "finished", "removed"], rows);
                         }
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -4962,9 +5220,18 @@ impl HistoryDialog {
 }
 
 /// Asks where, and writes a spreadsheet-readable file.
-fn save_csv(name: &str, head: &[&str], rows: impl Iterator<Item = Vec<String>>) {
+fn save_csv(ctx: &Context, name: &str, head: &[&str], rows: impl Iterator<Item = Vec<String>>) {
     let Some(path) = super::file_dialog().set_file_name(name).add_filter("CSV", &["csv"]).save_file() else { return };
-    let _ = std::fs::write(path, util::csv(head, rows));
+    // Most often the file is open in a spreadsheet; the app says why nothing was written.
+    if let Err(e) = std::fs::write(path, util::csv(head, rows)) {
+        ctx.data_mut(|d| d.insert_temp(save_failed_id(), e.to_string()));
+        ctx.request_repaint();
+    }
+}
+
+/// Where a failed save is left for the app to show.
+pub(super) fn save_failed_id() -> egui::Id {
+    egui::Id::new("save-failed")
 }
 
 /// The changelog in Settings → About: each release's "What's new" part, as plain text.

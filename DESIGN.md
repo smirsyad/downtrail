@@ -165,6 +165,20 @@ exception: it rests most of each turn, and there is nothing else on screen to co
 - Toasts can be reached with Shift+Tab; a focused toast doesn't time out.
 - Every control has an accessible name; toasts are live regions (errors assertive).
 
+## Phone
+
+The Android app (`android/`) follows this document with the desktop's Graphite and Daylight
+palettes and Overpass.
+
+- The header stays dark in both themes, with the same wordmark; its arrow runs only while
+  something downloads.
+- The trail, its marks, the bars and the parts map keep their desktop meanings and motion.
+- What opens from the list is a sheet from the bottom, fully open, so no action sits below the
+  edge of the screen.
+- A kept list, shown while the PC is away, is faded and says when it was last seen. Nothing on
+  it moves.
+- Animations follow the phone's animator duration setting, and stop when it is off.
+
 ## Words
 
 - No em dashes. In prose use a comma, colon, period or parentheses; for "no value" use a faint

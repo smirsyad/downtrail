@@ -54,15 +54,31 @@ mod imp {
     /// Like `show`, staying for `seconds` (Windows' notification stays in its list anyway).
     pub fn show_lasting(kind: Kind, title: String, body: String, seconds: f32) {
         if crate::popup::available() {
-            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons: Vec::new(), on_click: Box::new(crate::win32::show), life: Some(seconds) });
+            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons: Vec::new(), on_click: Box::new(crate::win32::show), life: Some(seconds), group: None });
             return;
         }
         show(kind, title, body);
     }
 
-    /// Like `show`, with "Open" and "Show in folder" buttons for a finished file.
+    /// Like `show`, with "Open" and "Show in folder" buttons for a finished file. While such a
+    /// card is up, the next file joins it: `many` words the count.
     pub fn show_with(kind: Kind, title: String, body: String, file: Option<super::FileButtons>) {
         if crate::popup::available() {
+            let group = file.is_some().then(|| {
+                let title = title.clone();
+                crate::popup::Group {
+                    name: "finished",
+                    many: Box::new(move |n| crate::popup::Popup {
+                        kind,
+                        title,
+                        detail: crate::i18n::trf("toast.finished_n", &[("n", &n)]),
+                        buttons: Vec::new(),
+                        on_click: Box::new(crate::win32::show),
+                        life: None,
+                        group: None,
+                    }),
+                }
+            });
             let mut buttons: Vec<(String, crate::popup::Act)> = Vec::new();
             if let Some(f) = file {
                 let path = f.path.clone();
@@ -71,7 +87,7 @@ mod imp {
                 })));
                 buttons.push((f.folder, Box::new(move || crate::util::reveal_in_folder(&f.path))));
             }
-            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons, on_click: Box::new(crate::win32::show), life: None });
+            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons, on_click: Box::new(crate::win32::show), life: None, group });
             return;
         }
         // The Windows notification.
@@ -137,6 +153,7 @@ pub fn show_offer(title: String, body: String, button: String, links: String) {
             buttons: vec![(button, Box::new(move || accept(a)))],
             on_click: Box::new(move || accept(b)),
             life: None,
+            group: None,
         });
         return;
     }

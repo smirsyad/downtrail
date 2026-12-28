@@ -655,10 +655,23 @@ impl App {
     fn row_drag_step(&mut self, ctx: &egui::Context, pal: &Palette, cache: &RowCache) {
         let Some((ids, grabbed)) = self.row_drag.clone() else { return };
         let (pos, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.any_released() || !i.pointer.primary_down()));
+        // One waiting download over another of its queue: it can be dropped before or after.
+        // Only where the list shows the queue's order (by date added, "Up next").
+        let place = pos.filter(|_| ids.len() == 1 && self.drop_queue.is_none() && self.sort.0 == SortKey::Added).and_then(|pos| {
+            let (&target, rect) = self.row_rects.iter().find(|(_, r)| r.contains(pos))?;
+            self.engine.can_place_in_queue(grabbed, target).then(|| {
+                let below = pos.y > rect.center().y;
+                // Newest first shows the next to start on top; the other way round it is last.
+                let after = below != self.sort.1;
+                (target, after, if below { rect.bottom() } else { rect.top() }, rect.x_range())
+            })
+        });
         if released {
             crate::perf::note(&format!("row drag: released over queue {:?}", self.drop_queue));
             if let Some(q) = self.drop_queue.take() {
                 self.actions.push(Action::MoveToQueue(ids, q));
+            } else if let Some((target, after, ..)) = place {
+                self.actions.push(Action::PlaceInQueue(grabbed, target, after));
             }
             self.row_drag = None;
             return;
@@ -677,7 +690,11 @@ impl App {
             many => trf("drag.n", &[("n", &many.len())]),
         };
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("row_drag")));
-        let g = p.layout_no_wrap(label, FontId::proportional(12.5), pal.text);
+        // Where it would land.
+        if let Some((.., y, x)) = place {
+            p.hline(x.shrink(12.0), y, Stroke::new(2.0f32, pal.accent));
+        }
+        let g =p.layout_no_wrap(label, FontId::proportional(12.5), pal.text);
         let w = g.size().x.min(260.0) + 20.0;
         let card = Rect::from_min_size(pos + vec2(14.0, 10.0), vec2(w, 26.0));
         p.rect_filled(card.translate(vec2(0.0, 3.0)), super::widgets::RADIUS,fade(pal.shadow, 0.35));
@@ -1688,6 +1705,10 @@ impl App {
         }
         if !completed && item(ui, !running, Icon::Link, tr("menu.refresh"), "") {
             self.actions.push(Action::RefreshLink(row.id));
+            ui.close_menu();
+        }
+        if ids.len() == 1 && crate::engine::can_mirror(&row.rec) && item(ui, true, Icon::Link, tr("menu.mirrors"), "") {
+            self.actions.push(Action::Mirrors(row.id));
             ui.close_menu();
         }
         if item(ui, !running, Icon::Refresh, tr("menu.again"), "") {

@@ -122,13 +122,13 @@ pub fn clipboard_changed(enabled: bool) {
 pub fn links_in_file(path: &std::path::Path) -> Vec<String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
-        "url" => std::fs::read_to_string(path)
+        "url" => std::fs::read(path)
             .ok()
-            .and_then(|s| s.lines().find_map(|l| l.trim().strip_prefix("URL=").map(|u| u.trim().to_string())))
+            .and_then(|b| crate::util::decode_text(&b).lines().find_map(|l| l.trim().strip_prefix("URL=").map(|u| u.trim().to_string())))
             .map(|u| links_in(&u))
             .unwrap_or_default(),
         "txt" | "lst" => match std::fs::metadata(path) {
-            Ok(m) if m.len() <= 1024 * 1024 => std::fs::read(path).map(|b| links_in(&String::from_utf8_lossy(&b))).unwrap_or_default(),
+            Ok(m) if m.len() <= 1024 * 1024 => std::fs::read(path).map(|b| links_in(&crate::util::decode_text(&b))).unwrap_or_default(),
             _ => Vec::new(),
         },
         _ => Vec::new(),

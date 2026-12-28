@@ -864,6 +864,7 @@ fn log_text(pal: &Palette, e: &LogEntry) -> (String, Color32) {
         LogEntry::Retry { part, error } => (trf("log.retry", &[("part", part), ("error", error)]), pal.warning),
         LogEntry::Throttled { conns } => (trf("log.throttled", &[("n", conns)]), pal.warning),
         LogEntry::SlowRestart { part } => (trf("log.slow", &[("part", part)]), pal.warning),
+        LogEntry::SourceDropped { host } => (trf("log.source_dropped", &[("host", host)]), pal.warning),
         LogEntry::Paused => (tr("log.paused").into(), pal.text_dim),
         LogEntry::Finished => (tr("log.finished").into(), pal.success),
         LogEntry::Failed(err) => (trf("log.failed", &[("error", err)]), pal.danger),

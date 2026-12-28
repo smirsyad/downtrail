@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-29)
+
+### New
+- Control from your phone: turn it on in Settings → Integration, then scan a QR code to pair. It is off until you turn it on and answers only devices on your local network, over an encrypted connection.
+- Downtrail for Android (first version): see the PC's downloads live, with details and parts; pause, resume, retry and remove them; send links to the PC, also from another app's Share menu.
+- The Android app keeps the last list while the PC is asleep or away, and reconnects by itself.
+- The Android app has settings for appearance, permissions and unpairing.
+- The PC says when a phone pairs or adds a download, and you can unpair one phone or all of them.
+- Mirrors: right-click a download → Mirrors to add other links to the same file. Its parts are shared between them, and one that stops answering is left out.
+- Refresh link can take the new link from the browser: it reopens the page, and the next download of that file from the extension resumes the old one.
+- Drag a waiting download up or down to change when its queue starts it.
+- Several downloads finishing together show one desktop notification with the count.
+
+### Fixed
+- Restoring the window from minimized no longer flashes an oversized Add button before the window opens, and the sidebar no longer collapses while minimized.
+- A file named like a Windows device (NUL, CON, COM1) is saved with "_" in front. A download called NUL used to finish with no file on disk.
+- Removing the unfinished downloads of a running queue, or moving them out of it, no longer sets off its "when done" action such as shut down.
+- An archive is no longer deleted after unpacking when nothing came out of it, and a RAR that fails without a message counts as failed.
+- A backup or export that can't be written completely leaves no half file behind.
+- Exporting a CSV says why it didn't work, for example when the file is open in a spreadsheet.
+- Links written as "HTTPS://" work on the command line, and dropped text files and shortcuts saved as Unicode or with accented characters are read.
+- A malformed reply from an FTP server is reported as an error.
+- A finished file that can't be read is no longer reported as a checksum mismatch.
+- A multi-part RAR is kept after unpacking, where only its first part used to be deleted.
 
 ## 0.5.7 (2026-12-28)
 

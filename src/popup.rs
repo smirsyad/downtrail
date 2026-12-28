@@ -36,6 +36,14 @@ pub struct Popup {
     pub on_click: Act,
     /// Seconds on screen, when not the usual.
     pub life: Option<f32>,
+    /// Cards of one kind that would pile up: while one is on screen, the next replaces it with
+    /// a card for all of them, made from how many that is.
+    pub group: Option<Group>,
+}
+
+pub struct Group {
+    pub name: &'static str,
+    pub many: Box<dyn FnOnce(usize) -> Popup + Send>,
 }
 
 static LOOK: std::sync::Mutex<Option<Look>> = std::sync::Mutex::new(None);
@@ -214,6 +222,10 @@ mod imp {
         leaving: Option<f32>,
         hover: Option<Hit>,
         y: Option<f32>,
+        /// Its group, and how many it stands for.
+        group: Option<(&'static str, usize)>,
+        /// It took another card's place, so it doesn't slide in.
+        settled: bool,
     }
 
     #[derive(Default)]
@@ -505,7 +517,7 @@ mod imp {
         let edge = rgb(look().border);
         DwmSetWindowAttribute(hwnd, 34, &edge as *const u32 as *const c_void, 4);
         let life = popup.life.unwrap_or(if buttons.is_empty() { 6.0 } else { 8.0 });
-        Card { hwnd, kind: popup.kind, title: popup.title, detail: popup.detail, buttons, on_click: Some(popup.on_click), w, h, title_h, detail_h,age: 0.0, life, leaving: None, hover: None, y: None }
+        Card { hwnd, kind: popup.kind, title: popup.title, detail: popup.detail, buttons, on_click: Some(popup.on_click), w, h, title_h, detail_h,age: 0.0, life, leaving: None, hover: None, y: None, group: None, settled: false }
     }
 
     fn run() {
@@ -565,7 +577,31 @@ mod imp {
                 }
                 s.fonts
             });
-            let card = open(popup, fonts, scale, work.right, work.bottom);
+            let mut popup = popup;
+            // A card of the same group still up gives way to one for both.
+            let mut group = None;
+            let mut replaced = None;
+            if let Some(g) = popup.group.take() {
+                let old = STATE.with(|s| {
+                    let mut s = s.borrow_mut();
+                    let i = s.cards.iter().position(|c| c.leaving.is_none() && c.group.is_some_and(|x| x.0 == g.name))?;
+                    Some(s.cards.remove(i))
+                });
+                let count = old.as_ref().and_then(|c| c.group).map_or(1, |x| x.1 + 1);
+                group = Some((g.name, count));
+                if let Some(old) = old {
+                    replaced = Some((old.hwnd, old.y));
+                    popup = (g.many)(count);
+                }
+            }
+            let mut card = open(popup, fonts, scale, work.right, work.bottom);
+            card.group = group;
+            if let Some((old, y)) = replaced {
+                // In its place, already slid in.
+                (card.age, card.y) = (0.0, y);
+                card.settled = true;
+                DestroyWindow(old);
+            }
             let hwnd = card.hwnd;
             STATE.with(|s| s.borrow_mut().cards.push(card));
             // SW_SHOWNOACTIVATE.
@@ -624,7 +660,7 @@ mod imp {
                 c.y = Some(y);
                 bottom -= ((c.h + px(10.0)) as f32 * (1.0 - out)) as i32;
                 // Slides in from the right edge, and back out the same way.
-                let entered = (c.age / slide).min(1.0);
+                let entered = if c.settled { 1.0 } else { (c.age / slide).min(1.0) };
                 let hidden = (1.0 - entered).powi(3).max(out * out);
                 let shown_x = work.right - px(MARGIN) - c.w;
                 let x = shown_x + (hidden * (c.w + px(MARGIN)) as f32) as i32;

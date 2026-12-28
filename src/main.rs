@@ -14,6 +14,7 @@ mod notify;
 mod perf;
 mod popup;
 mod proxy;
+mod remote;
 mod report;
 mod share_links;
 mod sound;

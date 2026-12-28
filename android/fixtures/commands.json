@@ -1,0 +1,10 @@
+{
+  "add": { "v": 1, "url": "https://releases.example.org/linux.iso", "queue": 1, "later": false },
+  "added": { "v": 1, "added": true, "id": 8 },
+  "asked": { "v": 1, "added": false, "asked": true },
+  "action": { "v": 1, "id": 8, "do": "pause" },
+  "queue": { "v": 1, "id": 1, "run": true },
+  "pause": { "v": 1, "minutes": 30 },
+  "ok": { "v": 1, "ok": true },
+  "error": { "v": 1, "error": "already in the list" }
+}

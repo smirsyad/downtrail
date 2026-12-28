@@ -9,24 +9,24 @@
 
 ## ダウンロード
 
-Windows 10 / 11 向け Downtrail 0.5.7。下のボタンは x64 PC 用です。ARM64 には[インストーラー](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-arm64.exe)と[ポータブル版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-arm64.zip)があります。ARM64 版は ARM の実機ではテストされていません。
+Windows 10 / 11 向け Downtrail 0.6.0。下のボタンは x64 PC 用です。ARM64 には[インストーラー](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-arm64.exe)と[ポータブル版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-arm64.zip)があります。ARM64 版は ARM の実機ではテストされていません。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-setup-x64.exe">インストーラー</a></b><br>
-      <sub>8.5 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-x64.exe">インストーラー</a></b><br>
+      <sub>8.7 MB。スタートメニューと「送る」に Downtrail を追加します。設定 → バージョン情報 から更新できます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/Downtrail-0.5.7-windows-x64.zip">ポータブル zip</a></b><br>
-      <sub>9.5 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-x64.zip">ポータブル zip</a></b><br>
+      <sub>9.8 MB。インストール不要：展開して Downtrail.exe を実行します。USB メモリで使う場合は、同じ場所に <code>portable</code> という名前の空のファイルを置きます。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
-      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/downtrail-extension-chrome-0.1.16.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
     </td>
   </tr>
 </table>
@@ -56,6 +56,7 @@ scoop install downtrail
 - **保存したものを確認。** サイトが公開しているチェックサムを見つけてファイルを検証します。任意で Microsoft Defender のスキャンと、SmartScreen が引き続き確認できる Mark of the Web も付けます。
 - **ひと目でわかる。** リスト脇のラインが、各ダウンロードの状態を示します。確認や展開の処理中、再試行待ち、開始時刻までのカウントダウン、画面外で進行中などです。完了したものには所要時間と平均速度が表示され、完了音も任意で鳴らせます。
 - **使い方に合わせる。** 振り分けルールで名前ごとにフォルダーへ保存でき、HTTP または SOCKS5 プロキシも使えます。削除したダウンロードは履歴から探してもう一度取得できます。
+- **スマホから。** [Android 版 Downtrail](#android-app) は PC のダウンロードをライブで表示し、一時停止と再開ができ、自分のネットワーク経由でリンクを送れます。
 - **見失わない。** ダウンロード元のページのタイトルで検索でき、そのページを開き直せます。GitHub のリリースファイルは監視でき、新しいバージョンが出ると通知します。
 
 すべての機能は[機能](docs/features.ja.md)にまとめています。
@@ -112,6 +113,20 @@ scoop install downtrail
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
+<a id="android-app"></a>
+
+## Android アプリ
+
+Android 版 Downtrail は、PC のダウンロードを表示して操作します。スマホには何もダウンロードしません。
+
+1. スマホで [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk) を入手して開きます。ブラウザーからのインストールを許可するよう Android が確認します。Android 8 以降が必要です。
+2. PC で **設定 → ブラウザー連携 → スマホから操作** をオンにし、**スマホをペアリング** を選びます。Windows ファイアウォールに聞かれたら、プライベートネットワークで Downtrail を許可します。
+3. アプリで QR コードを読み取ります。スマホは PC と同じネットワークに接続してください。
+
+スマホはペアリングした PC とだけ、暗号化した接続で直接通信します。間にサーバーはありません。受け取る情報は[プライバシーポリシー](https://smirsyad.github.io/downtrail/privacy-policy.html)（英語）に記載しています。
+
+<p><img src="assets/readme/route.svg" width="100%" alt=""></p>
+
 <a id="browser-extension"></a>
 
 ## ブラウザー拡張機能
@@ -123,7 +138,7 @@ scoop install downtrail
 **Chrome / Edge / Brave**
 1. `chrome://extensions`（または `edge://extensions`）を開きます。
 2. **デベロッパーモード** をオンにします。
-3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.5.7/downtrail-extension-chrome-0.1.16.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
+3. **パッケージ化されていない拡張機能を読み込む** をクリックし、フォルダーを選びます。先にリリースの[拡張機能の zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/downtrail-extension-chrome-0.1.16.zip) を展開するか、リポジトリの `extension` フォルダーを使います。
 4. Downtrail のアイコンをツールバーに固定します。
 
 **Firefox**

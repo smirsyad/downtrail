@@ -381,6 +381,10 @@ async fn accept(
         headers.retain(|(k, _)| k != "cookie");
     }
     let n = urls.len();
+    // A download waiting for its new link (Refresh link → from the browser) takes it.
+    if *sender == Sender::Extension && n == 1 && inner.capture_link(&urls[0], name.as_deref(), &headers) {
+        return ("200 OK", r#"{"ok":true,"accepted":1,"started":true,"queued":false}"#.into());
+    }
     let checksum = checksum.filter(|_| urls.len() == 1);
     let checksums = if urls.len() > 1 { checksums } else { Vec::new() };
     // Without the dialog only when the user turned it on, for one link from the extension that

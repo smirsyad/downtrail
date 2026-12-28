@@ -113,6 +113,9 @@ pub(crate) enum Action {
     AskDelete(Vec<u64>, bool),
     /// Give a stopped or failed download a new link.
     RefreshLink(u64),
+    Mirrors(u64),
+    /// Drop a waiting download just before (false) or after the other in its queue.
+    PlaceInQueue(u64, u64, bool),
     ConfirmDelete(Vec<u64>, bool),
     OpenFile(u64),
     OpenFolder(u64),
@@ -203,6 +206,7 @@ pub struct App {
     refresh_dialog: Option<RefreshDialog>,
     rename_dialog: Option<RenameDialog>,
     checksum_dialog: Option<ChecksumDialog>,
+    mirrors_dialog: Option<super::dialogs::MirrorsDialog>,
     /// Files being moved together ("Move to folder…"): progress, the folder, when it started,
     /// and whether "Moving…" has been shown.
     move_batch: Option<(std::sync::Arc<parking_lot::Mutex<crate::engine::MoveBatch>>, std::path::PathBuf, std::time::Instant, bool)>,
@@ -473,6 +477,7 @@ impl App {
             refresh_dialog: None,
             rename_dialog: None,
             checksum_dialog: None,
+            mirrors_dialog: None,
             move_batch: None,
             was_focused: true,
             col_override: None,
@@ -946,6 +951,20 @@ impl App {
                     self.toasts.set_detail(error);
                 }
                 // A big file takes a while: what has been copied meanwhile isn't written over.
+                Event::LinkCaptured { id, url, headers } => {
+                    // The dialog that asked for it checks it and says how that went.
+                    if let Some(d) = self.refresh_dialog.as_mut().filter(|d| d.open && d.id() == id) {
+                        d.captured(&self.engine, url, headers);
+                        crate::win32::show();
+                    }
+                }
+                Event::PhonePaired { id, name } => {
+                    let unpair = u64::from_str_radix(&id, 16).ok().map(|id| (tr("toast.unpair").to_string(), ToastAction::Unpair(id)));
+                    self.toasts.push_with(trf("toast.phone_paired", &[("name", &name)]), ToastKind::Info, now, unpair.into_iter().collect());
+                }
+                Event::PhoneAdded { name, file } => {
+                    self.toasts.push(trf("toast.phone_added", &[("name", &name), ("file", &file)]), ToastKind::Info, now)
+                }
                 Event::Hashed(Some(hash)) if crate::win32::clipboard_sequence() == self.hash_clip => {
                     crate::dropzone::ignore_clipboard(&hash);
                     ctx.copy_text(hash);
@@ -1087,6 +1106,7 @@ impl App {
             || self.refresh_dialog.as_ref().is_some_and(|d| d.open)
             || self.rename_dialog.as_ref().is_some_and(|d| d.open)
             || self.checksum_dialog.as_ref().is_some_and(|d| d.open)
+            || self.mirrors_dialog.as_ref().is_some_and(|d| d.open)
             || self.close_dialog.as_ref().is_some_and(|d| d.open)
             || self.usage_dialog.as_ref().is_some_and(|d| d.open)
             || self.history_dialog.as_ref().is_some_and(|d| d.open)
@@ -1427,9 +1447,15 @@ impl App {
                 }
                 Action::RefreshLink(id) => {
                     if let Some(r) = find(id) {
-                        self.refresh_dialog = Some(RefreshDialog::new(id, r.rec.file_name.clone(), r.rec.url.clone()));
+                        self.refresh_dialog = Some(RefreshDialog::new(id, r.rec.file_name.clone(), r.rec.url.clone(), r.rec.page_url.clone(), self.settings.integration));
                     }
                 }
+                Action::Mirrors(id) => {
+                    if let Some(r) = find(id) {
+                        self.mirrors_dialog = Some(super::dialogs::MirrorsDialog::new(id, r.rec.file_name.clone(), self.engine.mirrors(id)));
+                    }
+                }
+                Action::PlaceInQueue(id, target, after) => self.engine.place_in_queue(id, target, after),
                 Action::AskDelete(ids, delete_files) => {
                     if !ids.is_empty() {
                         let mut d = DeleteDialog::new(ids);
@@ -1869,6 +1895,10 @@ impl App {
                 d.finish_rule_removal();
                 self.history_dialog = Some(super::dialogs::HistoryDialog::new());
             }
+            // A pairing code is only good while it can be seen.
+            if !d.open {
+                self.engine.cancel_pairing();
+            }
             if !d.open && !d.visible {
                 self.settings_dialog = None;
             }
@@ -1963,6 +1993,12 @@ impl App {
                 self.rename_dialog = None;
             }
         }
+        if let Some(d) = &mut self.mirrors_dialog {
+            d.show(ctx, pal, &self.engine);
+            if !d.open && !d.visible {
+                self.mirrors_dialog = None;
+            }
+        }
         if let Some(d) = &mut self.checksum_dialog {
             if d.show(ctx, pal, &self.engine) {
                 self.toasts.push(tr("toast.checking"), ToastKind::Info, ctx.input(|i| i.time));
@@ -1970,6 +2006,9 @@ impl App {
             if !d.open && !d.visible {
                 self.checksum_dialog = None;
             }
+        }
+        if let Some(error) = ctx.data_mut(|d| d.remove_temp::<String>(super::dialogs::save_failed_id())) {
+            self.toasts.push(trf("set.backup_failed", &[("error", &error)]), ToastKind::Error, ctx.input(|i| i.time));
         }
         self.move_batch_progress(ctx);
         if let Some(d) = &mut self.delete_dialog {
@@ -2018,6 +2057,14 @@ fn setup_style(ctx: &Context) {
 }
 
 impl eframe::App for App {
+    /// A minimized window has nothing to lay out: with no size, egui keeps the last one, so a
+    /// frame drawn meanwhile doesn't collapse the sidebar (and reopen it after the restore).
+    fn raw_input_hook(&mut self, _ctx: &Context, input: &mut egui::RawInput) {
+        if crate::win32::is_minimized() {
+            input.screen_rect = None;
+        }
+    }
+
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         let frame_start = std::time::Instant::now();
         if self.frames_drawn < 3 {
@@ -2279,6 +2326,11 @@ impl eframe::App for App {
                     self.selected.remove(&id);
                     // Its "Finished" toast would offer to open a file that's gone.
                     self.toasts.dismiss_for(id, now);
+                }
+                ToastAction::Unpair(id) => {
+                    if let Err(e) = self.engine.remove_phone(&format!("{id:016x}")) {
+                        self.toasts.push(trf("set.phone_save_failed", &[("error", &e)]), ToastKind::Error, now);
+                    }
                 }
                 ToastAction::OpenFolder(id) => self.actions.push(Action::OpenFolder(id)),
                 ToastAction::ShowCompleted => {

@@ -21,6 +21,8 @@ use tokio::runtime::Handle;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod mirrors;
+pub use mirrors::{can_mirror, MirrorFault, MirrorState};
 mod pace;
 mod polite;
 mod remote_zip;
@@ -79,6 +81,12 @@ pub enum Event {
         /// "Download later" from the extension: the queue to wait in, with no dialog.
         later: Option<u64>,
     },
+    /// The browser sent the new link a download was waiting for (`Engine::await_link`).
+    LinkCaptured { id: u64, url: String, headers: Headers },
+    /// A phone just paired (`remote.rs`).
+    PhonePaired { id: String, name: String },
+    /// A paired phone added a download.
+    PhoneAdded { name: String, file: String },
     /// The SHA-256 asked for with `hash_file`, or None if the file couldn't be read.
     Hashed(Option<String>),
     /// A queue ran out of downloads: its name, and what it asks for then (`Queue::when_done`).
@@ -197,6 +205,8 @@ pub enum LogEntry {
     Throttled { conns: usize },
     /// A connection stalled or crawled far behind the others: its part got a fresh one.
     SlowRestart { part: usize },
+    /// A link or mirror that stopped serving the file was left for the others.
+    SourceDropped { host: String },
     Paused,
     Finished,
     Failed(String),
@@ -513,6 +523,8 @@ pub struct Item {
     same_file_tags: Mutex<Vec<String>>,
     /// Times in a row the file changed under a running download.
     file_changes: AtomicU32,
+    /// Failures per link in this run, for downloads with mirrors.
+    source_fails: Mutex<std::collections::HashMap<String, u32>>,
 }
 
 impl Item {
@@ -541,6 +553,7 @@ impl Item {
             fetch_url: Mutex::new(None),
             same_file_tags: Mutex::new(Vec::new()),
             file_changes: AtomicU32::new(0),
+            source_fails: Mutex::default(),
         })
     }
 
@@ -704,6 +717,11 @@ pub struct Inner {
     keep_state_file: bool,
     integration: Mutex<IntegrationState>,
     integration_token: Mutex<Option<CancellationToken>>,
+    /// The download whose new link the browser is to bring, the names it may come under, and
+    /// since when.
+    awaiting_link: Mutex<Option<(u64, Vec<String>, Instant)>>,
+    /// "Control from your phone" (`remote.rs`).
+    phone: crate::remote::Phone,
     /// The video pack's programs: what is being fetched, and what is installed.
     tools: Mutex<video::ToolsState>,
     /// Held for reading while yt-dlp runs, for writing while it is replaced or removed.
@@ -740,6 +758,9 @@ impl Inner {
                         *v = util::without_password(v);
                     }
                     rec.url = util::without_password(&rec.url);
+                    for m in rec.mirrors.iter_mut() {
+                        *m = util::without_password(m);
+                    }
                     rec.page_url = util::without_password(&rec.page_url);
                     rec
                 })
@@ -752,7 +773,16 @@ impl Inner {
             history: Vec::new(),
             month_warned: String::new(),
         };
-        std::fs::write(path, serde_json::to_vec_pretty(&persist)?).with_context(|| format!("cannot write {}", path.display()))
+        // Written beside it first: a full disk must not leave half a file where a whole one was,
+        // or a half backup that counts as today's.
+        let bytes = serde_json::to_vec_pretty(&persist)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, bytes)
+            .and_then(|()| std::fs::rename(&tmp, path))
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&tmp);
+            })
+            .with_context(|| format!("cannot write {}", path.display()))
     }
 
     fn backup_dir(&self) -> PathBuf {
@@ -1020,6 +1050,8 @@ impl Engine {
             keep_state_file,
             integration: Mutex::new(IntegrationState::Disabled),
             integration_token: Mutex::new(None),
+            awaiting_link: Mutex::new(None),
+            phone: Default::default(),
             tools: Mutex::new(video::ToolsState::default()),
             ytdlp_lock: tokio::sync::RwLock::new(()),
         }))
@@ -1234,6 +1266,9 @@ impl Engine {
             columns: keep.columns,
             start_with_windows: keep.start_with_windows,
             onboarding_done: true,
+            // Opening a port to the network is this PC's own choice, never a file's.
+            phone: keep.phone,
+            phone_port: keep.phone_port,
             ..p_settings
         });
         inner.sync_queue_limits();
@@ -1763,6 +1798,44 @@ impl Engine {
         self.0.rt.spawn(tick_loop(self.0.clone()));
         video::remove_old_cookie_files();
         self.restart_integration();
+        self.restart_phone();
+    }
+
+    pub(crate) fn phone(&self) -> &crate::remote::Phone {
+        &self.0.phone
+    }
+    /// The folder the list is kept in.
+    pub(crate) fn data_dir_path(&self) -> PathBuf {
+        self.0.data_file.parent().map(PathBuf::from).unwrap_or_default()
+    }
+    pub(crate) fn handle(&self) -> &Handle {
+        &self.0.rt
+    }
+    pub(crate) fn repaint(&self) {
+        self.0.repaint();
+    }
+    pub(crate) fn push_event(&self, e: Event) {
+        self.0.push_event(e);
+    }
+    /// The file a link gives, or None for a web page, an error or no answer.
+    pub(crate) async fn look_before_start(&self, url: &str) -> Option<ProbeInfo> {
+        self.0.look_before_start(url, &Headers::new()).await
+    }
+    /// Opens the New download dialog with this link, as a link from the browser does.
+    pub(crate) fn ask_to_add(&self, url: String) {
+        self.0.push_event(Event::AddRequest {
+            urls: vec![url],
+            name: None,
+            headers: Headers::new(),
+            checksum: None,
+            checksums: Vec::new(),
+            page: None,
+            silent: false,
+            unchecked: Vec::new(),
+            title: String::new(),
+            cli: None,
+            later: None,
+        });
     }
 
     /// Tries to start the browser integration again (after an error, e.g. a busy port).
@@ -1825,6 +1898,10 @@ impl Engine {
         self.0.apply_global_rate();
         if old.integration != s.integration || old.port != s.port {
             self.restart_integration();
+        }
+        // The browser's port and switch too: the two can't share a port.
+        if old.phone != s.phone || old.phone_port != s.phone_port || old.port != s.port || old.integration != s.integration {
+            self.restart_phone();
         }
         if old.start_with_windows != s.start_with_windows && !isolated() {
             if let Err(e) = crate::autostart::set(s.start_with_windows) {
@@ -1916,6 +1993,7 @@ impl Engine {
             signature: None,
             unpacked_to: None,
             zip,
+            mirrors: Vec::new(),
             finish_by: None,
             pace: PaceState::Ok,
             checksum_source: o.checksum_source,
@@ -2078,6 +2156,10 @@ impl Engine {
         };
         self.0.generation.fetch_add(1, Relaxed);
         self.0.remember(&removed);
+        self.0.taken_from_queues(removed.iter().filter_map(|i| {
+            let r = i.rec.lock();
+            (r.status != Status::Completed).then_some(r.queue_id).flatten()
+        }));
         for item in removed {
             if let Some(t) = item.task.lock().as_ref() {
                 t.cancel();
@@ -2241,13 +2323,56 @@ impl Engine {
         self.0.mark_dirty();
     }
 
+    /// Whether `id` can be dropped just before or after `target`: two downloads waiting in the
+    /// same queue.
+    pub fn can_place_in_queue(&self, id: u64, target: u64) -> bool {
+        id != target
+            && self.can_move_in_queue(id)
+            && self.can_move_in_queue(target)
+            && self.0.find(id).zip(self.0.find(target)).is_some_and(|(a, b)| {
+                let queue = a.rec.lock().queue_id;
+                queue == b.rec.lock().queue_id
+            })
+    }
+
+    /// Moves a waiting download to start just before `target` (`after`: just after it).
+    pub fn place_in_queue(&self, id: u64, target: u64, after: bool) {
+        if !self.can_place_in_queue(id, target) {
+            return;
+        }
+        let items = self.0.items.read();
+        let queue = items.iter().find(|i| i.id == id).and_then(|i| i.rec.lock().queue_id);
+        let mut members: Vec<(i64, u64, &Arc<Item>)> = items
+            .iter()
+            .filter(|i| !i.is_running() && !i.user_paused())
+            .filter_map(|i| {
+                let r = i.rec.lock();
+                (r.queue_id == queue && r.status == Status::Stopped).then(|| (r.queue_key(), i.id, i))
+            })
+            .collect();
+        members.sort_by_key(|m| (m.0, m.1));
+        let first = members.first().map_or(0, |m| m.0) - members.len() as i64;
+        let Some(from) = members.iter().position(|m| m.1 == id) else { return };
+        let moved = members.remove(from);
+        let Some(at) = members.iter().position(|m| m.1 == target) else { return };
+        members.insert(at + usize::from(after), moved);
+        for (n, (_, _, item)) in members.iter().enumerate() {
+            item.rec.lock().queue_pos = Some(first + n as i64);
+            item.touch();
+        }
+        self.0.mark_dirty();
+        self.0.repaint();
+    }
+
     pub fn set_queue(&self, ids: &[u64], queue: Option<u64>) {
         let wanted: std::collections::HashSet<u64> = ids.iter().copied().collect();
+        let mut left = Vec::new();
         for item in self.0.items.read().iter().filter(|i| wanted.contains(&i.id)) {
             {
                 let mut r = item.rec.lock();
                 if r.queue_id != queue {
                     r.queue_pos = None;
+                    left.extend(r.queue_id.filter(|_| r.status != Status::Completed));
                 }
                 r.queue_id = queue;
                 // A queue has its own times.
@@ -2257,6 +2382,7 @@ impl Engine {
             }
             item.touch();
         }
+        self.0.taken_from_queues(left.into_iter());
         self.0.mark_dirty();
     }
 
@@ -2410,10 +2536,25 @@ impl Engine {
         });
     }
 
+    /// Waits for the browser to send a new link for this download (None: stops waiting). The
+    /// next single link from the extension with the same file name goes to it instead of
+    /// becoming a new download.
+    pub fn await_link(&self, id: Option<u64>) {
+        let waiting = id.and_then(|id| {
+            let item = self.0.find(id)?;
+            let r = item.rec.lock();
+            let mut names = vec![r.file_name.to_lowercase()];
+            names.extend(util::filename_from_url(&r.url).map(|n| util::sanitize_filename(&n).to_lowercase()));
+            Some((id, names, Instant::now()))
+        });
+        *self.0.awaiting_link.lock() = waiting;
+    }
+
     /// Points a stopped or failed download at a new link (an expired one, typically) and
     /// continues it, if the new link serves the same file: same size, with range support.
     /// Otherwise `slot` says why, and `replace_link` can start it over from the new link.
-    pub fn refresh_link(&self, id: u64, url: String, slot: Arc<Mutex<LinkCheck>>) {
+    /// `sent`: headers that came with the link from the browser, used in place of the old ones.
+    pub fn refresh_link(&self, id: u64, url: String, sent: Option<Headers>, slot: Arc<Mutex<LinkCheck>>) {
         *slot.lock() = LinkCheck::Checking;
         let engine = self.clone();
         self.0.rt.spawn(async move {
@@ -2424,7 +2565,7 @@ impl Engine {
             };
             let (headers, old_size) = {
                 let r = item.rec.lock();
-                (r.headers.clone(), r.total_size)
+                (sent.unwrap_or_else(|| r.headers.clone()), r.total_size)
             };
             let probed = async {
                 let target = crate::share_links::resolve(&inner.client, &url, &headers).await?;
@@ -2973,6 +3114,26 @@ fn short_error(e: &anyhow::Error) -> String {
 impl Inner {
     /// Whether a link from the browser extension may start without the dialog: the setting is
     /// on and the link isn't in the list already (`integration::accept`).
+    /// Hands a link from the extension to the download waiting for one, if the names match
+    /// (`Engine::await_link`; a wait lasts ten minutes).
+    pub(crate) fn capture_link(&self, url: &str, name: Option<&str>, headers: &Headers) -> bool {
+        let mut waiting = self.awaiting_link.lock();
+        let Some((id, names, since)) = waiting.as_ref() else { return false };
+        if since.elapsed() > Duration::from_secs(600) {
+            *waiting = None;
+            return false;
+        }
+        let sent = [name.map(str::to_string), util::filename_from_url(url)];
+        if !sent.into_iter().flatten().any(|n| names.contains(&util::sanitize_filename(&n).to_lowercase())) {
+            return false;
+        }
+        let id = *id;
+        *waiting = None;
+        drop(waiting);
+        self.push_event(Event::LinkCaptured { id, url: url.to_string(), headers: headers.clone() });
+        true
+    }
+
     /// The queues the extension offers for "Download later", as JSON.
     pub(crate) fn queues_json(&self) -> String {
         let list: Vec<serde_json::Value> = self.queues.read().iter().map(|q| serde_json::json!({"id": q.id, "name": q.display_name()})).collect();
@@ -3167,6 +3328,26 @@ impl Inner {
             }
         }
         self.repaint();
+    }
+
+    /// Unfinished downloads were removed from, or moved out of, `queues` by hand. One left with
+    /// nothing to do didn't finish its work, so its "when done" action (sleep, shut down)
+    /// stays out of it.
+    fn taken_from_queues(&self, queues: impl Iterator<Item = u64>) {
+        let queues: std::collections::HashSet<u64> = queues.collect();
+        for id in queues {
+            let waiting = self.items.read().iter().any(|i| {
+                let r = i.rec.lock();
+                r.queue_id == Some(id)
+                    && r.status != Status::Completed
+                    && (i.is_running() || i.retry_at().is_some() || r.status == Status::Stopped && !i.user_paused())
+            });
+            if !waiting {
+                if let Some(q) = self.queues.write().iter_mut().find(|q| q.id == id) {
+                    q.ran = false;
+                }
+            }
+        }
     }
 
     fn tick_queues(self: &Arc<Self>) {
@@ -3806,12 +3987,18 @@ fn verify_checksum(inner: &Arc<Inner>, item: &Arc<Item>) {
     inner.repaint();
     let (inner, item) = (inner.clone(), item.clone());
     std::thread::spawn(move || {
-        let ok = util::file_checksum_matches(&path, &expected).unwrap_or(false);
+        let ok = util::file_checksum_matches(&path, &expected).ok();
         {
             let mut r = item.rec.lock();
             r.checksum_checking = false;
-            r.checksum_ok = Some(ok);
+            r.checksum_ok = ok;
         }
+        // A file that can't be read (locked, drive gone) is not a wrong file.
+        let Some(ok) = ok else {
+            item.touch();
+            inner.push_event(Event::Hashed(None));
+            return;
+        };
         item.log(LogEntry::ChecksumChecked(ok));
         inner.mark_dirty();
         let id = item.id;
@@ -3826,7 +4013,12 @@ fn extract_after_check(inner: &Arc<Inner>, item: &Arc<Item>, name: String, path:
     while item.rec.lock().checksum_checking && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(200));
     }
-    if item.rec.lock().checksum_ok == Some(false) {
+    // Wrong, or not verified at all: an archive with a checksum is unpacked only once it matched.
+    let unverified = {
+        let r = item.rec.lock();
+        r.checksum.is_some() && r.checksum_ok != Some(true)
+    };
+    if unverified {
         item.log(LogEntry::ExtractSkipped);
         return;
     }
@@ -3835,7 +4027,10 @@ fn extract_after_check(inner: &Arc<Inner>, item: &Arc<Item>, name: String, path:
             item.log(LogEntry::Extracted { files, folder: folder.display().to_string() });
             item.rec.lock().unpacked_to = Some(folder.display().to_string());
             inner.mark_dirty();
-            if inner.settings.read().delete_after_extract && util::delete_file(path, inner.settings.read().delete_permanently).is_ok() {
+            // Nothing came out of it (every entry was refused): the archive is all there is.
+            // A set of RAR volumes is kept whole: deleting only the first would break it, and
+            // nothing says Windows read the others.
+            if files > 0 && !is_rar_volume(path) && inner.settings.read().delete_after_extract &&util::delete_file(path, inner.settings.read().delete_permanently).is_ok() {
                 // Known now, so the row doesn't wait for the next file check to say "Unpacked".
                 item.missing.store(true, Relaxed);
                 item.log(LogEntry::ArchiveDeleted);
@@ -3848,6 +4043,20 @@ fn extract_after_check(inner: &Arc<Inner>, item: &Arc<Item>, name: String, path:
             inner.push_event(Event::ExtractFailed { name, error });
         }
     }
+}
+
+/// Whether a .rar is one part of a set: "x.part1.rar", or "x.rar" with "x.r00" beside it.
+fn is_rar_volume(path: &std::path::Path) -> bool {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rar")) {
+        return false;
+    }
+    let part = path
+        .file_stem()
+        .and_then(|s| std::path::Path::new(s).extension())
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|e| e.strip_prefix("part").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())));
+    part || path.with_extension("r00").is_file()
 }
 
 /// Archives Downtrail can unpack, by file name.
@@ -3933,10 +4142,7 @@ fn extract_rar(path: &std::path::Path, folder: &std::path::Path, mark: Option<&[
     let stderr = err_reader.join().unwrap_or_default();
     // Entries that would leave the folder are refused by tar.exe with a message and a nonzero
     // exit; as with zip, that skips them and the rest still counts.
-    let only_refusals = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).all(|l| {
-        l.contains("Path contains '..'") || l.contains("Absolute path") || l.contains("Error exit delayed") || l.contains("Refusing")
-    });
-    if !status.success() && !only_refusals {
+    if !status.success() && !only_refusals(&stderr) {
         let low = stderr.to_lowercase();
         if low.contains("password") || low.contains("encrypt") {
             bail!("the RAR file is password-protected");
@@ -3972,6 +4178,14 @@ fn extract_rar(path: &std::path::Path, folder: &std::path::Path, mark: Option<&[
     Ok(finish(folder, mark))
 }
 
+/// Whether all tar.exe complained about is entries it refused to write outside the folder. A
+/// failure it says nothing about (it was stopped, or crashed) is not that.
+fn only_refusals(stderr: &str) -> bool {
+    let refusal = |l: &str| l.contains("Path contains '..'") || l.contains("Absolute path") || l.contains("Refusing");
+    let mut lines = stderr.lines().map(str::trim).filter(|l| !l.is_empty());
+    lines.clone().any(refusal) && lines.all(|l| refusal(l) || l.contains("Error exit delayed"))
+}
+
 /// Where an archive entry goes inside `folder`; None for anything that would land outside it
 /// ("../", absolute paths, drive letters).
 fn inside(folder: &std::path::Path, entry: &str) -> Option<PathBuf> {
@@ -3984,7 +4198,7 @@ fn inside(folder: &std::path::Path, entry: &str) -> Option<PathBuf> {
                 // A colon would write into a hidden NTFS stream of an empty file, and Windows
                 // refuses the other marks: they become "_".
                 let part = part.to_string_lossy();
-                if part.contains(['<', '>', ':', '"', '|', '?', '*']) || part.chars().any(char::is_control) {
+                if part.contains(['<', '>', ':', '"', '|', '?', '*']) || part.chars().any(char::is_control) || util::is_device_name(&part) {
                     out.push(util::sanitize_filename(&part));
                 } else {
                     out.push(&*part);
@@ -4423,6 +4637,7 @@ fn keep_newer_file(inner: &Inner, item: &Item) {
 
 async fn download(inner: &Arc<Inner>, item: &Arc<Item>, token: &CancellationToken) -> Result<()> {
     keep_newer_file(inner, item);
+    item.source_fails.lock().clear();
     let (url, path, has_segments, resumable, conns, headers) = {
         let r = item.rec.lock();
         (
@@ -4877,12 +5092,16 @@ async fn worker(
         }
     }
     let mut attempt = 0u32;
+    // With mirrors, which of them this part asks: parts start on different ones, and each try
+    // moves to the next.
+    let mut turn = idx;
     loop {
         if token.is_cancelled() {
             bail!("cancelled");
         }
         let before = item.rec.lock().segments[idx].downloaded;
-        match fetch_segment(&inner, &item, idx, &token).await {
+        let mut source = String::new();
+        match fetch_segment(&inner, &item, idx, &token, turn, &mut source).await {
             Ok(()) => return Ok(Exit::Done),
             Err(e) => {
                 if token.is_cancelled() {
@@ -4900,6 +5119,10 @@ async fn worker(
                 };
                 if after > before {
                     attempt = 0; // made progress: the connection is flaky, not dead
+                }
+                turn += 1;
+                if mirrors::set_aside(&item, &source, is_final_reply(&e) || e.is::<mirrors::WrongMirror>()) {
+                    continue;
                 }
                 attempt += 1;
                 if !resumable || attempt > max_retries || is_final_reply(&e) {
@@ -4923,16 +5146,27 @@ async fn fetch_segment(
     item: &Item,
     idx: usize,
     token: &CancellationToken,
+    turn: usize,
+    source: &mut String,
 ) -> Result<()> {
     let fetch_url = item.fetch_url.lock().clone();
-    let (url, path, resumable, pos, end, headers) = {
+    let (mut url, path, resumable, pos, end, mut headers, mirrors, size) = {
         let r = item.rec.lock();
         let s = &r.segments[idx];
-        (fetch_url.unwrap_or_else(|| r.url.clone()), r.path(), r.resumable, s.pos(), s.end, r.headers.clone())
+        (fetch_url.unwrap_or_else(|| r.url.clone()), r.path(), r.resumable, s.pos(), s.end, r.headers.clone(), r.mirrors.clone(), r.total_size)
     };
     if end != OPEN_END && pos >= end {
         return Ok(());
     }
+    let mut mirror = false;
+    if resumable && !mirrors.is_empty() {
+        let chosen = mirrors::pick(item, &url, &mirrors, turn);
+        if chosen != url {
+            headers = mirrors::headers_for(&headers, &url, &chosen);
+            (url, mirror) = (chosen, true);
+        }
+    }
+    source.clone_from(&url);
     if crate::ftp::is_ftp(&url) {
         return fetch_segment_ftp(inner, item, idx, token, &url, &path, pos).await;
     }
@@ -4957,10 +5191,14 @@ async fn fetch_segment(
     if !status.is_success() {
         bail!("server responded {status}");
     }
-    if resumable && pos > 0 && status != StatusCode::PARTIAL_CONTENT {
+    if mirror {
+        // A mirror has its own tags; what it must get right is the part and the file's size.
+        if status != StatusCode::PARTIAL_CONTENT || content_range(resp.headers()) != Some((pos, size)) {
+            return Err(mirrors::WrongMirror.into());
+        }
+    } else if resumable && pos > 0 && status != StatusCode::PARTIAL_CONTENT {
         bail!("server ignored the range request");
-    }
-    if resumable && status == StatusCode::PARTIAL_CONTENT {
+    } else if resumable && status == StatusCode::PARTIAL_CONTENT {
         tokio::select! {
             r = check_part(inner, item, &url, resp.headers(), pos) => r?,
             _ = token.cancelled() => bail!("cancelled"),

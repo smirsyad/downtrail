@@ -3663,3 +3663,503 @@ fn an_ftp_greeting_need_not_be_utf8() {
     let error = format!("{:#}", e.rt.block_on(crate::ftp::probe(&u)).unwrap_err());
     assert!(error.contains("revenez"), "{error}");
 }
+
+// "Control from your phone" (remote.rs), spoken to over real TLS on this PC only.
+
+/// Starts the phone listener on loopback and returns its port and a client that accepts
+/// only the certificate it made.
+fn phone_listener(e: &Env) -> (u16, tokio_rustls::TlsConnector, CancellationToken) {
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let cancel = CancellationToken::new();
+    e.rt.spawn(crate::remote::serve(e.engine.clone(), ([127, 0, 0, 1], port).into(), cancel.clone()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !matches!(e.engine.phone_state(), IntegrationState::Listening(_)) {
+        assert!(Instant::now() < deadline, "not listening");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let store: serde_json::Value = serde_json::from_slice(&std::fs::read(e.dir.join("phone.json")).unwrap()).unwrap();
+    let hex = store["cert"].as_str().unwrap();
+    let der: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut roots = tokio_rustls::rustls::RootCertStore::empty();
+    roots.add(der.into()).unwrap();
+    let config = tokio_rustls::rustls::ClientConfig::builder_with_provider(Arc::new(tokio_rustls::rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    (port, tokio_rustls::TlsConnector::from(Arc::new(config)), cancel)
+}
+
+type PhoneStream = tokio_rustls::client::TlsStream<tokio::net::TcpStream>;
+
+async fn phone_send(port: u16, tls: &tokio_rustls::TlsConnector, request: String) -> PhoneStream {
+    let sock = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let mut s = tls.connect("downtrail.local".try_into().unwrap(), sock).await.unwrap();
+    s.write_all(request.as_bytes()).await.unwrap();
+    s
+}
+
+/// The status code and JSON body of one request.
+fn phone_ask(e: &Env, port: u16, tls: &tokio_rustls::TlsConnector, request: String) -> (u16, serde_json::Value) {
+    e.rt.block_on(async {
+        let mut s = phone_send(port, tls, request).await;
+        let mut reply = Vec::new();
+        // A refused request may close before the client has finished; what arrived counts.
+        let _ = s.read_to_end(&mut reply).await;
+        let reply = String::from_utf8_lossy(&reply).into_owned();
+        let status = reply.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let body = reply.split_once("\r\n\r\n").and_then(|(_, b)| serde_json::from_str(b).ok()).unwrap_or_default();
+        (status, body)
+    })
+}
+
+fn phone_get(path: &str, token: &str) -> String {
+    format!("GET {path} HTTP/1.1\r\nHost: pc\r\nAuthorization: Bearer {token}\r\n\r\n")
+}
+
+fn phone_pair(code: &str) -> String {
+    let body = serde_json::json!({"v": 1, "code": code, "name": "Test\u{7} phone"}).to_string();
+    format!("POST /pair HTTP/1.1\r\nHost: pc\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+}
+
+/// The code and fingerprint from the QR code's link.
+fn pairing_code(e: &Env) -> (String, String) {
+    e.engine.start_pairing();
+    let link = url::Url::parse(&e.engine.pairing().unwrap().link).unwrap();
+    let get = |k: &str| link.query_pairs().find(|(n, _)| n == k).unwrap().1.into_owned();
+    (get("c"), get("f"))
+}
+
+#[test]
+fn a_phone_pairs_once_and_sees_the_list_without_secrets() {
+    let e = env("phone_pair");
+    add_to(&e, "http://user:hunter2@files.example.org/a.bin?key=topsecret".into(), None);
+    let (port, tls, cancel) = phone_listener(&e);
+    assert!(e.engine.pairing().is_none(), "no code until asked");
+    let (code, fingerprint) = pairing_code(&e);
+    let store = std::fs::read_to_string(e.dir.join("phone.json")).unwrap();
+    let cert = serde_json::from_str::<serde_json::Value>(&store).unwrap()["cert"].as_str().unwrap().to_string();
+    let cert: Vec<u8> = (0..cert.len()).step_by(2).map(|i| u8::from_str_radix(&cert[i..i + 2], 16).unwrap()).collect();
+    let digest = ring::digest::digest(&ring::digest::SHA256, &cert);
+    assert_eq!(fingerprint, digest.as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>());
+
+    assert_eq!(phone_ask(&e, port, &tls, phone_pair("0000")).0, 403);
+    let (status, paired) = phone_ask(&e, port, &tls, phone_pair(&code));
+    assert_eq!(status, 200, "{paired}");
+    let token = paired["token"].as_str().unwrap();
+    assert_eq!(phone_ask(&e, port, &tls, phone_pair(&code)).0, 403, "a code works once");
+    assert!(e.engine.pairing().is_none());
+    assert_eq!(e.engine.phones()[0].name, "Test phone");
+    assert!(!std::fs::read_to_string(e.dir.join("phone.json")).unwrap().contains(token), "only the hash is kept");
+
+    let (status, list) = phone_ask(&e, port, &tls, phone_get("/list", token));
+    assert_eq!(status, 200);
+    let text = list.to_string();
+    assert!(!text.contains("hunter2") && !text.contains("topsecret"), "{text}");
+    assert_eq!(list["downloads"][0]["from"], "files.example.org");
+    // The same names as the example the Android app is tested against.
+    let example: serde_json::Value = serde_json::from_str(include_str!("../android/fixtures/list.json")).unwrap();
+    let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(keys(&list), keys(&example));
+    let known: std::collections::BTreeSet<String> = example["downloads"].as_array().unwrap().iter().flat_map(&keys).collect();
+    assert!(keys(&list["downloads"][0]).is_subset(&known), "{}", list["downloads"][0]);
+    assert_eq!(phone_ask(&e, port, &tls, phone_get("/nothing", token)).0, 404);
+    cancel.cancel();
+}
+
+#[test]
+fn a_phone_request_that_is_wrong_is_refused() {
+    let e = env("phone_refuse");
+    let (port, tls, cancel) = phone_listener(&e);
+    let (code, _) = pairing_code(&e);
+    let token = phone_ask(&e, port, &tls, phone_pair(&code)).1["token"].as_str().unwrap().to_string();
+    let ask = |r: String| phone_ask(&e, port, &tls, r).0;
+    assert_eq!(ask("GET /list HTTP/1.1\r\n\r\n".into()), 401);
+    assert_eq!(ask(phone_get("/list", "not-the-token")), 401);
+    assert_eq!(ask(phone_get("/nothing", "not-the-token")), 401, "routes aren't told apart without a token");
+    assert_eq!(ask(format!("GET /list HTTP/1.1\r\nOrigin: https://example.com\r\nAuthorization: Bearer {token}\r\n\r\n")), 403);
+    assert_eq!(ask("nonsense\r\n\r\n".into()), 400);
+    assert_eq!(ask("GET /list HTTP/1.1\r\nContent-Length: many\r\n\r\n".into()), 400);
+    assert_eq!(ask("POST /pair HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".into()), 400);
+    assert_eq!(ask("POST /pair HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}".into()), 400);
+    assert_eq!(ask("POST /pair HTTP/1.1\r\nContent-Length: 999999\r\n\r\n".into()), 413);
+    assert_eq!(ask(format!("GET /list HTTP/1.1\r\nX-Long: {}\r\n\r\n", "a".repeat(9000))), 431);
+    assert_eq!(ask("POST /pair HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}".into()), 400);
+    assert_eq!(ask("POST /pair HTTP/1.1\r\nContent-Length: -1\r\n\r\n".into()), 400);
+    let post = |path: &str, body: serde_json::Value| {
+        let body = body.to_string();
+        format!("POST {path} HTTP/1.1\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+    };
+    // A line break written into an FTP link would send the server a second command.
+    for url in ["file:///C:/Windows/win.ini", "ftp://host.example/a%0D%0ADELE%20b", "http://host.example/a b"] {
+        let status = ask(post("/add", serde_json::json!({"v": 1, "url": url, "later": true})));
+        assert!(matches!(status, 200 | 400), "{url}: {status}");
+    }
+    assert!(e.engine.items().iter().all(|i| !i.rec.lock().url.starts_with("file:")));
+    // Removing from the phone leaves the file where it is.
+    let kept = e.dir.join("kept.bin");
+    std::fs::write(&kept, b"data").unwrap();
+    let id = add_to(&e, "http://host.example/kept.bin".into(), None);
+    assert_eq!(ask(post("/action", serde_json::json!({"v": 1, "id": id, "do": "remove"}))), 200);
+    assert!(kept.exists());
+    assert_eq!(ask(post("/action", serde_json::json!({"v": 1, "id": id, "do": "delete"}))), 404);
+    // Three wrong tokens so far; after ten in a minute even the right one waits.
+    for _ in 0..7 {
+        assert_eq!(ask(phone_get("/list", "guess")), 401);
+    }
+    assert_eq!(ask(phone_get("/list", &token)), 429);
+    cancel.cancel();
+}
+
+#[test]
+fn a_phone_hears_of_changes_until_it_is_removed() {
+    let e = env("phone_events");
+    let (port, tls, cancel) = phone_listener(&e);
+    let (code, _) = pairing_code(&e);
+    let paired = phone_ask(&e, port, &tls, phone_pair(&code)).1;
+    let token = paired["token"].as_str().unwrap().to_string();
+    let mut stream = e.rt.block_on(phone_send(port, &tls, phone_get("/events", &token)));
+    let read_until = |s: &mut PhoneStream, wanted: &str| {
+        e.rt.block_on(async {
+            let mut got = String::new();
+            let mut chunk = [0u8; 4096];
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !got.contains(wanted) {
+                    let n = s.read(&mut chunk).await.unwrap();
+                    assert!(n > 0, "closed early: {got}");
+                    got.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                }
+            })
+            .await
+            .expect("no such event");
+        })
+    };
+    read_until(&mut stream, "event: list");
+    add_to(&e, "http://files.example.org/later.bin".into(), None);
+    read_until(&mut stream, "later.bin");
+    e.engine.remove_phone(paired["id"].as_str().unwrap()).unwrap();
+    e.rt.block_on(async {
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut rest)).await.expect("still open").ok();
+    });
+    assert_eq!(phone_ask(&e, port, &tls, phone_get("/list", &token)).0, 401);
+    cancel.cancel();
+}
+
+#[test]
+fn an_imported_file_cannot_open_the_phone_port() {
+    let e = env("phone_import");
+    let file = e.dir.join("export.json");
+    e.engine.export(&file).unwrap();
+    let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    saved["settings"]["phone"] = true.into();
+    saved["settings"]["phone_port"] = 4444.into();
+    saved["settings"]["integration"] = false.into();
+    std::fs::write(&file, saved.to_string()).unwrap();
+    e.engine.import(&file, false).unwrap();
+    let now = e.engine.settings();
+    assert_eq!((now.phone, now.phone_port), (false, crate::remote::DEFAULT_PORT));
+}
+
+fn phone_post(path: &str, token: &str, body: serde_json::Value) -> String {
+    let body = body.to_string();
+    format!("POST {path} HTTP/1.1\r\nHost: pc\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+}
+
+/// Pairs a phone and returns its token.
+fn paired_token(e: &Env, port: u16, tls: &tokio_rustls::TlsConnector) -> String {
+    let (code, _) = pairing_code(e);
+    phone_ask(e, port, tls, phone_pair(&code)).1["token"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_phone_adds_pauses_resumes_and_removes() {
+    let e = env("phone_commands");
+    let mut s = e.engine.settings();
+    s.download_dir = e.dir.clone();
+    e.engine.update_settings(s);
+    let data = Arc::new(pattern(4 * 1024 * 1024));
+    let files = e.rt.block_on(serve(data.clone(), true, 20));
+    let (port, tls, cancel) = phone_listener(&e);
+    let token = paired_token(&e, port, &tls);
+    let send = |path: &str, body: serde_json::Value| phone_ask(&e, port, &tls, phone_post(path, &token, body));
+    let example: serde_json::Value = serde_json::from_str(include_str!("../android/fixtures/commands.json")).unwrap();
+    let url = format!("http://127.0.0.1:{files}/files/data.bin");
+
+    let (status, added) = send("/add", serde_json::json!({"v": 1, "url": url}));
+    assert_eq!(status, 200, "{added}");
+    let id = added["id"].as_u64().unwrap();
+    wait(&e, id, 30, |i| i.is_running() && i.rec.lock().downloaded() > 0);
+    assert_eq!(send("/add", serde_json::json!({"v": 1, "url": url})).0, 409, "already listed");
+    assert_eq!(send("/action", serde_json::json!({"v": 1, "id": id, "do": "pause"})), (200, example["ok"].clone()));
+    wait(&e, id, 30, |i| !i.is_running());
+    assert_eq!(send("/action", serde_json::json!({"v": 1, "id": id, "do": "resume"})).0, 200);
+    let rec = wait(&e, id, 60, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+    assert_eq!(send("/action", serde_json::json!({"v": 1, "id": id, "do": "resume"})).0, 409);
+    assert_eq!(send("/action", serde_json::json!({"v": 1, "id": id, "do": "remove"})).0, 200);
+    assert!(e.engine.items().is_empty());
+    assert!(rec.path().exists(), "a phone never deletes the file");
+
+    // For later: it waits in the queue, and the queue starts and stops it.
+    let queue = e.engine.queues()[0].id;
+    let (_, added) = send("/add", serde_json::json!({"v": 1, "url": format!("{url}?later"), "queue": queue, "later": true}));
+    let later = added["id"].as_u64().unwrap();
+    let item = e.engine.items()[0].clone();
+    assert!(!item.is_running() && item.rec.lock().queue_id == Some(queue));
+    assert_eq!(send("/queue", serde_json::json!({"v": 1, "id": queue, "run": true})).0, 200);
+    wait(&e, later, 30, |i| i.is_running() || i.rec.lock().status == Status::Completed);
+    assert_eq!(send("/queue", serde_json::json!({"v": 1, "id": queue, "run": false})).0, 200);
+
+    assert_eq!(send("/pause", serde_json::json!({"v": 1, "minutes": 30})).0, 200);
+    assert!(e.engine.snoozed_until().is_some());
+    assert!(phone_ask(&e, port, &tls, phone_get("/list", &token)).1["paused_until"].is_u64());
+    assert_eq!(send("/pause", serde_json::json!({"v": 1, "minutes": 0})).0, 200);
+    assert!(e.engine.snoozed_until().is_none());
+
+    for (path, body, want) in [
+        ("/add", serde_json::json!({"v": 1, "url": "file:///c:/windows/win.ini"}), 400),
+        ("/add", serde_json::json!({"v": 1, "url": "https://x.org/a b"}), 400),
+        ("/add", serde_json::json!({"v": 1, "url": "https://x.org/a", "queue": 999}), 404),
+        ("/add", serde_json::json!({"v": 2, "url": "https://x.org/a"}), 400),
+        ("/action", serde_json::json!({"v": 1, "id": 999, "do": "pause"}), 404),
+        ("/action", serde_json::json!({"v": 1, "id": later, "do": "delete"}), 400),
+        ("/queue", serde_json::json!({"v": 1, "id": 999, "run": true}), 404),
+        ("/pause", serde_json::json!({"v": 1, "minutes": 5000}), 400),
+    ] {
+        assert_eq!(send(path, body.clone()).0, want, "{path} {body}");
+    }
+    // A web page isn't saved as a file: the PC is asked.
+    let nothing = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let (_, asked) = send("/add", serde_json::json!({"v": 1, "url": format!("http://127.0.0.1:{nothing}/a.zip")}));
+    assert_eq!(asked, example["asked"]);
+    assert!(e.engine.drain_events().iter().any(|ev| matches!(ev, Event::AddRequest { silent: false, .. })));
+    cancel.cancel();
+}
+
+#[test]
+fn one_stream_a_phone_and_a_few_connections_an_address() {
+    let e = env("phone_limits");
+    let (port, tls, cancel) = phone_listener(&e);
+    let token = paired_token(&e, port, &tls);
+    let ended = |s: &mut PhoneStream| {
+        e.rt.block_on(async {
+            let mut rest = Vec::new();
+            tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut rest)).await.is_ok()
+        })
+    };
+    let mut first = e.rt.block_on(phone_send(port, &tls, phone_get("/events", &token)));
+    let _second = e.rt.block_on(phone_send(port, &tls, phone_get("/events", &token)));
+    assert!(ended(&mut first), "a new stream ends the one before");
+    // Eight connections held open: the next is turned away until one is given back.
+    std::thread::sleep(Duration::from_millis(300));
+    let held: Vec<_> = (0..7).map(|_| std::net::TcpStream::connect(("127.0.0.1", port)).unwrap()).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let mut ninth = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    ninth.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert!(matches!(std::io::Read::read(&mut ninth, &mut [0u8; 1]), Ok(0) | Err(_)));
+    drop(held);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(phone_ask(&e, port, &tls, phone_get("/list", &token)).0, 200);
+    cancel.cancel();
+}
+
+#[test]
+fn a_damaged_pairing_file_is_kept_until_started_over() {
+    let e = env("phone_damaged");
+    std::fs::write(e.dir.join("phone.json"), "{ not json").unwrap();
+    let cancel = CancellationToken::new();
+    e.rt.block_on(crate::remote::serve(e.engine.clone(), ([127, 0, 0, 1], 0).into(), cancel));
+    assert!(e.engine.phone_file_damaged());
+    assert!(e.engine.phones().is_empty());
+    assert_eq!(std::fs::read_to_string(e.dir.join("phone.json")).unwrap(), "{ not json");
+    e.engine.reset_phones().unwrap();
+    assert_eq!(std::fs::read_to_string(e.dir.join("phone.json.bad")).unwrap(), "{ not json");
+}
+
+#[test]
+fn the_phone_and_the_browser_cannot_share_a_port() {
+    let e = env("phone_port");
+    let mut s = e.engine.settings();
+    (s.phone, s.integration, s.phone_port) = (true, true, s.port);
+    e.engine.update_settings(s);
+    assert!(matches!(e.engine.phone_state(), IntegrationState::Failed(_)));
+}
+
+#[test]
+fn names_windows_takes_for_devices_are_kept_as_files() {
+    for name in ["NUL", "nul.txt", "CON.zip", "aux ", "COM1.iso", "lpt9", "CONIN$", "Com\u{b9}.bin"] {
+        let safe = crate::util::sanitize_filename(name);
+        assert!(safe.starts_with('_') && !crate::util::is_device_name(&safe), "{name} became {safe}");
+    }
+    for name in ["NULL.txt", "console.log", "COM10.iso", "lpt", "a.nul"] {
+        assert_eq!(crate::util::sanitize_filename(name), name);
+    }
+    // Entries of an archive too. (The zip reader refuses such names by itself; tar doesn't.)
+    let e = env("devicetar");
+    let path = e.dir.join("odd.tar");
+    let mut t = tar::Builder::new(std::fs::File::create(&path).unwrap());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(4);
+    header.set_mode(0o644);
+    t.append_data(&mut header, "in/NUL", &b"kept"[..]).unwrap();
+    t.into_inner().unwrap();
+    let (folder, files) = extract_archive(&path).unwrap();
+    assert_eq!(files, 1);
+    assert_eq!(std::fs::read(folder.join("in").join("_NUL")).unwrap(), b"kept");
+}
+
+#[test]
+fn a_utf16_or_ansi_file_still_gives_its_links() {
+    let e = env("decode");
+    let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("see https://x.org/a.zip\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    std::fs::write(e.dir.join("list.txt"), utf16).unwrap();
+    assert_eq!(crate::dropzone::links_in_file(&e.dir.join("list.txt")), ["https://x.org/a.zip"]);
+    std::fs::write(e.dir.join("s.url"), b"[InternetShortcut]\r\nURL=https://x.org/b.zip\r\nIconFile=C:\\Caf\xe9\\i.ico\r\n").unwrap();
+    assert_eq!(crate::dropzone::links_in_file(&e.dir.join("s.url")), ["https://x.org/b.zip"]);
+}
+
+#[test]
+fn only_refused_entries_leave_a_rar_counted_as_unpacked() {
+    assert!(only_refusals("tar.exe: ../x: Path contains '..'\r\ntar.exe: Error exit delayed from previous errors."));
+    assert!(!only_refusals(""));
+    assert!(!only_refusals("tar.exe: Error exit delayed from previous errors."));
+    assert!(!only_refusals("tar.exe: a: Path contains '..'\ntar.exe: b: Can't create"));
+}
+
+#[test]
+fn a_queue_emptied_by_hand_does_not_ask_for_its_finish_action() {
+    let e = env("queueemptied");
+    let _guard = e.rt.enter();
+    for move_out in [false, true] {
+        let qid = e.engine.add_queue("Night");
+        let mut q = e.engine.queues().into_iter().find(|q| q.id == qid).unwrap();
+        q.when_done = 2;
+        e.engine.update_queue(&q);
+        let id = add_to(&e, "http://127.0.0.1:9/never.bin".into(), Some(qid));
+        // As it is once the queue has run for a while.
+        {
+            let mut queues = e.engine.0.queues.write();
+            let q = queues.iter_mut().find(|q| q.id == qid).unwrap();
+            (q.active, q.ran) = (true, true);
+        }
+        if move_out {
+            e.engine.set_queue(&[id], None);
+        } else {
+            e.engine.remove(&[id], false);
+        }
+        e.engine.drain_events();
+        e.engine.0.tick_queues();
+        let then = e.engine.drain_events().into_iter().find_map(|ev| match ev {
+            Event::QueueFinished(_, then) => Some(then),
+            _ => None,
+        });
+        assert_eq!(then, Some(0), "moved out: {move_out}");
+    }
+}
+
+#[test]
+fn an_export_replaces_the_old_file_and_leaves_nothing_beside_it() {
+    let e = env("exportatomic");
+    let file = e.dir.join("out.json");
+    std::fs::write(&file, b"old").unwrap();
+    e.engine.export(&file).unwrap();
+    assert!(std::fs::read(&file).unwrap().starts_with(b"{"));
+    assert!(!e.dir.join("out.json.tmp").exists());
+}
+
+#[test]
+fn a_mirror_shares_the_parts_and_takes_over_when_the_link_stops() {
+    let e = env("mirrors");
+    let data = Arc::new(pattern(3 * 1024 * 1024));
+    let mut other = pattern(3 * 1024 * 1024);
+    other[0] ^= 1;
+    let own = e.rt.block_on(serve(data.clone(), true, 0));
+    let same = e.rt.block_on(serve(data.clone(), true, 0));
+    let different = e.rt.block_on(serve(Arc::new(other), true, 0));
+    let smaller = e.rt.block_on(serve(Arc::new(pattern(1024 * 1024)), true, 0));
+    let _guard = e.rt.enter();
+    let link = |port: u16| format!("http://127.0.0.1:{port}/files/m.bin");
+    let id = add_to(&e, link(own), None);
+    let slot = Arc::new(Mutex::new(MirrorState::Idle));
+    e.engine.set_mirrors(id, vec![link(same), link(different), link(smaller), "ftp://x/y".into()], slot.clone());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let (kept, refused) = loop {
+        if let MirrorState::Done { kept, refused } = slot.lock().clone() {
+            break (kept, refused);
+        }
+        assert!(Instant::now() < deadline, "mirrors not checked");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(kept, [link(same)]);
+    assert_eq!(refused.iter().map(|r| r.1.clone()).collect::<Vec<_>>(), [MirrorFault::Content, MirrorFault::Size, MirrorFault::NotWeb]);
+
+    // Its own link is gone by the time the parts are fetched: the mirror carries them all.
+    let dead = e.engine.0.find(id).unwrap();
+    {
+        let mut r = dead.rec.lock();
+        r.url = "http://127.0.0.1:9/files/m.bin".into();
+        r.total_size = Some(data.len() as u64);
+        r.resumable = true;
+        r.segments = build_segments(Some(data.len() as u64), true, 2);
+        std::fs::File::create(r.path()).unwrap().set_len(data.len() as u64).unwrap();
+    }
+    e.engine.start(id);
+    let rec = wait(&e, id, 60, |i| i.rec.lock().status == Status::Completed);
+    assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+}
+
+#[test]
+fn a_mirror_is_not_told_who_you_are() {
+    let headers: Headers = vec![("cookie".into(), "s=1".into()), ("authorization".into(), "x".into()), ("referer".into(), "https://a.org/".into()), ("user-agent".into(), "UA".into())];
+    let other = mirrors::headers_for(&headers, "https://a.org/f", "https://b.org/f");
+    assert_eq!(other, [("user-agent".to_string(), "UA".to_string())]);
+    assert_eq!(mirrors::headers_for(&headers, "https://a.org/f", "https://a.org/g"), headers);
+    assert_eq!(mirrors::headers_for(&headers, "https://a.org/f", "http://a.org/g").len(), 1);
+}
+
+#[test]
+fn a_waiting_download_can_be_dropped_before_or_after_another_in_its_queue() {
+    let e = env("placequeue");
+    let _guard = e.rt.enter();
+    let qid = e.engine.add_queue("Q");
+    let ids: Vec<u64> = (0..3).map(|n| add_to(&e, format!("http://127.0.0.1:9/{n}.bin"), Some(qid))).collect();
+    let order = || {
+        let mut all: Vec<(i64, u64)> = ids.iter().map(|&id| (e.engine.0.find(id).unwrap().rec.lock().queue_key(), id)).collect();
+        all.sort();
+        all.into_iter().map(|x| x.1).collect::<Vec<_>>()
+    };
+    let (a, b, c) = (ids[0], ids[1], ids[2]);
+    e.engine.place_in_queue(c, a, false);
+    assert_eq!(order(), [c, a, b]);
+    e.engine.place_in_queue(c, b, true);
+    assert_eq!(order(), [a, b, c]);
+    // Not across queues.
+    let outside = add_to(&e, "http://127.0.0.1:9/x.bin".into(), None);
+    assert!(!e.engine.can_place_in_queue(outside, a) && !e.engine.can_place_in_queue(a, a));
+}
+
+#[test]
+fn the_link_the_browser_brings_goes_to_the_download_waiting_for_it() {
+    let e = env("capture");
+    let _guard = e.rt.enter();
+    let id = add_to(&e, "http://127.0.0.1:9/files/report.pdf".into(), None);
+    let fresh = "http://127.0.0.1:9/dl?token=2";
+    assert!(!e.engine.0.capture_link(fresh, Some("report.pdf"), &Headers::new()), "nothing waits yet");
+    e.engine.await_link(Some(id));
+    assert!(!e.engine.0.capture_link(fresh, Some("other.pdf"), &Headers::new()), "another file");
+    assert!(e.engine.0.capture_link(fresh, Some("Report.pdf"), &vec![("cookie".into(), "n=2".into())]));
+    assert!(e.engine.drain_events().iter().any(|ev| matches!(ev, Event::LinkCaptured { id: got, url, .. } if *got == id && url == fresh)));
+    assert!(!e.engine.0.capture_link(fresh, Some("report.pdf"), &Headers::new()), "taken once");
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_not_called_wrong_and_rar_volumes_are_known() {
+    let e = env("rarvolumes");
+    std::fs::write(e.dir.join("x.rar"), b"").unwrap();
+    assert!(!is_rar_volume(&e.dir.join("x.rar")));
+    assert!(is_rar_volume(&e.dir.join("x.part1.rar")) && is_rar_volume(&e.dir.join("x.PART01.RAR")));
+    assert!(!is_rar_volume(&e.dir.join("x.partial.rar")) && !is_rar_volume(&e.dir.join("x.part1.zip")));
+    std::fs::write(e.dir.join("x.r00"), b"").unwrap();
+    assert!(is_rar_volume(&e.dir.join("x.rar")));
+}
