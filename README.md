@@ -4,6 +4,7 @@
 <p align="center">A free, open source download manager for Windows 10 and 11 that verifies published checksums, and that you control from your phone without an account. Fast multi-connection downloads, HLS/DASH and video sites, a browser extension for Firefox, Chrome and Edge, and an Android remote.</p>
 
 <p align="center"><a href="#download"><b>Download</b></a> · <a href="#your-downloads-on-your-phone"><b>Phone remote</b></a> · <a href="#highlights"><b>Highlights</b></a> · <a href="#screenshots"><b>Screenshots</b></a> · <a href="#browser-extension"><b>Browser extension</b></a> · <a href="#using-the-app"><b>Using the app</b></a></p>
+<p align="center"><a href="https://smirsyad.github.io/downtrail/">Website</a> · Guides: <a href="https://smirsyad.github.io/downtrail/verify-download-checksum.html">check a download's checksum</a>, <a href="https://smirsyad.github.io/downtrail/control-downloads-from-phone.html">control downloads from your phone</a>, <a href="https://smirsyad.github.io/downtrail/idm-alternative.html">an IDM alternative</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
