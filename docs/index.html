@@ -7,28 +7,44 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="icon" href="favicon.png" sizes="96x96" type="image/png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
-    <meta name="description" content="Free, open source download manager for Windows 10 and 11: multi-connection downloads, video and HLS/DASH streams, queues and a browser extension.">
+    <meta name="description" content="Free, open source download manager for Windows 10 and 11: fast multi-connection and HLS/DASH downloads, a browser extension and an Android remote.">
     <meta name="google-site-verification" content="-aBNN0t06YQss07NXiu8pLLHzMUTGJGJiV5YN0IRwQQ" />
     <link rel="canonical" href="https://smirsyad.github.io/downtrail/">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Downtrail: free, open source download manager for Windows">
-    <meta property="og:description" content="Multi-connection downloads, HLS/DASH and video sites, queues and a browser extension.">
+    <meta property="og:description" content="Multi-connection, HLS/DASH and video site downloads on Windows, with a browser extension and an Android app that controls them.">
+    <meta property="og:site_name" content="Downtrail">
     <meta property="og:url" content="https://smirsyad.github.io/downtrail/">
     <meta property="og:image" content="https://smirsyad.github.io/downtrail/social-preview.png">
     <meta name="twitter:card" content="summary_large_image">
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "Downtrail",
-        "applicationCategory": "UtilitiesApplication",
-        "operatingSystem": "Windows 10, Windows 11",
-        "description": "Free, open source download manager for Windows with multi-connection downloads, HLS/DASH and video site downloading, and a browser extension.",
-        "url": "https://smirsyad.github.io/downtrail/",
-        "downloadUrl": "https://github.com/smirsyad/downtrail/releases/latest",
-        "screenshot": "https://smirsyad.github.io/downtrail/screenshots/main-dark.png",
-        "license": "https://github.com/smirsyad/downtrail/blob/main/LICENSE",
-        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "Downtrail",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Windows 10, Windows 11",
+            "description": "Free, open source download manager for Windows with multi-connection downloads, HLS/DASH and video site downloading, a browser extension and remote control from an Android phone.",
+            "url": "https://smirsyad.github.io/downtrail/",
+            "downloadUrl": "https://github.com/smirsyad/downtrail/releases/latest",
+            "screenshot": "https://smirsyad.github.io/downtrail/screenshots/main-dark.png",
+            "license": "https://github.com/smirsyad/downtrail/blob/main/LICENSE",
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+          },
+          {
+            "@type": "MobileApplication",
+            "name": "Downtrail for Android",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Android 8.0 or newer",
+            "description": "A remote control for Downtrail on a Windows PC: watch downloads live, pause, resume and retry them, and send links to the PC over your local network.",
+            "url": "https://smirsyad.github.io/downtrail/#phone",
+            "downloadUrl": "https://github.com/smirsyad/downtrail/releases/latest",
+            "license": "https://github.com/smirsyad/downtrail/blob/main/LICENSE",
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+          }
+        ]
       }
     </script>
     <style>
@@ -103,6 +119,12 @@
         .train { display: none; }
       }
       @media (prefers-reduced-motion: reduce) { .train { display: none; } }
+      .stops.three { grid-template-columns: repeat(3, 1fr); }
+      .stops.three::before { left: 16.667%; right: 16.667%; }
+
+      .art { width: 100%; max-width: 800px; margin: 0 auto 32px; }
+      h3.sub { margin: 36px 0 20px; text-align: center; }
+      @media (max-width: 720px) { h3.sub { text-align: left; } }
 
       .themes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; list-style: none; margin: 0; padding: 0; }
       .themes li { display: flex; align-items: center; gap: 10px; padding: 14px; border: 2px solid var(--border); border-radius: 4px; font-weight: 600; font-size: 15px; background: var(--w); color: var(--t); }
@@ -150,6 +172,7 @@
         <div class="wordmark">Down<span>trail</span></div>
         <nav>
           <a class="wide" href="#features">Features</a>
+          <a class="wide" href="#phone">Phone remote</a>
           <a class="wide" href="#screenshots">Screenshots</a>
           <a href="#download">Download</a>
           <a href="https://github.com/smirsyad/downtrail">GitHub</a>
@@ -160,7 +183,7 @@
     <main class="wrap">
       <div class="hero">
         <h1>A free, open source download manager for Windows</h1>
-        <p class="lead">Downtrail splits a file over up to 32 connections, resumes where it stopped, downloads HLS and DASH video, and takes links from your browser.</p>
+        <p class="lead">Downtrail splits a file over up to 32 connections, resumes where it stopped, downloads HLS and DASH video, and takes links from your browser. An Android app controls it from your phone.</p>
         <div class="actions">
           <a class="button main" href="https://github.com/smirsyad/downtrail/releases/latest"><svg viewBox="0 0 22 26" aria-hidden="true" fill="currentColor"><path d="M9 2h4v10.2l3.6-3.6 2.8 2.8L11 19.8 2.6 11.4l2.8-2.8L9 12.2zM3 22h16v3H3z"/></svg><span>Download for Windows</span></a>
           <a class="button" href="https://addons.mozilla.org/firefox/addon/downtrail/"><svg viewBox="0 0 22 26" aria-hidden="true" fill="currentColor"><path d="M3 6h5V4a3 3 0 0 1 6 0v2h5v6h-1.5a2.5 2.5 0 0 0 0 5H19v6H3z"/></svg><span>Get the Firefox add-on</span></a>
@@ -178,6 +201,7 @@
           <li><h3>Faster downloads</h3><p>Up to 32 connections per file. A connection that finishes takes over half of the largest part left. Downloads resume after a restart and after the network drops.</p></li>
           <li><h3>Video downloader</h3><p>HLS and DASH streams work out of the box. An optional video pack adds YouTube and other video sites, with qualities, sizes and playlists.</p></li>
           <li><h3>Browser extension</h3><p>For Firefox, Chrome, Edge and other Chromium browsers. Sends downloads, videos and selected links to the app.</p></li>
+          <li><h3>Remote control from your phone</h3><p>An <a href="#phone">Android app</a> shows the PC's downloads live, pauses and resumes them, and sends links to the PC.</p></li>
           <li><h3>Queues and scheduler</h3><p>Queues with their own start and stop times, speed limits per queue or per download, and a start time for one file.</p></li>
           <li><h3>Checks what it saves</h3><p>Verifies the checksum a site publishes and can scan files with Microsoft Defender.</p></li>
           <li><h3>Sorts and remembers</h3><p>Rules send files to folders by name, and a history lets you find and fetch again what you removed.</p></li>
@@ -198,6 +222,23 @@
           </ol>
           <span class="train" aria-hidden="true"></span>
         </div>
+      </section>
+
+      <section id="phone">
+        <h2>Control downloads from your Android phone</h2>
+        <img class="art shot" src="remote.svg" width="800" height="340" loading="lazy" alt="Illustration: the same download list on a PC and on a phone, joined by an encrypted line.">
+        <ul class="route">
+          <li><h3>Watch it live</h3><p>Speed, time left and the parts of each file. A notification says when a download finishes or fails.</p></li>
+          <li><h3>Take control</h3><p>Pause, resume, retry or remove downloads, and start or stop queues. Removing from the phone never deletes a file.</p></li>
+          <li><h3>Send a link</h3><p>Share it from your phone's browser, or any app that shares links, and the PC downloads it.</p></li>
+          <li><h3>Stays on your network</h3><p>Paired by QR code and encrypted, with no account and no server. Files are saved on the PC, not the phone.</p></li>
+        </ul>
+        <h3 class="sub">Set it up</h3>
+        <ol class="stops three">
+          <li><h3>Install the app</h3><p>Open the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk">APK</a> on the phone (1.8 MB, Android 8 or newer) and allow the install.</p></li>
+          <li><h3>Turn it on</h3><p>On the PC: Settings, Integration, Control from your phone, then Pair a phone.</p></li>
+          <li><h3>Scan the code</h3><p>Keep the phone on the same network as the PC and scan the QR code.</p></li>
+        </ol>
       </section>
 
       <section id="tour">
@@ -255,6 +296,7 @@
           <div class="sign"><h3>Installer</h3><p>Adds Downtrail to the Start menu and Send to, and updates itself from Settings.</p><a href="https://github.com/smirsyad/downtrail/releases/latest">Get the installer</a></div>
           <div class="sign"><h3>Portable zip</h3><p>No setup: unzip and run Downtrail.exe. Works from a USB stick.</p><a href="https://github.com/smirsyad/downtrail/releases/latest">Get the zip</a></div>
           <div class="sign"><h3>Browser extension</h3><p>Install from Firefox Add-ons, or load the zip from the release in Chrome or Edge.</p><a href="https://github.com/smirsyad/downtrail#browser-extension">How to install</a></div>
+          <div class="sign"><h3>Android remote</h3><p>Controls Downtrail on your PC from the phone. Android 8 or newer.</p><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk">Get the APK</a></div>
         </div>
         <p class="note">Current version 0.6.1, free and without an account. <a href="https://github.com/smirsyad/downtrail/releases/latest">What changed and checksums</a></p>
       </section>
@@ -264,6 +306,8 @@
         <details><summary>Is Downtrail free?</summary><p>Yes. It is open source under the MIT license, and there is no account.</p></details>
         <details><summary>Does it run without installing?</summary><p>Yes. Use the portable zip. An empty file named portable next to the program keeps its data there.</p></details>
         <details><summary>Which browsers work with it?</summary><p>Firefox 140 or newer from Firefox Add-ons. Chrome, Edge, Brave and Opera load the extension from the release zip.</p></details>
+        <details><summary>Can I control downloads from my phone?</summary><p>Yes, with Downtrail for Android. Turn on Control from your phone on the PC and scan the QR code with the app. There is no iPhone app.</p></details>
+        <details><summary>Does the phone app work away from home?</summary><p>No. The phone and the PC have to be on the same local network. Nothing goes through a server.</p></details>
         <details><summary>Is this the old ByteRush?</summary><p>Yes. ByteRush was renamed to Downtrail in version 0.3.0. Updating keeps your list and settings.</p></details>
       </section>
     </main>

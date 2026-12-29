@@ -1,9 +1,9 @@
 <p align="center"><b>English</b> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">A free, open source download manager for Windows 10 and 11: fast multi-connection downloads, HLS/DASH and video site downloading, and a browser extension for Firefox, Chrome and Edge.</p>
+<p align="center">A free, open source download manager for Windows 10 and 11: fast multi-connection downloads, HLS/DASH and video site downloading, a browser extension for Firefox, Chrome and Edge, and an Android app that controls it all from your phone.</p>
 
-<p align="center"><a href="#download"><b>Download</b></a> · <a href="#highlights"><b>Highlights</b></a> · <a href="#screenshots"><b>Screenshots</b></a> · <a href="#browser-extension"><b>Browser extension</b></a> · <a href="#using-the-app"><b>Using the app</b></a></p>
+<p align="center"><a href="#download"><b>Download</b></a> · <a href="#your-downloads-on-your-phone"><b>Phone remote</b></a> · <a href="#highlights"><b>Highlights</b></a> · <a href="#screenshots"><b>Screenshots</b></a> · <a href="#browser-extension"><b>Browser extension</b></a> · <a href="#using-the-app"><b>Using the app</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -55,7 +55,8 @@ scoop install downtrail
 - **Take control.** Pause, resume, retry or remove a download from across the room. Removing from the phone never deletes a file.
 - **Send a link.** Share it from your phone's browser, or any app that shares links, and the PC downloads it.
 - **Tells you when it's done.** A notification when a download finishes or fails, and pause the PC or start and stop its queues.
-- **Stays at home.** Paired by QR code, encrypted, on your own network. No account and no server.
+- **Finds its way back.** If your router gives the PC a new address, the app finds it again without pairing again. A Quick Settings tile pauses the PC for an hour.
+- **Stays at home.** Paired by QR code, encrypted, on your own network. No account and no server. On the PC you can set a phone to watch only.
 
 <p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>Get the Android APK</b></a> (1.8 MB, Android 8 or newer) · <a href="#android-app">Set it up in three steps</a></p>
 
@@ -73,6 +74,7 @@ scoop install downtrail
 - **Read at a glance.** The line down the list shows what each download is doing: checking or unpacking, waiting to retry, counting down to its start, or running out of view. Finished ones show the time taken and average speed, with an optional sound.
 - **Fits your setup.** Sorting rules send files to folders by name, downloads can go through an HTTP or SOCKS5 proxy, and a history lets you find and fetch again what you removed.
 - **Keeps track.** Search finds a download by the title of the page you got it from, and can reopen that page. GitHub release files can be watched, with a message when a new version is out.
+- **Phone remote.** Downtrail for Android shows the PC's downloads live, pauses and resumes them, and sends links to the PC over your own network.
 
 Every feature is listed in [Features](docs/features.md).
 

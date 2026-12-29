@@ -1,9 +1,9 @@
 <p align="center"><a href="README.md">English</a> · <b>Bahasa Indonesia</b> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Pengelola unduhan gratis dan sumber terbuka untuk Windows 10 dan 11: unduhan cepat multi-koneksi, HLS/DASH dan situs video, dengan ekstensi peramban untuk Firefox, Chrome, dan Edge.</p>
+<p align="center">Pengelola unduhan gratis dan sumber terbuka untuk Windows 10 dan 11: unduhan cepat multi-koneksi, HLS/DASH dan situs video, dengan ekstensi peramban untuk Firefox, Chrome, dan Edge, serta aplikasi Android untuk mengendalikannya dari ponsel.</p>
 
-<p align="center"><a href="#unduh"><b>Unduh</b></a> · <a href="#sorotan-fitur"><b>Sorotan fitur</b></a> · <a href="#tangkapan-layar"><b>Tangkapan layar</b></a> · <a href="#ekstensi-peramban"><b>Ekstensi peramban</b></a> · <a href="#menggunakan-aplikasi"><b>Menggunakan aplikasi</b></a></p>
+<p align="center"><a href="#unduh"><b>Unduh</b></a> · <a href="#unduhan-anda-di-ponsel"><b>Kendali dari ponsel</b></a> · <a href="#sorotan-fitur"><b>Sorotan fitur</b></a> · <a href="#tangkapan-layar"><b>Tangkapan layar</b></a> · <a href="#ekstensi-peramban"><b>Ekstensi peramban</b></a> · <a href="#menggunakan-aplikasi"><b>Menggunakan aplikasi</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -26,7 +26,7 @@ Downtrail 0.6.1 untuk Windows 10 dan 11. Tombol di bawah untuk PC x64; untuk ARM
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Add-on Firefox</a></b><br>
-      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">zip ekstensi</a> (<a href="#install-unpacked">cara memasang</a>).</sub>
+      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">zip ekstensi</a> (<a href="#pasang-tanpa-paket">cara memasang</a>).</sub>
     </td>
   </tr>
 </table>
@@ -55,7 +55,8 @@ scoop install downtrail
 - **Pegang kendali.** Jeda, lanjutkan, ulangi, atau hapus unduhan dari seberang ruangan. Menghapus dari ponsel tidak pernah menghapus berkas.
 - **Kirim tautan.** Bagikan dari peramban ponsel atau aplikasi lain, lalu PC yang mengunduhnya.
 - **Memberi tahu saat selesai.** Notifikasi saat unduhan selesai atau gagal, dan Anda bisa menjeda PC serta memulai atau menghentikan antreannya.
-- **Tetap di rumah.** Dipasangkan lewat kode QR, terenkripsi, di jaringan Anda sendiri. Tanpa akun dan tanpa server.
+- **Menemukan PC lagi.** Jika router memberi PC alamat baru, aplikasi menemukannya kembali tanpa perlu dipasangkan ulang. Ubin Setelan Cepat menjeda PC selama satu jam.
+- **Tetap di rumah.** Dipasangkan lewat kode QR, terenkripsi, di jaringan Anda sendiri. Tanpa akun dan tanpa server. Di PC, sebuah ponsel bisa diatur hanya untuk memantau.
 
 <p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>Unduh APK Android</b></a> (1,8 MB, Android 8 atau lebih baru) · <a href="#android-app">Siapkan dalam tiga langkah</a></p>
 
@@ -73,6 +74,7 @@ scoop install downtrail
 - **Terbaca sekilas.** Garis di sisi daftar menunjukkan apa yang sedang dilakukan tiap unduhan: memeriksa atau mengekstrak, menunggu untuk mencoba lagi, menghitung mundur ke waktu mulai, atau berjalan di luar tampilan. Yang selesai menampilkan lama waktu dan kecepatan rata-rata, dengan suara opsional.
 - **Sesuai kebutuhan Anda.** Aturan penyortiran menaruh berkas ke folder menurut namanya, unduhan dapat lewat proxy HTTP atau SOCKS5, dan riwayat membantu menemukan serta mengunduh lagi yang sudah dihapus.
 - **Tidak kehilangan jejak.** Pencarian menemukan unduhan lewat judul halaman asalnya, dan dapat membuka halaman itu lagi. Berkas rilis GitHub bisa dipantau, dengan pemberitahuan saat versi baru terbit.
+- **Kendali dari ponsel.** Downtrail untuk Android menampilkan unduhan di PC secara langsung, menjeda dan melanjutkannya, serta mengirim tautan ke PC lewat jaringan Anda sendiri.
 
 Semua fitur tercantum di [Fitur](docs/features.id.md).
 

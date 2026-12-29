@@ -1,9 +1,9 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <b>Español</b> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Un gestor de descargas gratuito y de código abierto para Windows 10 y 11: descargas rápidas con varias conexiones, HLS/DASH y sitios de vídeo, y una extensión para Firefox, Chrome y Edge.</p>
+<p align="center">Un gestor de descargas gratuito y de código abierto para Windows 10 y 11: descargas rápidas con varias conexiones, HLS/DASH y sitios de vídeo, una extensión para Firefox, Chrome y Edge, y una aplicación Android para controlarlo desde el teléfono.</p>
 
-<p align="center"><a href="#descarga"><b>Descarga</b></a> · <a href="#funciones-destacadas"><b>Funciones destacadas</b></a> · <a href="#capturas-de-pantalla"><b>Capturas de pantalla</b></a> · <a href="#extensión-de-navegador"><b>Extensión de navegador</b></a> · <a href="#uso-de-la-aplicación"><b>Uso de la aplicación</b></a></p>
+<p align="center"><a href="#descarga"><b>Descarga</b></a> · <a href="#tus-descargas-en-el-teléfono"><b>Mando en el teléfono</b></a> · <a href="#funciones-destacadas"><b>Funciones destacadas</b></a> · <a href="#capturas-de-pantalla"><b>Capturas de pantalla</b></a> · <a href="#extensión-de-navegador"><b>Extensión de navegador</b></a> · <a href="#uso-de-la-aplicación"><b>Uso de la aplicación</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -26,7 +26,7 @@ Downtrail 0.6.1 para Windows 10 y 11. Los botones de abajo son para PC x64; para
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Complemento de Firefox</a></b><br>
-      <sub>Desde Firefox Add-ons. Para Chrome, Edge y otros navegadores Chromium, descarga el <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">zip de la extensión</a> (<a href="#install-unpacked">cómo instalarla</a>).</sub>
+      <sub>Desde Firefox Add-ons. Para Chrome, Edge y otros navegadores Chromium, descarga el <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">zip de la extensión</a> (<a href="#instalar-sin-empaquetar">cómo instalarla</a>).</sub>
     </td>
   </tr>
 </table>
@@ -55,7 +55,8 @@ scoop install downtrail
 - **Toma el control.** Pausa, reanuda, reintenta o quita una descarga desde la otra punta de la habitación. Quitar desde el teléfono nunca borra un archivo.
 - **Envía un enlace.** Compártelo desde el navegador del teléfono u otra aplicación y el PC lo descarga.
 - **Te avisa al terminar.** Una notificación cuando una descarga termina o falla, y puedes pausar el PC o iniciar y detener sus colas.
-- **No sale de casa.** Se empareja con un código QR, va cifrado y usa tu propia red. Sin cuenta ni servidor.
+- **Vuelve a encontrar el PC.** Si el router le da al PC una dirección nueva, la aplicación lo encuentra sin volver a emparejar. Un mosaico de Ajustes rápidos pausa el PC durante una hora.
+- **No sale de casa.** Se empareja con un código QR, va cifrado y usa tu propia red. Sin cuenta ni servidor. En el PC puedes dejar un teléfono en modo de solo lectura.
 
 <p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>Descargar el APK para Android</b></a> (1,8 MB, Android 8 o posterior) · <a href="#android-app">Configúralo en tres pasos</a></p>
 
@@ -73,6 +74,7 @@ scoop install downtrail
 - **De un vistazo.** La línea junto a la lista muestra qué hace cada descarga: comprobar o descomprimir, esperar para reintentar, contar hacia su hora de inicio o avanzar fuera de la vista. Las terminadas muestran el tiempo empleado y la velocidad media, con un sonido opcional.
 - **Se adapta a tu equipo.** Las reglas de clasificación llevan los archivos a carpetas según su nombre, las descargas pueden pasar por un proxy HTTP o SOCKS5, y el historial permite encontrar y volver a descargar lo que quitaste.
 - **No pierde el hilo.** La búsqueda encuentra una descarga por el título de la página de donde la sacaste y puede volver a abrirla. Los archivos de una versión de GitHub se pueden vigilar, con un aviso cuando sale una nueva.
+- **Mando en el teléfono.** Downtrail para Android muestra en directo las descargas del PC, las pausa y reanuda, y envía enlaces al PC por tu propia red.
 
 Todas las funciones están en [Funciones](docs/features.es.md).
 

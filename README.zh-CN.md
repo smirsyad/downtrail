@@ -1,9 +1,9 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">适用于 Windows 10 和 11 的免费开源下载管理器：高速多连接下载，支持 HLS/DASH 和视频网站，并提供 Firefox、Chrome 和 Edge 浏览器扩展。</p>
+<p align="center">适用于 Windows 10 和 11 的免费开源下载管理器：高速多连接下载，支持 HLS/DASH 和视频网站，提供 Firefox、Chrome 和 Edge 浏览器扩展，还有可在手机上遥控的安卓应用。</p>
 
-<p align="center"><a href="#下载"><b>下载</b></a> · <a href="#功能亮点"><b>功能亮点</b></a> · <a href="#截图"><b>截图</b></a> · <a href="#浏览器扩展"><b>浏览器扩展</b></a> · <a href="#使用应用"><b>使用应用</b></a></p>
+<p align="center"><a href="#下载"><b>下载</b></a> · <a href="#在手机上掌握下载"><b>手机遥控</b></a> · <a href="#功能亮点"><b>功能亮点</b></a> · <a href="#截图"><b>截图</b></a> · <a href="#浏览器扩展"><b>浏览器扩展</b></a> · <a href="#使用应用"><b>使用应用</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -26,7 +26,7 @@
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
-      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">扩展 zip</a>（<a href="#安装未打包">安装方法</a>）。</sub>
     </td>
   </tr>
 </table>
@@ -55,7 +55,8 @@ scoop install downtrail
 - **随手控制。** 在房间另一头也能暂停、继续、重试或移除下载。在手机上移除不会删除文件。
 - **发送链接。** 从手机浏览器或其他应用分享链接，由电脑来下载。
 - **完成后通知你。** 下载完成或失败时会收到通知，还可以暂停电脑上的下载，启动或停止队列。
-- **数据不出家门。** 扫码配对，加密连接，只走你自己的网络。无需账号，没有服务器。
+- **自动找回电脑。** 路由器给电脑换了新地址，应用也能找到它，无需重新配对。快捷设置磁贴可让电脑暂停一小时。
+- **数据不出家门。** 扫码配对，加密连接，只走你自己的网络。无需账号，没有服务器。可在电脑上把某部手机设为仅查看。
 
 <p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>下载安卓 APK</b></a>（1.8 MB，Android 8 或更高版本） · <a href="#android-app">三步完成设置</a></p>
 
@@ -73,6 +74,7 @@ scoop install downtrail
 - **一眼看清。** 列表旁的轨迹线显示每个下载在做什么：校验或解压、等待重试、距开始时间的倒计时，或在视野之外下载。已完成的下载显示用时和平均速度，还可开启提示音。
 - **贴合你的环境。** 分类规则按名称把文件放进不同文件夹，下载可经由 HTTP 或 SOCKS5 代理，移除过的下载可在历史记录中找回并重新下载。
 - **有迹可循。** 可以按来源页面的标题搜索下载，并重新打开那个页面。GitHub 发布版文件可以设为关注，有新版本时会提示。
+- **手机遥控。** Downtrail 安卓版实时显示电脑上的下载，可以暂停和继续，并通过你自己的网络把链接发给电脑。
 
 全部功能见[功能](docs/features.zh-CN.md)。
 

@@ -1,9 +1,9 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <b>日本語</b></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Windows 10/11 向けの無料・オープンソースのダウンロードマネージャー。高速なマルチ接続ダウンロード、HLS/DASH と動画サイトに対応し、Firefox、Chrome、Edge 用の拡張機能があります。</p>
+<p align="center">Windows 10/11 向けの無料・オープンソースのダウンロードマネージャー。高速なマルチ接続ダウンロード、HLS/DASH と動画サイトに対応し、Firefox、Chrome、Edge 用の拡張機能と、スマホから操作できる Android アプリがあります。</p>
 
-<p align="center"><a href="#ダウンロード"><b>ダウンロード</b></a> · <a href="#主な機能の紹介"><b>主な機能の紹介</b></a> · <a href="#スクリーンショット"><b>スクリーンショット</b></a> · <a href="#ブラウザー拡張機能"><b>ブラウザー拡張機能</b></a> · <a href="#アプリの使い方"><b>アプリの使い方</b></a></p>
+<p align="center"><a href="#ダウンロード"><b>ダウンロード</b></a> · <a href="#ダウンロードをスマホで"><b>スマホで操作</b></a> · <a href="#主な機能の紹介"><b>主な機能の紹介</b></a> · <a href="#スクリーンショット"><b>スクリーンショット</b></a> · <a href="#ブラウザー拡張機能"><b>ブラウザー拡張機能</b></a> · <a href="#アプリの使い方"><b>アプリの使い方</b></a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -26,7 +26,7 @@ Windows 10 / 11 向け Downtrail 0.6.1。下のボタンは x64 PC 用です。A
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox アドオン</a></b><br>
-      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">拡張機能の zip</a>（<a href="#install-unpacked">インストール方法</a>）を使います。</sub>
+      <sub>Firefox Add-ons から入手できます。Chrome、Edge などの Chromium 系ブラウザーでは<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">拡張機能の zip</a>（<a href="#インストールパッケージ化せずに">インストール方法</a>）を使います。</sub>
     </td>
   </tr>
 </table>
@@ -55,7 +55,8 @@ scoop install downtrail
 - **手元で操作。** 離れた場所から一時停止、再開、再試行、削除ができます。スマホから削除してもファイルは消えません。
 - **リンクを送信。** スマホのブラウザーやほかのアプリから共有すると、PC がダウンロードします。
 - **終わったらお知らせ。** ダウンロードが完了または失敗すると通知します。PC の一時停止や、キューの開始と停止もできます。
-- **家の中で完結。** QR コードでペアリングし、自分のネットワーク内で暗号化して通信します。アカウントもサーバーも不要です。
+- **PC を見つけ直す。** ルーターが PC に新しいアドレスを割り当てても、ペアリングし直さずにアプリが見つけます。クイック設定のタイルで PC を 1 時間停止できます。
+- **家の中で完結。** QR コードでペアリングし、自分のネットワーク内で暗号化して通信します。アカウントもサーバーも不要です。PC 側でスマホを閲覧のみに設定することもできます。
 
 <p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>Android APK を入手</b></a>（1.8 MB、Android 8 以降） · <a href="#android-app">3 ステップで設定</a></p>
 
@@ -73,6 +74,7 @@ scoop install downtrail
 - **ひと目でわかる。** リスト脇のラインが、各ダウンロードの状態を示します。確認や展開の処理中、再試行待ち、開始時刻までのカウントダウン、画面外で進行中などです。完了したものには所要時間と平均速度が表示され、完了音も任意で鳴らせます。
 - **使い方に合わせる。** 振り分けルールで名前ごとにフォルダーへ保存でき、HTTP または SOCKS5 プロキシも使えます。削除したダウンロードは履歴から探してもう一度取得できます。
 - **見失わない。** ダウンロード元のページのタイトルで検索でき、そのページを開き直せます。GitHub のリリースファイルは監視でき、新しいバージョンが出ると通知します。
+- **スマホで操作。** Android 版 Downtrail は PC のダウンロードをライブで表示し、一時停止と再開ができ、自分のネットワーク経由でリンクを PC に送れます。
 
 すべての機能は[機能](docs/features.ja.md)にまとめています。
 
