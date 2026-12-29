@@ -40,8 +40,8 @@ scoop bucket add downtrail https://github.com/smirsyad/scoop-bucket
 scoop install downtrail
 ```
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail 54 detik yang digambar seperti peta transit: menambahkan tautan, hingga 32 koneksi, daftar unduhan, antrean, kualitas video, dan ekstensi peramban. Diakhiri dengan proxy, aturan penyortiran, dan riwayat." width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 54 dtk)</a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="Tur Downtrail 71 detik yang digambar seperti peta transit: menambahkan tautan, hingga 32 koneksi, daftar unduhan, antrean, kualitas video, dan ekstensi peramban. Juga memperlihatkan pemeriksaan checksum dan kendali dari ponsel, lalu diakhiri dengan proxy, aturan penyortiran, dan riwayat." width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">Tonton dengan suara (MP4, 71 dtk)</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 

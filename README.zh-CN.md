@@ -40,8 +40,8 @@ scoop bucket add downtrail https://github.com/smirsyad/scoop-bucket
 scoop install downtrail
 ```
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="像线路图一样绘制的 54 秒 Downtrail 介绍：添加链接、最多 32 个连接、下载列表、队列、视频画质和浏览器扩展。最后介绍代理、分类规则和历史记录。" width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">观看有声版（MP4，54 秒）</a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="像线路图一样绘制的 71 秒 Downtrail 介绍：添加链接、最多 32 个连接、下载列表、队列、视频画质和浏览器扩展。还展示校验值检查和手机遥控，最后介绍代理、分类规则和历史记录。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">观看有声版（MP4，71 秒）</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 

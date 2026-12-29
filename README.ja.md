@@ -40,8 +40,8 @@ scoop bucket add downtrail https://github.com/smirsyad/scoop-bucket
 scoop install downtrail
 ```
 
-<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="路線図のように描いた54秒の Downtrail 紹介：リンクの追加、最大32接続、一覧、キュー、動画の画質、ブラウザー拡張機能。最後にプロキシ、振り分けルール、履歴を紹介します。" width="800"></a></p>
-<p align="center"><a href="docs/video/downtrail-highlights.mp4">音声付きで見る（MP4、54秒）</a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4"><img src="docs/video/preview.webp" alt="路線図のように描いた71秒の Downtrail 紹介：リンクの追加、最大32接続、一覧、キュー、動画の画質、ブラウザー拡張機能。チェックサムの確認とスマホからの操作も紹介し、最後はプロキシ、振り分けルール、履歴です。" width="800"></a></p>
+<p align="center"><a href="docs/video/downtrail-highlights.mp4">音声付きで見る（MP4、71秒）</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
