@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>How to check a download's checksum on Windows (SHA-256)</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="favicon.png" sizes="96x96" type="image/png">
+    <meta name="description" content="Check a file's SHA-256 on Windows 10 or 11 with PowerShell or certutil, compare it with the published value, or have the download manager do it for you.">
+    <link rel="canonical" href="https://smirsyad.github.io/downtrail/verify-download-checksum.html">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="How to check a download's checksum on Windows">
+    <meta property="og:description" content="PowerShell and certutil commands, what a match does and doesn't prove, and how to have it checked automatically.">
+    <meta property="og:url" content="https://smirsyad.github.io/downtrail/verify-download-checksum.html">
+    <meta property="og:image" content="https://smirsyad.github.io/downtrail/social-preview.png">
+    <link rel="stylesheet" href="page.css">
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="80" fill="#2F7DBF"/><rect x="224" y="92" width="64" height="198" fill="#FFFFFF"/><path d="M172.6 179.4L256 262.7L339.4 179.4L384.6 224.6L256 353.3L127.4 224.6Z" fill="#FFFFFF"/><rect x="128" y="376" width="256" height="48" fill="#FFFFFF"/></svg>
+        <a class="wordmark" href="./">Down<span>trail</span></a>
+        <nav>
+          <a href="./#download">Download</a>
+          <a href="https://github.com/smirsyad/downtrail">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <h1>How to check a download's checksum on Windows</h1>
+      <p class="lead">A checksum is a short fingerprint of a file. If yours matches the one the publisher lists, the file arrived complete and unchanged. Windows can work it out without extra software.</p>
+
+      <h2>With PowerShell</h2>
+      <ol class="steps">
+        <li>
+          <p>Find the published checksum on the download page. It may sit next to the link, or in a file such as <code>SHA256SUMS</code> or <code>setup.exe.sha256</code>.</p>
+        </li>
+        <li>
+          <p>Open the folder that holds your file, right-click an empty space and choose <b>Open in Terminal</b>.</p>
+        </li>
+        <li>
+          <p>Ask for the file's SHA-256. Replace <code>setup.exe</code> with your file's name.</p>
+          <pre><code>Get-FileHash .\setup.exe</code></pre>
+        </li>
+        <li>
+          <p>Compare it with the published value. Rather than reading 64 characters by eye, let PowerShell do it. It prints <code>True</code> for a match and ignores capital letters.</p>
+          <pre><code>(Get-FileHash .\setup.exe).Hash -eq "paste the published checksum here"</code></pre>
+        </li>
+      </ol>
+
+      <h3>Other algorithms</h3>
+      <p>The length tells you which one the publisher used: 32 characters is MD5, 40 is SHA-1, 64 is SHA-256 and 128 is SHA-512. Name it in the command:</p>
+      <pre><code>Get-FileHash .\setup.exe -Algorithm SHA512</code></pre>
+
+      <h3>In Command Prompt</h3>
+      <pre><code>certutil -hashfile setup.exe SHA256</code></pre>
+
+      <h2>What a match proves</h2>
+      <p>A match shows that your copy is the same as the one the checksum was made from. It catches a broken or cut-off download, and a mirror that serves a different file.</p>
+      <p>It does not show that the file is safe. If someone can change the file on a website, they may be able to change the checksum beside it too. Get the checksum from the publisher's own site, and for programs also look at the digital signature (right-click the file, <b>Properties</b>, <b>Digital Signatures</b>).</p>
+
+      <h2>When it doesn't match</h2>
+      <p>Don't open the file. Check that the checksum is for the same version and the same file, then download it again. If it still differs, get the file from the publisher's official page or ask them.</p>
+
+      <h2>Have it checked automatically</h2>
+      <p>Downtrail is a free, open source download manager for Windows that does this comparison itself. It looks for the checksum the site publishes (server headers, <code>SHA256SUMS</code>-style files next to the download, GitHub's SHA-256 for release files, or, with the browser extension, the hash shown on the page), and checks the file when it finishes. You can also paste one when you add a download, or choose <b>Verify checksum…</b> on a finished file.</p>
+      <p>Not every site publishes a checksum. When there is none, there is nothing to compare against, and Downtrail can only give you the file's SHA-256.</p>
+      <img class="shot" src="screenshots/main-dark.png" width="1280" height="800" loading="lazy" alt="Downtrail's main window with the download list and the details panel.">
+      <div class="actions">
+        <a class="button main" href="https://github.com/smirsyad/downtrail/releases/latest">Download Downtrail for Windows</a>
+        <a class="button" href="./">See what else it does</a>
+      </div>
+      <p class="note">Windows 10 and 11. MIT license, no account. The builds are not code signed, so Windows SmartScreen may warn you; each release lists SHA-256 checksums you can compare using the steps above.</p>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="./">Downtrail</a>
+        <a href="idm-alternative.html">IDM alternative</a>
+        <a href="control-downloads-from-phone.html">Control downloads from your phone</a>
+        <a href="https://github.com/smirsyad/downtrail">Source code</a>
+        <a href="privacy-policy.html">Privacy policy</a>
+      </div>
+    </footer>
+  </body>
+</html>

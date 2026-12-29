@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>How to control your PC's downloads from your Android phone</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="favicon.png" sizes="96x96" type="image/png">
+    <meta name="description" content="Watch, pause and resume downloads on a Windows PC from your Android phone, and send links to the PC. Over your own network, with no account and no server.">
+    <link rel="canonical" href="https://smirsyad.github.io/downtrail/control-downloads-from-phone.html">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="Control your PC's downloads from your Android phone">
+    <meta property="og:description" content="Set up in three steps, over your own network, with no account.">
+    <meta property="og:url" content="https://smirsyad.github.io/downtrail/control-downloads-from-phone.html">
+    <meta property="og:image" content="https://smirsyad.github.io/downtrail/social-preview.png">
+    <link rel="stylesheet" href="page.css">
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="80" fill="#2F7DBF"/><rect x="224" y="92" width="64" height="198" fill="#FFFFFF"/><path d="M172.6 179.4L256 262.7L339.4 179.4L384.6 224.6L256 353.3L127.4 224.6Z" fill="#FFFFFF"/><rect x="128" y="376" width="256" height="48" fill="#FFFFFF"/></svg>
+        <a class="wordmark" href="./">Down<span>trail</span></a>
+        <nav>
+          <a href="./#download">Download</a>
+          <a href="https://github.com/smirsyad/downtrail">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <h1>How to control your PC's downloads from your Android phone</h1>
+      <p class="lead">With Downtrail on the PC and its free Android app on the phone, you can see how a download is going from another room, pause it, or send the PC a link you found on your phone. Files are saved on the PC.</p>
+      <img class="shot" src="remote.svg" width="800" height="340" alt="Illustration: the same download list on a PC and on a phone, joined by an encrypted line.">
+
+      <h2>What you need</h2>
+      <ul>
+        <li>A Windows 10 or 11 PC and a phone with Android 8 or newer. There is no iPhone app.</li>
+        <li>Both on the same local network, such as your home Wi-Fi. It does not work from outside.</li>
+        <li>The app is in English.</li>
+      </ul>
+
+      <h2>Set it up</h2>
+      <ol class="steps">
+        <li><p>Install <a href="https://github.com/smirsyad/downtrail/releases/latest">Downtrail on the PC</a>.</p></li>
+        <li><p>Download the APK file from the <a href="https://github.com/smirsyad/downtrail/releases/latest">same release page</a> on the phone, open it and allow the install. Android asks because it does not come from a store.</p></li>
+        <li><p>On the PC, open <b>Settings</b>, <b>Integration</b>, turn on <b>Control from your phone</b> and choose <b>Pair a phone</b>. If Windows Firewall asks, allow Downtrail on private networks.</p></li>
+        <li><p>Open the app on the phone and scan the QR code.</p></li>
+      </ol>
+
+      <h2>What you can do from the phone</h2>
+      <ul>
+        <li>Watch speed, time left and the parts of each file.</li>
+        <li>Pause, resume, retry or remove a download, and start or stop queues. Removing from the phone never deletes a file.</li>
+        <li>Share a link from your phone's browser, or another app, and the PC downloads it.</li>
+        <li>Get a notification when a download finishes or fails.</li>
+      </ul>
+
+      <h2>Is it private?</h2>
+      <p>The phone talks to the PC directly over your network, encrypted, after you pair them with the QR code. There is no account and no server in between. The feature is off until you turn it on. The <a href="privacy-policy.html">privacy policy</a> has the details.</p>
+
+      <h2>If the phone can't reach the PC</h2>
+      <details><summary>Is Downtrail running on the PC?</summary><p>It has to be open, in a window or in the tray, and the PC has to be awake.</p></details>
+      <details><summary>Are both on the same network?</summary><p>A guest Wi-Fi often keeps devices apart. A VPN on either device can also get in the way. Mobile data will not work.</p></details>
+      <details><summary>Did Windows Firewall block it?</summary><p>Allow Downtrail on private networks, and make sure Windows treats your home network as private.</p></details>
+
+      <div class="actions">
+        <a class="button main" href="https://github.com/smirsyad/downtrail/releases/latest">Get Downtrail and the Android app</a>
+        <a class="button" href="./">See what else it does</a>
+      </div>
+      <p class="note">Free and open source under the MIT license.</p>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="./">Downtrail</a>
+        <a href="verify-download-checksum.html">Check a download's checksum</a>
+        <a href="idm-alternative.html">IDM alternative</a>
+        <a href="https://github.com/smirsyad/downtrail">Source code</a>
+        <a href="privacy-policy.html">Privacy policy</a>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>A free, open source alternative to Internet Download Manager</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="favicon.png" sizes="96x96" type="image/png">
+    <meta name="description" content="Downtrail is a free, open source IDM alternative for Windows 10 and 11: multi-connection downloads, resume, a browser extension and video streams.">
+    <link rel="canonical" href="https://smirsyad.github.io/downtrail/idm-alternative.html">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="A free, open source alternative to Internet Download Manager">
+    <meta property="og:description" content="What Downtrail does, where IDM is ahead, and how to try it beside IDM.">
+    <meta property="og:url" content="https://smirsyad.github.io/downtrail/idm-alternative.html">
+    <meta property="og:image" content="https://smirsyad.github.io/downtrail/social-preview.png">
+    <link rel="stylesheet" href="page.css">
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="80" fill="#2F7DBF"/><rect x="224" y="92" width="64" height="198" fill="#FFFFFF"/><path d="M172.6 179.4L256 262.7L339.4 179.4L384.6 224.6L256 353.3L127.4 224.6Z" fill="#FFFFFF"/><rect x="128" y="376" width="256" height="48" fill="#FFFFFF"/></svg>
+        <a class="wordmark" href="./">Down<span>trail</span></a>
+        <nav>
+          <a href="./#download">Download</a>
+          <a href="https://github.com/smirsyad/downtrail">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <h1>A free, open source alternative to Internet Download Manager</h1>
+      <p class="lead">Downtrail is a download manager for Windows 10 and 11 that costs nothing, has its source code on GitHub and asks for no account. It may suit you if you want IDM's basic job done without a paid license.</p>
+
+      <h2>The short comparison</h2>
+      <table>
+        <thead><tr><td></td><th scope="col">Downtrail</th><th scope="col">Internet Download Manager</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Price</th><td>Free</td><td>Paid, with a trial first</td></tr>
+          <tr><th scope="row">Source code</th><td>Open, MIT license</td><td>Proprietary</td></tr>
+          <tr><th scope="row">Windows</th><td>10 and 11, 64-bit</td><td>7 and later</td></tr>
+          <tr><th scope="row">Interface languages</th><td>8</td><td>Many more</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Check <a href="https://www.internetdownloadmanager.com/" rel="nofollow">IDM's own site</a> for its current price and terms.</p>
+
+      <h2>What Downtrail does</h2>
+      <ul>
+        <li>Splits a file over up to 32 connections and resumes after a restart or a dropped network.</li>
+        <li>Takes downloads from Firefox, Chrome, Edge and other Chromium browsers through its extension.</li>
+        <li>Downloads HLS and DASH streams. An optional video pack adds YouTube and other video sites. Protected (DRM) and live streams are not supported.</li>
+        <li>Has queues, a scheduler, speed limits, a proxy setting and rules that sort files into folders.</li>
+        <li>Checks the finished file against the <a href="verify-download-checksum.html">checksum the site publishes</a>.</li>
+        <li>Can be <a href="control-downloads-from-phone.html">controlled from an Android phone</a> on the same network.</li>
+      </ul>
+
+      <h2>Where IDM is ahead</h2>
+      <ul>
+        <li>It has been developed for over twenty years. Downtrail is new, with a small number of users so far.</li>
+        <li>It runs on older versions of Windows.</li>
+        <li>It is translated into far more languages.</li>
+        <li>Downtrail's builds are not code signed, so Windows SmartScreen may warn you when you install.</li>
+        <li>The Chrome and Edge extension is loaded by hand from a zip; only Firefox has a store listing.</li>
+      </ul>
+
+      <h2>Try it beside IDM</h2>
+      <ol class="steps">
+        <li><p><a href="https://github.com/smirsyad/downtrail/releases/latest">Get the installer or the portable zip</a>. The zip runs without installing.</p></li>
+        <li><p>Turn off browser integration in IDM while you test, so the two don't both catch a click.</p></li>
+        <li><p>Add the <a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox add-on</a>, or <a href="https://github.com/smirsyad/downtrail#browser-extension">load the extension</a> in Chrome or Edge.</p></li>
+        <li><p>Download something you know. To go back, remove the extension and turn IDM's integration on again.</p></li>
+      </ol>
+      <p>Downtrail does not import IDM's download list, so finish what you have in IDM first.</p>
+
+      <img class="shot" src="screenshots/main-dark.png" width="1280" height="800" loading="lazy" alt="Downtrail's main window: downloads on a timeline with their speed and time left.">
+      <div class="actions">
+        <a class="button main" href="https://github.com/smirsyad/downtrail/releases/latest">Download Downtrail for Windows</a>
+        <a class="button" href="./">See what else it does</a>
+      </div>
+      <p class="note">Internet Download Manager is a product of Tonec Inc. Downtrail is not affiliated with or endorsed by Tonec.</p>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="./">Downtrail</a>
+        <a href="verify-download-checksum.html">Check a download's checksum</a>
+        <a href="control-downloads-from-phone.html">Control downloads from your phone</a>
+        <a href="https://github.com/smirsyad/downtrail">Source code</a>
+        <a href="privacy-policy.html">Privacy policy</a>
+      </div>
+    </footer>
+  </body>
+</html>
