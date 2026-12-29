@@ -103,5 +103,6 @@
   "popNeverHere": { "message": "Auf dieser Website nie abfangen" },
   "toastQueued": { "message": "Zur Warteschlange hinzugefügt" },
   "toastSiteOff": { "message": "Downloads von $1 bleiben im Browser", "description": "$1: the site's address" },
-  "toastSiteOn": { "message": "Downloads von $1 gehen wieder an Downtrail", "description": "$1: the site's address" }
+  "toastSiteOn": { "message": "Downloads von $1 gehen wieder an Downtrail", "description": "$1: the site's address" },
+  "notifyInPage": { "message": "Dieses Bild oder Video gibt es nur innerhalb der Seite und lässt sich nicht übergeben." }
 }

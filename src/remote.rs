@@ -17,8 +17,11 @@
 //!   POST /action  {"v":1,"id":7,"do":"pause"|"resume"|"retry"|"remove"}  (files stay)
 //!   POST /queue   {"v":1,"id":1,"run":true}
 //!   POST /pause   {"v":1,"minutes":30|60|120}, or 0 to carry on
+//!   POST /unpair  {"v":1}  (the phone takes itself off the list)
+//!
+//! A phone set to "watch only" may read the list and unpair, and nothing else.
 
-use crate::engine::{Engine, Event, IntegrationState, Item};
+use crate::engine::{Engine, Event, IntegrationState, Item, PhoneDeed};
 use crate::model::{Queue, Status};
 use parking_lot::Mutex;
 use ring::rand::SecureRandom;
@@ -68,6 +71,8 @@ pub(crate) struct Phone {
     adds: Mutex<HashMap<String, (u32, Instant)>>,
     /// Each phone's open event stream.
     streams: Mutex<HashMap<String, CancellationToken>>,
+    /// When each phone was last heard from, newer than what is saved.
+    seen: Mutex<HashMap<String, i64>>,
     /// What Windows Firewall said, and when it was asked.
     blocked: Mutex<Option<(Instant, bool)>>,
 }
@@ -90,6 +95,28 @@ pub struct Paired {
     token: String,
     /// When it was paired (Unix seconds).
     pub paired: i64,
+    /// When it was last heard from; saved now and then, 0 for never.
+    #[serde(default)]
+    pub seen: i64,
+    /// It may look, and change nothing.
+    #[serde(default)]
+    pub watch_only: bool,
+}
+
+/// The longest name a phone may have.
+const NAME_LEN: usize = 40;
+
+fn clean_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(NAME_LEN).collect()
+}
+
+/// Which side has to be updated when a request speaks another protocol version.
+fn other_version(theirs: u64) -> &'static str {
+    if theirs > u64::from(VERSION) {
+        "update Downtrail on your PC"
+    } else {
+        "update Downtrail on your phone"
+    }
 }
 
 /// A code waiting to be scanned.
@@ -300,6 +327,15 @@ fn firewall_blocks() -> bool {
     false
 }
 
+/// The commands that let phones reach `exe`: its own inbound rules go (a "block" one, made by
+/// answering Windows' prompt with Cancel, would beat any "allow"), then one allows TCP from
+/// this network and the VPN range only.
+fn firewall_commands(exe: &str) -> String {
+    format!(
+        "/d /s /c \"netsh advfirewall firewall delete rule name=all dir=in program=\"{exe}\" & netsh advfirewall firewall add rule name=\"Downtrail phone\" dir=in action=allow program=\"{exe}\" protocol=TCP remoteip=localsubnet,100.64.0.0/10 enable=yes\""
+    )
+}
+
 /// Loopback, a home or office network, link-local, or the shared range VPNs such as
 /// Tailscale use.
 fn local_peer(ip: IpAddr) -> bool {
@@ -363,7 +399,57 @@ impl Engine {
         if slot.is_none() && !self.phone().looked.swap(true, Relaxed) && self.data_dir_path().join(store_file()).exists() {
             let _ = self.open_slot(&mut slot);
         }
-        slot.as_ref().map(|s| s.phones.clone()).unwrap_or_default()
+        let mut phones = slot.as_ref().map(|s| s.phones.clone()).unwrap_or_default();
+        let seen = self.phone().seen.lock();
+        for p in &mut phones {
+            p.seen = seen.get(&p.id).copied().unwrap_or(0).max(p.seen);
+        }
+        phones
+    }
+
+    /// Notes that a phone was heard from. The file is written at most once a minute for it.
+    fn saw_phone(&self, id: &str) {
+        let now = crate::util::now_unix();
+        self.phone().seen.lock().insert(id.to_string(), now);
+        let stale = self.phone().store.lock().as_ref().is_some_and(|s| s.phones.iter().any(|p| p.id == id && now - p.seen >= 60));
+        if stale {
+            let _ = self.change_phones(|phones| {
+                if let Some(p) = phones.iter_mut().find(|p| p.id == id) {
+                    p.seen = now;
+                }
+            });
+        }
+    }
+
+    /// Whether this phone is showing the list right now.
+    pub fn phone_watching(&self, id: &str) -> bool {
+        self.phone().streams.lock().get(id).is_some_and(|t| !t.is_cancelled())
+    }
+
+    /// How many phones are showing the list right now.
+    pub fn phones_watching(&self) -> usize {
+        // News streams (a phone in a pocket, waiting to be told) don't count.
+        self.phone().streams.lock().iter().filter(|(key, t)| !key.ends_with("/news") && !t.is_cancelled()).count()
+    }
+
+    pub fn rename_phone(&self, id: &str, name: &str) -> Result<(), String> {
+        let name = clean_name(name);
+        if name.is_empty() {
+            return Ok(());
+        }
+        self.change_phones(|phones| {
+            if let Some(p) = phones.iter_mut().find(|p| p.id == id) {
+                p.name = name;
+            }
+        })
+    }
+
+    pub fn set_watch_only(&self, id: &str, on: bool) -> Result<(), String> {
+        self.change_phones(|phones| {
+            if let Some(p) = phones.iter_mut().find(|p| p.id == id) {
+                p.watch_only = on;
+            }
+        })
     }
 
     /// Unpairs a phone: its token stops working, and an open event stream ends.
@@ -409,6 +495,18 @@ impl Engine {
         }
     }
 
+    /// Adds the firewall rule for this program. Windows asks for an administrator first.
+    pub fn allow_through_firewall(&self) {
+        let Ok(exe) = std::env::current_exe() else { return };
+        // A "%" would be expanded by cmd; such a folder is left to Windows' own settings.
+        let exe = exe.to_string_lossy().into_owned();
+        if exe.contains(['%', '"']) {
+            return;
+        }
+        crate::win32::run_elevated("cmd.exe", &firewall_commands(&exe));
+        *self.phone().blocked.lock() = None;
+    }
+
     /// Makes a new pairing code (the one before it stops working).
     pub fn start_pairing(&self) {
         let IntegrationState::Listening(port) = self.phone_state() else { return };
@@ -452,13 +550,15 @@ impl Engine {
         let failed = ("500 Internal Server Error", "couldn't save the pairing");
         let token = random::<32>().map_err(|_| failed)?;
         let id = random::<8>().map_err(|_| failed)?;
-        let clean: String = name.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(40).collect();
+        let clean = clean_name(name);
         let name = if clean.is_empty() { "Phone".to_string() } else { clean };
         let phone = Paired {
             id: id.clone(),
             name: name.clone(),
             token: sha256(token.as_bytes()),
             paired: crate::util::now_unix(),
+            seen: crate::util::now_unix(),
+            watch_only: false,
         };
         self.change_phones(|phones| phones.push(phone)).map_err(|_| failed)?;
         self.push_event(Event::PhonePaired { id: id.clone(), name });
@@ -476,8 +576,9 @@ impl Engine {
             return Err(("429 Too Many Requests", "wait a minute"));
         }
         let url = body["url"].as_str().unwrap_or("").trim().to_string();
-        let web = url.starts_with("http://") || url.starts_with("https://") || crate::ftp::is_ftp(&url);
-        if !web || url.len() > MAX_LINK || url.chars().any(|c| c.is_control() || c == ' ') || url::Url::parse(&url).is_err() {
+        // The parsed scheme is lower case, whatever was typed ("HTTPS://").
+        let web = url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "ftp"));
+        if !web || url.len() > MAX_LINK || url.chars().any(|c| c.is_control() || c == ' ') {
             return Err(("400 Bad Request", "not a link this can download"));
         }
         let queue = match &body["queue"] {
@@ -512,36 +613,45 @@ impl Engine {
     }
 
     /// `POST /action`, `/queue` and `/pause`.
-    fn phone_command(&self, path: &str, body: &Value) -> Result<Value, (&'static str, &'static str)> {
+    fn phone_command(&self, phone: &Paired, path: &str, body: &Value) -> Result<Value, (&'static str, &'static str)> {
+        let tell = |what| self.push_event(Event::PhoneDid { name: phone.name.clone(), what });
         let bad = ("400 Bad Request", "not a command this takes");
         match path {
             "/action" => {
                 let id = body["id"].as_u64().ok_or(bad)?;
                 let item = self.items().into_iter().find(|i| i.id == id).ok_or(("404 Not Found", "no such download"))?;
-                let status = item.rec.lock().status.clone();
+                let (status, file) = {
+                    let r = item.rec.lock();
+                    (r.status.clone(), r.file_name.clone())
+                };
                 match body["do"].as_str().ok_or(bad)? {
-                    "pause" => self.pause(id),
+                    "pause" => {
+                        self.pause(id);
+                        tell(PhoneDeed::Paused(file));
+                    }
                     "resume" | "retry" if status != Status::Completed => self.start(id),
                     "resume" | "retry" => return Err(("409 Conflict", "it has finished")),
-                    // Off the list only: a phone never deletes a file.
-                    "remove" => self.remove(&[id], false),
+                    // Off the list only: a phone never deletes a file. The PC can undo it.
+                    "remove" => tell(PhoneDeed::Removed(self.remove_for_undo(&[id]))),
                     _ => return Err(bad),
                 }
             }
             "/queue" => {
                 let (id, run) = (body["id"].as_u64().ok_or(bad)?, body["run"].as_bool().ok_or(bad)?);
-                if !self.queues().iter().any(|q| q.id == id) {
-                    return Err(("404 Not Found", "no such queue"));
-                }
+                let name = self.queues().iter().find(|q| q.id == id).map(|q| q.display_name().to_string()).ok_or(("404 Not Found", "no such queue"))?;
                 if run {
                     self.start_queue(id);
                 } else {
                     self.stop_queue(id);
+                    tell(PhoneDeed::StoppedQueue(name));
                 }
             }
             _ => {
                 let minutes = body["minutes"].as_u64().filter(|m| [0, 30, 60, 120].contains(m)).ok_or(bad)?;
                 self.pause_for(if minutes == 0 { 0 } else { crate::util::now_unix() + minutes as i64 * 60 });
+                if minutes > 0 {
+                    tell(PhoneDeed::PausedAll(minutes));
+                }
             }
         }
         Ok(json!({"v": VERSION, "ok": true}))
@@ -564,12 +674,21 @@ impl Engine {
                     }
                 }
                 Status::Failed(why) if !retrying && failed.len() < 50 => {
-                    failed.push(json!({"id": r.id, "name": r.file_name, "error": scrubbed(why)}));
+                    failed.push(json!({"id": r.id, "name": r.file_name, "error": scrubbed(why), "at": r.failed_at}));
                 }
                 _ => {}
             }
         }
         json!({"v": VERSION, "pc": pc_name(), "done": done, "failed": failed})
+    }
+
+    /// `phone_list` for one phone: with whether it may only watch.
+    fn list_for(&self, id: &str) -> Value {
+        let mut list = self.phone_list();
+        if self.phones().iter().any(|p| p.id == id && p.watch_only) {
+            list["watch_only"] = true.into();
+        }
+        list
     }
 
     /// The list as the phone gets it. No cookies, headers, sign-ins or full addresses: only the
@@ -626,6 +745,10 @@ fn download_json(item: &Item, queues: &[Queue], total_speed: &mut f64) -> Value 
     let mut put = |key: &str, value: Value| {
         map.insert(key.to_string(), value);
     };
+    // Its place among those waiting: the lowest starts next.
+    if state == "queued" {
+        put("next", r.queue_key().into());
+    }
     if let Some(size) = r.total_size {
         put("size", size.into());
         if running && speed >= 1.0 {
@@ -908,9 +1031,12 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(engine: &Engine, peer: IpAddr
     }
     if r.method == "POST" && r.path == "/pair" {
         let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
-        let (Some(1), Some(code)) = (body["v"].as_u64(), body["code"].as_str()) else {
+        let (Some(v), Some(code)) = (body["v"].as_u64(), body["code"].as_str()) else {
             return refuse(sock, "400 Bad Request", "not a pairing request").await;
         };
+        if v != u64::from(VERSION) {
+            return refuse(sock, "400 Bad Request", other_version(v)).await;
+        }
         if flooded(engine.phone()) {
             return refuse(sock, "429 Too Many Requests", "wait a minute").await;
         }
@@ -930,10 +1056,11 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(engine: &Engine, peer: IpAddr
         }
         return refuse(sock, "401 Unauthorized", "pair this phone first").await;
     };
+    engine.saw_phone(&phone.id);
     let done = match (r.method.as_str(), r.path.as_str()) {
-        ("GET", "/list") => return reply(sock, "200 OK", &engine.phone_list()).await,
+        ("GET", "/list") => return reply(sock, "200 OK", &engine.list_for(&phone.id)).await,
         ("GET", "/events") => {
-            let list = || engine.phone_list();
+            let list = || engine.list_for(&phone.id);
             return events(engine, &phone, sock, phone.id.clone(), "list", 15, list).await;
         }
         ("GET", "/news") => {
@@ -941,14 +1068,18 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(engine: &Engine, peer: IpAddr
             let news = || engine.phone_news();
             return events(engine, &phone, sock, format!("{}/news", phone.id), "news", 30, news).await;
         }
-        ("POST", path @ ("/add" | "/action" | "/queue" | "/pause")) => {
+        ("POST", path @ ("/add" | "/action" | "/queue" | "/pause" | "/unpair")) => {
             let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
-            if body["v"].as_u64() != Some(1) {
-                Err(("400 Bad Request", "another version of Downtrail"))
-            } else if path == "/add" {
-                engine.phone_add(&phone, &body).await
-            } else {
-                engine.phone_command(path, &body)
+            match body["v"].as_u64() {
+                Some(v) if v != u64::from(VERSION) => Err(("400 Bad Request", other_version(v))),
+                None => Err(("400 Bad Request", "not a command this takes")),
+                _ if path == "/unpair" => engine
+                    .remove_phone(&phone.id)
+                    .map(|()| json!({"v": VERSION, "ok": true}))
+                    .map_err(|_| ("500 Internal Server Error", "couldn't unpair")),
+                _ if phone.watch_only => Err(("403 Forbidden", "this phone may only watch")),
+                _ if path == "/add" => engine.phone_add(&phone, &body).await,
+                _ => engine.phone_command(&phone, path, &body),
             }
         }
         _ => Err(("404 Not Found", "not found")),
@@ -965,6 +1096,25 @@ fn flooded(phone: &Phone) -> bool {
     phone.fails.lock().values().map(|(n, _)| n).sum::<u32>() > MAX_FAILS_ALL
 }
 
+/// An open event stream: forgotten when it ends, however it ends.
+struct Open<'a> {
+    engine: &'a Engine,
+    phone: &'a str,
+    key: String,
+    mine: CancellationToken,
+}
+
+impl Drop for Open<'_> {
+    fn drop(&mut self) {
+        // A newer stream under this key cancelled this one, and stays.
+        if !self.mine.is_cancelled() {
+            self.engine.phone().streams.lock().remove(&self.key);
+        }
+        self.engine.saw_phone(self.phone);
+        self.engine.repaint();
+    }
+}
+
 /// Server-sent events: what `make` gives, sent as `event` whenever it changes (looked at
 /// every second), and a comment after `quiet_for` unchanged seconds so both ends notice a
 /// lost connection.
@@ -979,9 +1129,11 @@ async fn events<S: AsyncWrite + Unpin>(
 ) -> std::io::Result<()> {
     // One stream of a kind for each phone: a new one ends the one before.
     let mine = CancellationToken::new();
-    if let Some(old) = engine.phone().streams.lock().insert(key, mine.clone()) {
+    if let Some(old) = engine.phone().streams.lock().insert(key.clone(), mine.clone()) {
         old.cancel();
     }
+    let _open = Open { engine, phone: &phone.id, key, mine: mine.clone() };
+    engine.repaint();
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
     sock.write_all(head.as_bytes()).await?;
     let mut last = String::new();
@@ -1024,6 +1176,13 @@ mod tests {
         for ip in ["8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
             assert!(!local_peer(ip.parse().unwrap()), "{ip}");
         }
+    }
+
+    #[test]
+    fn the_firewall_commands_name_this_program_only() {
+        let c = firewall_commands(r"C:\Apps & more\Downtrail.exe");
+        assert_eq!(c.matches(r#"program="C:\Apps & more\Downtrail.exe""#).count(), 2);
+        assert!(c.contains("remoteip=localsubnet,100.64.0.0/10"));
     }
 
     #[test]

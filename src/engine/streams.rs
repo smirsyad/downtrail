@@ -818,6 +818,8 @@ async fn fetch_piece(
     let queue_limit = inner.queue_limiter(item);
     let mut attempt = 0u32;
     loop {
+        // How long a busy server said to wait.
+        let mut asked = None;
         let res: Result<Vec<u8>> = async {
             let mut req = with_headers(inner.parts.get(&piece.url), headers, &piece.url);
             if let Some((off, len)) = piece.range {
@@ -832,6 +834,7 @@ async fn fetch_piece(
                 if status.is_client_error() && status != StatusCode::REQUEST_TIMEOUT && status != StatusCode::TOO_MANY_REQUESTS {
                     bail!("server responded {status} for a piece of the stream (the link may have expired)");
                 }
+                asked = retry_after(resp.headers());
                 bail!("server responded {status}");
             }
             check_range(&resp, piece.range)?;
@@ -868,7 +871,7 @@ async fn fetch_piece(
                 if attempt > retries || is_final_reply(&e) || e.to_string().contains("decrypted") {
                     return Err(e);
                 }
-                let delay = Duration::from_millis(400 * (1u64 << attempt.min(5)));
+                let delay = Duration::from_millis(400 * (1u64 << attempt.min(5))).max(asked.unwrap_or_default());
                 tokio::select! {
                     _ = tokio::time::sleep(delay) => {}
                     _ = token.cancelled() => bail!("cancelled"),

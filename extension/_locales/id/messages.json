@@ -103,5 +103,6 @@
   "popNeverHere": { "message": "Jangan pernah tangkap di situs ini" },
   "toastQueued": { "message": "Ditambahkan ke antrean" },
   "toastSiteOff": { "message": "Unduhan dari $1 tetap di browser", "description": "$1: the site's address" },
-  "toastSiteOn": { "message": "Unduhan dari $1 masuk ke Downtrail lagi", "description": "$1: the site's address" }
+  "toastSiteOn": { "message": "Unduhan dari $1 masuk ke Downtrail lagi", "description": "$1: the site's address" },
+  "notifyInPage": { "message": "Gambar atau video ini hanya ada di dalam halaman, jadi tidak bisa dikirim." }
 }

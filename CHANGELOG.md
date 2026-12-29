@@ -1,10 +1,68 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-29)
 
 ### New
-- Downtrail for Android can notify you when a download finishes or fails on the PC, also while the app is closed. Turn it on in the app's settings.
-- Downtrail for Android finds the PC again when the router has given it a new address, without pairing again.
+- Quiet hours: no desktop notifications or chime between the times you set (Settings → General).
+- Clicking a notification selects that download, and a failed one has a Retry button.
+- A button under the phone settings lets Downtrail through the Windows Firewall. It asks for administrator rights once and allows your local network only.
+- Paired phones show when each was last connected, and can be renamed or set to watch only.
+- The status bar shows when a phone is connected, and the PC says when a phone pauses or removes something. A removal can be undone.
+
+### Changed
+- The browser extension now asks for the webRequest permission, to tell a download that a form started.
+- Uses much less memory with the window open: about 135 MB instead of 210 MB during downloads on Vulkan, and 85 MB instead of 400 MB on PCs that draw with Direct3D 12.
+
+### Fixed
+- A site whose name starts with "127." no longer skips your proxy.
+- Chrome, Edge and Brave are recognised as the extension again, so "Download later" and the queue names are back and the extension is listed in Settings → Integration.
+- A download started by a form stays in the browser, instead of being fetched again without what the form sent.
+- Extension: FTP links can be sent from the right-click menu, a video inside a frame is downloaded with the frame as its referrer, and "Never capture" works with non-English site names.
+- Extension: the video button appears once the video pack is turned on, without reloading the page, and the options page follows changes made elsewhere and saves as you type.
+- Extension: right-clicking a picture or video that has no web address no longer says there are no links.
+- Extension: in Firefox, a download that finished before it could be handed over is no longer downloaded twice.
+- Very long link lists from the extension are no longer cut off.
+- A link from a phone written as "HTTPS://" is accepted.
+- Mirrors accepts good mirrors for Dropbox, SharePoint and Google Drive links.
+- A daily backup that fails is reported.
+- Closing the leftovers window stops the file comparison, which now shows its progress.
+- A download removed from a phone can be brought back with Ctrl+Z.
+- A missed "Finish by" time clears itself.
+- A found update no longer disappears when the next check fails.
+- File names sent as ISO-8859-1 are read correctly.
+- A size just under a unit no longer shows as "1024 KB".
+- Link ranges expand when the address is IPv6.
+- Unpacking a RAR or .tar.gz checks free space against the unpacked size.
+- Video streams wait as long as a busy server asks.
+
+### Android app
+
+#### New
+- Notifications when a download finishes or fails on the PC, also while the app is closed. Turn it on in the app's settings. Tapping one opens that download, and a failed one has a Retry button.
+- Finds the PC again when the router has given it a new address, without pairing again.
+- Pause everything for a while and resume, and start or stop queues. A Quick Settings tile pauses the PC for an hour.
+- Remove asks once more before it removes.
+- Says which side to update when the PC and the phone don't match.
+
+#### Changed
+- Looks more like the Windows app: buttons are sign plates with their pictogram, sheets have the dark station-sign header, rows carry a file type sign, choices are stations with a check, notifications have a line switch, and the text box, icons and messages match.
+- Runs lighter: the list uses about a quarter less processor time while something downloads, and the app is about a fifth of its former size.
+- A press darkens the place under the finger instead of rippling or bouncing.
+
+#### Fixed
+- Settings and the pairing steps no longer scroll underneath the phone's navigation buttons.
+- A QR code the PC turns down is no longer sent over and over until the PC blocks the phone.
+- Unpairing on the phone takes it off the PC's list too.
+- Links ending in ")" or "]" are no longer cut short.
+- Errors from the details panel are shown in it, not behind it.
+- A link that couldn't be sent stays in the form.
+- "Up next" reads in the order the PC starts it.
+- The list kept for offline has the last change, and "As of" is when the PC was last heard.
+- The queue chosen for a link no longer shifts when the queues change.
+- The notification switch turns Off when watching stops by itself, and a download that fails again is told again.
+- The app and its notifications no longer search the network at the same time.
+- Tapping the circles in a chooser works, not only the words.
+- Sizes read the same as on the PC.
 
 ## 0.6.0 (2026-12-29)
 

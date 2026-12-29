@@ -63,6 +63,7 @@
     <string name="not_connected">Not connected</string>
     <string name="settings">Settings</string>
     <string name="back">Back</string>
+    <string name="close">Close</string>
     <string name="your_pc">Your PC</string>
     <string name="name">Name</string>
     <string name="status">Status</string>
@@ -81,6 +82,7 @@
     <string name="not_allowed">Not allowed</string>
     <string name="open_permissions">Change in Android settings</string>
     <string name="notifications">Notifications</string>
+    <string name="notify_title">Finished and failed downloads</string>
     <string name="notify_note">Tells you when a download finishes or fails on the PC, on the same Wi-Fi. A quiet notice stays up while it watches.</string>
     <string name="notify_off">Off</string>
     <string name="notify_on">On</string>
@@ -97,4 +99,23 @@
     <string name="licences">Licences</string>
     <string name="licence_zxing">QR scanning by ZXing and ZXing Android Embedded, under the Apache License 2.0. The Overpass typeface is under the SIL Open Font License below.</string>
     <string name="local_network">Android is keeping Downtrail off your Wi-Fi. In the phone\'s settings for Downtrail, allow Nearby devices.</string>
+    <string name="update_pc">Update Downtrail on your PC to use this app with it.</string>
+    <string name="update_phone">Update Downtrail on your phone to use it with this PC.</string>
+    <string name="watch_only">The PC lets this phone watch only. Change it there, under Settings, then Integration.</string>
+    <string name="watching_only">Watching only</string>
+    <string name="sending">Sending…</string>
+    <string name="remove_sure">Remove?</string>
+    <string name="queues_title">Pause and queues</string>
+    <string name="pause_all">Pause everything for</string>
+    <string name="for_30">30 min</string>
+    <string name="for_60">1 hour</string>
+    <string name="for_120">2 hours</string>
+    <string name="paused_until">Paused until %1$s</string>
+    <string name="paused_header">%1$s, paused until %2$s</string>
+    <string name="queue_running">Running</string>
+    <string name="queue_stopped">Stopped</string>
+    <string name="queue_start">Start</string>
+    <string name="queue_stop">Stop</string>
+    <string name="tile_name">Pause PC downloads</string>
+    <string name="tile_unpaired">Not paired</string>
 </resources>

@@ -372,6 +372,9 @@ fn file_names_and_headers() {
         util::parse_content_disposition("attachment; filename=x.bin; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"),
         Some("résumé.pdf".into())
     );
+    assert_eq!(util::parse_content_disposition("attachment; filename*=iso-8859-1''r%E9sum%E9.pdf"), Some("résumé.pdf".into()));
+    assert_eq!(util::format_size(1024 * 1024 - 1), "1.00 MB", "not 1024 KB");
+    assert_eq!(util::expand_link_pattern("http://[fd00::1]/f[1-2].zip", 10), ["http://[fd00::1]/f1.zip", "http://[fd00::1]/f2.zip"]);
     let e = env("names");
     let data = Arc::new(pattern(4096));
     let port = e.rt.block_on(serve(data, true, 0));
@@ -3976,6 +3979,30 @@ fn a_phone_adds_pauses_resumes_and_removes() {
     let (_, asked) = send("/add", serde_json::json!({"v": 1, "url": format!("http://127.0.0.1:{nothing}/a.zip")}));
     assert_eq!(asked, example["asked"]);
     assert!(e.engine.drain_events().iter().any(|ev| matches!(ev, Event::AddRequest { silent: false, .. })));
+
+    // Typed in capitals.
+    let shouted = format!("HTTP://127.0.0.1:{nothing}/b.zip");
+    assert_eq!(send("/add", serde_json::json!({"v": 1, "url": shouted})).0, 200);
+    // What it removes, the PC hears of and can put back.
+    assert_eq!(send("/action", serde_json::json!({"v": 1, "id": later, "do": "remove"})).0, 200);
+    let removed = e.engine.drain_events().into_iter().find_map(|ev| match ev {
+        Event::PhoneDid { what: PhoneDeed::Removed(records), .. } => Some(records),
+        _ => None,
+    });
+    e.engine.restore(removed.expect("the PC is told"));
+    assert!(e.engine.items().iter().any(|i| i.id == later));
+
+    // Watch only: it reads the list, and changes nothing.
+    let id = e.engine.phones()[0].id.clone();
+    e.engine.set_watch_only(&id, true).unwrap();
+    assert_eq!(send("/action", serde_json::json!({"v": 1, "id": later, "do": "remove"})).0, 403);
+    assert_eq!(phone_ask(&e, port, &tls, phone_get("/list", &token)).1["watch_only"], true);
+    e.engine.rename_phone(&id, "  Kitchen\ttablet  ").unwrap();
+    assert_eq!(e.engine.phones()[0].name, "Kitchentablet");
+    // A newer app says which side to update, and a phone can take itself off the list.
+    assert_eq!(send("/pause", serde_json::json!({"v": 2, "minutes": 0})).1["error"], "update Downtrail on your PC");
+    assert_eq!(send("/unpair", serde_json::json!({"v": 1})).0, 200);
+    assert!(e.engine.phones().is_empty());
     cancel.cancel();
 }
 

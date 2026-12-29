@@ -2,15 +2,31 @@ package app.downtrail.remote
 
 // The messages of src/remote.rs. The examples in android/fixtures are read by both sides' tests.
 
+import androidx.compose.runtime.Immutable
 import java.net.URI
 import java.net.URLDecoder
+import java.util.Locale
 import org.json.JSONObject
 
 const val PROTOCOL = 1
 
+/** The PC speaks another version; [pcNewer] says which side is behind. */
+class OtherVersion(val pcNewer: Boolean) : IllegalArgumentException("another version")
+
+private fun requireSameVersion(theirs: Int) {
+    if (theirs != PROTOCOL) throw OtherVersion(theirs > PROTOCOL)
+}
+
 /** What the QR code on the PC holds. */
 data class PairLink(val hosts: List<String>, val port: Int, val fingerprint: String, val code: String, val pc: String) {
     companion object {
+        /** The version a pairing code speaks, or null if it isn't one. */
+        fun version(text: String): Int? {
+            val uri = runCatching { URI(text.trim()) }.getOrNull() ?: return null
+            if (uri.scheme != "downtrail" || uri.authority != "pair") return null
+            return uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("v=") }?.drop(2)?.toIntOrNull()
+        }
+
         fun parse(text: String): PairLink? {
             val uri = runCatching { URI(text.trim()) }.getOrNull() ?: return null
             if (uri.scheme != "downtrail" || uri.authority != "pair") return null
@@ -38,8 +54,11 @@ data class PairLink(val hosts: List<String>, val port: Int, val fingerprint: Str
     }
 }
 
+// Marked as never changing, so a row that says the same as a second ago is left alone.
+@Immutable
 data class Queue(val id: Long, val name: String, val running: Boolean)
 
+@Immutable
 data class Download(
     val id: Long,
     val name: String,
@@ -57,6 +76,8 @@ data class Download(
     val connections: Int,
     val error: String?,
     val parts: List<Float>,
+    /** Its place among those waiting: the lowest starts next. */
+    val next: Long? = null,
 ) {
     /** 0 to 1, or null while the size isn't known. */
     val progress: Float?
@@ -67,6 +88,7 @@ data class Download(
         }
 }
 
+@Immutable
 data class Snapshot(
     val pc: String,
     val app: String,
@@ -75,12 +97,14 @@ data class Snapshot(
     val free: Long?,
     val queues: List<Queue>,
     val downloads: List<Download>,
+    /** The PC lets this phone see the list and change nothing. */
+    val watchOnly: Boolean = false,
 ) {
     companion object {
-        /** Throws if the PC speaks another version. */
+        /** Throws [OtherVersion] if the PC speaks another one. */
         fun parse(text: String): Snapshot {
             val o = JSONObject(text)
-            require(o.getInt("v") == PROTOCOL) { "another version" }
+            requireSameVersion(o.getInt("v"))
             val queues = o.getJSONArray("queues")
             val downloads = o.getJSONArray("downloads")
             return Snapshot(
@@ -113,8 +137,10 @@ data class Snapshot(
                         connections = d.optInt("connections"),
                         error = if (d.isNull("error")) null else d.getString("error"),
                         parts = if (parts == null) emptyList() else List(parts.length()) { i -> parts.getDouble(i).toFloat() },
+                        next = d.longOrNull("next"),
                     )
                 },
+                watchOnly = o.optBoolean("watch_only"),
             )
         }
 
@@ -123,5 +149,30 @@ data class Snapshot(
 }
 
 /** The first link in shared text ("Look at this https://…"). */
-fun firstLink(text: String): String? =
-    Regex("(?i)\\b(?:https?|ftps?)://[^\\s<>\"]+").find(text)?.value?.trimEnd('.', ',', ')', ']', '!', '?')
+fun firstLink(text: String): String? {
+    var link = Regex("(?i)\\b(?:https?|ftps?)://[^\\s<>\"]+").find(text)?.value ?: return null
+    // What ends the sentence around it isn't part of it. A bracket the link opened is.
+    fun extra(close: Char, open: Char) = link.last() == close && link.count { it == close } > link.count { it == open }
+    while (link.last() in ".,!?" || extra(')', '(') || extra(']', '[')) link = link.dropLast(1)
+    return link
+}
+
+/** The order of a group's rows. What waits reads as on the PC: the next to start on top. */
+fun inOrder(rows: List<Download>, waiting: Boolean): List<Download> =
+    if (waiting) rows.sortedWith(compareBy({ it.next ?: Long.MAX_VALUE }, { it.starts ?: Long.MAX_VALUE }, { it.added }))
+    else rows.sortedByDescending { it.added }
+
+/** A size as the PC writes it: the same units, the same places. */
+fun size(bytes: Long): String {
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var v = bytes.toDouble()
+    var u = 0
+    // From 1023.5 up it would round to "1024" of the smaller unit.
+    while (v >= 1023.5 && u < units.lastIndex) {
+        v /= 1024
+        u++
+    }
+    if (u == 0) return "$bytes B"
+    val places = if (v >= 100) 0 else if (v >= 10) 1 else 2
+    return String.format(Locale.getDefault(), "%.${places}f %s", v, units[u])
+}

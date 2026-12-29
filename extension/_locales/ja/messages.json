@@ -103,5 +103,6 @@
   "popNeverHere": { "message": "このサイトではキャプチャしない" },
   "toastQueued": { "message": "キューに追加しました" },
   "toastSiteOff": { "message": "$1 のダウンロードはブラウザーのままになります", "description": "$1: the site's address" },
-  "toastSiteOn": { "message": "$1 のダウンロードは再び Downtrail に送られます", "description": "$1: the site's address" }
+  "toastSiteOn": { "message": "$1 のダウンロードは再び Downtrail に送られます", "description": "$1: the site's address" },
+  "notifyInPage": { "message": "この画像や動画はページ内にしかないため、送れません。" }
 }

@@ -22,8 +22,10 @@ data class News(val pc: String, val items: List<NewsItem>) {
                 return List(list.length()) {
                     val d = list.getJSONObject(it)
                     val id = d.getLong("id")
-                    // A file downloaded again finishes at another time, so it is told again.
-                    val key = if (failed) "f:$id" else "d:$id:${d.getLong("at")}"
+                    // A file downloaded again finishes at another time, so it is told again;
+                    // so is one that fails again. An older PC sends no time for a failure.
+                    val at = d.optLong("at")
+                    val key = if (!failed) "d:$id:$at" else if (at > 0) "f:$id:$at" else "f:$id"
                     NewsItem(key, id, d.getString("name"), failed, if (failed) d.getString("error") else null)
                 }
             }

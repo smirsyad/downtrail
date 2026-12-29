@@ -83,7 +83,7 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
         .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
         .and_then(|(_, v)| v.trim().parse::<usize>().ok())
         .unwrap_or(0)
-        .min(1 << 20);
+        .min(MAX_REQUEST);
     while buf.len() < head_end + content_len {
         let n = sock.read(&mut tmp).await?;
         if n == 0 {
@@ -100,7 +100,11 @@ async fn handle(inner: Arc<Inner>, mut sock: TcpStream) -> std::io::Result<()> {
             .find(|(k, _)| k.trim().eq_ignore_ascii_case(name))
             .map(|(_, v)| v.trim().to_string())
     };
-    let sender = Sender::of(header("origin").as_deref(), header("sec-fetch-site").as_deref(), header("referer").as_deref());
+    let fetch_site = header("sec-fetch-site");
+    let mut sender = Sender::of(header("origin").as_deref(), fetch_site.as_deref(), header("referer").as_deref());
+    if sender == Sender::Local && path == "/ping" && unsigned_extension_ping(query, fetch_site.as_deref()) {
+        sender = Sender::Extension;
+    }
     // The first-run checklist notes that the extension has been in touch.
     if sender == Sender::Extension {
         inner.extension_seen.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -294,6 +298,16 @@ impl Sender {
     }
 }
 
+/// Chromium sends no `Origin` with the extension's `GET /ping`. It still says the request
+/// came from no web page (`Sec-Fetch-Site: none`), which a page's script can't claim, and the
+/// extension names its version.
+fn unsigned_extension_ping(query: &str, fetch_site: Option<&str>) -> bool {
+    fetch_site == Some("none") && url::form_urlencoded::parse(query.as_bytes()).any(|(k, _)| k == "ext")
+}
+
+/// The most of a request that is read: a thousand long links and their checksums fit.
+const MAX_REQUEST: usize = 8 << 20;
+
 /// A web page may open the dialog once every this many seconds; more is refused (429).
 const PAGE_GAP: Duration = Duration::from_secs(3);
 
@@ -421,7 +435,16 @@ async fn accept(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_body, too_soon, Sender};
+    use super::{parse_body, too_soon, unsigned_extension_ping, Sender};
+
+    #[test]
+    fn chromium_pings_without_an_origin() {
+        assert!(unsigned_extension_ping("ext=0.1.16&browser=chrome", Some("none")));
+        // A program on this PC, a page's image, and a bare address typed by hand.
+        assert!(!unsigned_extension_ping("ext=0.1.16", None));
+        assert!(!unsigned_extension_ping("ext=0.1.16", Some("cross-site")));
+        assert!(!unsigned_extension_ping("", Some("none")));
+    }
 
     #[test]
     fn senders() {

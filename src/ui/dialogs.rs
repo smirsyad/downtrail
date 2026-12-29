@@ -3117,6 +3117,18 @@ impl SettingsDialog {
         toggle_row(ui, pal, tr("set.notify_finished"), tr("set.notify_finished_sub"), &mut self.s.notify_finished);
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.notify_failed"), tr("set.notify_failed_sub"), &mut self.s.notify_failed);
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.quiet"), tr("set.quiet_sub"), &mut self.s.quiet_hours);
+        widgets::reveal(ui, egui::Id::new("quiet_times"), self.s.quiet_hours, |ui| {
+            for (label, minutes) in [(tr("set.quiet_from"), &mut self.s.quiet_from), (tr("set.quiet_to"), &mut self.s.quiet_to)] {
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    let (mut h, mut m) = ((*minutes / 60) as u8, (*minutes % 60) as u8);
+                    time_edit(ui, pal, &mut h, &mut m, label);
+                    *minutes = u16::from(h) * 60 + u16::from(m);
+                });
+            }
+        });
         ui.add_space(8.0);
         field_label(ui, pal, tr("set.auto_clear"));
         let days = [0u32, 1, 7, 30];
@@ -3563,6 +3575,9 @@ impl SettingsDialog {
         } else {
             help(ui, pal, tr("set.phone_firewall"));
         }
+        if listening && widgets::small_button(ui, pal, None, tr("set.phone_allow"), Kind::Secondary, true).on_hover_text(tr("set.phone_allow_tip")).clicked() {
+            engine.allow_through_firewall();
+        }
         // What went wrong with the last change to the paired phones.
         let failed = egui::Id::new("phone_failed");
         let change = |ui: &mut Ui, result: Result<(), String>| {
@@ -3622,14 +3637,39 @@ impl SettingsDialog {
             help(ui, pal, tr("set.phone_none"));
         }
         for phone in &phones {
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                let ago = super::topbar::relative_time(phone.paired);
-                ui.label(RichText::new(trf("set.phone_line", &[("name", &phone.name), ("ago", &ago)])).size(12.0).color(pal.text_dim));
+                // The name is typed over in place, and kept when the field is left.
+                let id = egui::Id::new(("phone_name", &phone.id));
+                let mut name = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| phone.name.clone());
+                let field = ui.add(TextEdit::singleline(&mut name).id_salt(id).char_limit(40).desired_width(260.0));
+                field.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, tr("set.phone_name")));
+                if field.has_focus() {
+                    ui.data_mut(|d| d.insert_temp(id, name));
+                } else {
+                    if field.lost_focus() && name != phone.name {
+                        change(ui, engine.rename_phone(&phone.id, &name));
+                    }
+                    ui.data_mut(|d| d.remove::<String>(id));
+                }
                 ui.add_space(8.0);
                 if widgets::small_button(ui, pal, None, tr("set.phone_remove"), Kind::Ghost, true).clicked() {
                     change(ui, engine.remove_phone(&phone.id));
                 }
             });
+            let ago = super::topbar::relative_time(phone.paired);
+            let mut line = trf("set.phone_line", &[("ago", &ago)]);
+            if engine.phone_watching(&phone.id) {
+                line = format!("{line} · {}", tr("set.phone_here"));
+            } else if phone.seen > 0 {
+                line = format!("{line} · {}", trf("set.phone_seen", &[("ago", &super::topbar::relative_time(phone.seen))]));
+            }
+            ui.label(RichText::new(line).size(12.0).color(pal.text_dim));
+            let mut watch = phone.watch_only;
+            let label = tr("set.phone_watch");
+            if widgets::checkbox(ui, pal, &mut watch, false, label, label).on_hover_text(tr("set.phone_watch_tip")).changed() {
+                change(ui, engine.set_watch_only(&phone.id, watch));
+            }
         }
         if phones.len() > 1 && widgets::small_button(ui, pal, None, tr("set.phone_unpair_all"), Kind::Secondary, true).clicked() {
             change(ui, engine.remove_all_phones());

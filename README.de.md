@@ -9,24 +9,24 @@
 
 ## Download
 
-Downtrail 0.6.0 für Windows 10 und 11. Die Schaltflächen unten sind für x64-PCs; für ARM64 gibt es ein [Installationsprogramm](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-arm64.exe) und ein [portables ZIP](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-arm64.zip). Die ARM64-Versionen wurden nicht auf ARM-Hardware getestet.
+Downtrail 0.6.1 für Windows 10 und 11. Die Schaltflächen unten sind für x64-PCs; für ARM64 gibt es ein [Installationsprogramm](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-arm64.exe) und ein [portables ZIP](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-arm64.zip). Die ARM64-Versionen wurden nicht auf ARM-Hardware getestet.
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-x64.exe">Installer</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-x64.exe">Installer</a></b><br>
       <sub>8,7 MB. Trägt Downtrail ins Startmenü und in „Senden an“ ein. Aktualisiert sich über Einstellungen → Über.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-x64.zip">Portables ZIP</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-x64.zip">Portables ZIP</a></b><br>
       <sub>9,8 MB. Ohne Installation: entpacken und Downtrail.exe starten. Für einen USB-Stick eine leere Datei namens <code>portable</code> daneben anlegen.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox-Add-on</a></b><br>
-      <sub>Aus Firefox Add-ons. Für Chrome, Edge und andere Chromium-Browser gibt es das <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/downtrail-extension-chrome-0.1.16.zip">Erweiterungs-ZIP</a> (<a href="#install-unpacked">Installation</a>).</sub>
+      <sub>Aus Firefox Add-ons. Für Chrome, Edge und andere Chromium-Browser gibt es das <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">Erweiterungs-ZIP</a> (<a href="#install-unpacked">Installation</a>).</sub>
     </td>
   </tr>
 </table>
@@ -54,9 +54,10 @@ scoop install downtrail
 - **Live mitverfolgen.** Tempo, Restzeit und die Teile jeder Datei, während sie laden.
 - **Selbst steuern.** Downloads von überall im Zimmer pausieren, fortsetzen, wiederholen oder entfernen. Entfernen am Handy löscht nie eine Datei.
 - **Links schicken.** Teile einen Link aus dem Handy-Browser oder einer anderen App, und der PC lädt ihn.
+- **Meldet sich, wenn es fertig ist.** Eine Benachrichtigung, wenn ein Download fertig ist oder fehlschlägt. Außerdem kannst du den PC pausieren und seine Warteschlangen starten und stoppen.
 - **Bleibt zu Hause.** Per QR-Code gekoppelt, verschlüsselt, im eigenen Netzwerk. Ohne Konto und ohne Server.
 
-<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>Android-APK herunterladen</b></a> (9,3 MB, ab Android 8) · <a href="#android-app">In drei Schritten einrichten</a></p>
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>Android-APK herunterladen</b></a> (1,8 MB, ab Android 8) · <a href="#android-app">In drei Schritten einrichten</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -133,7 +134,7 @@ Alle Funktionen stehen unter [Funktionen](docs/features.de.md).
 
 Downtrail für Android zeigt und steuert die Downloads auf deinem PC. Aufs Handy lädt es nichts herunter.
 
-1. Lade die [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk) auf dem Handy und öffne sie. Android fragt, ob dein Browser Apps installieren darf. Benötigt Android 8 oder neuer.
+1. Lade die [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk) auf dem Handy und öffne sie. Android fragt, ob dein Browser Apps installieren darf. Benötigt Android 8 oder neuer.
 2. Schalte am PC **Einstellungen → Browser-Integration → Vom Handy steuern** ein und wähle **Handy koppeln**. Fragt die Windows-Firewall, erlaube Downtrail in privaten Netzwerken.
 3. Scanne in der App den QR-Code. Das Handy muss im selben Netzwerk wie der PC sein.
 
@@ -152,7 +153,7 @@ Der Ordner [extension/](extension) enthält eine Manifest-V3-Erweiterung für Ch
 **Chrome / Edge / Brave**
 1. `chrome://extensions` (oder `edge://extensions`) öffnen.
 2. Den **Entwicklermodus** einschalten.
-3. **Entpackte Erweiterung laden** klicken und den Ordner wählen: vorher das [Erweiterungs-ZIP](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/downtrail-extension-chrome-0.1.16.zip) aus dem Release entpacken, oder den Ordner `extension` des Repositorys nehmen.
+3. **Entpackte Erweiterung laden** klicken und den Ordner wählen: vorher das [Erweiterungs-ZIP](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip) aus dem Release entpacken, oder den Ordner `extension` des Repositorys nehmen.
 4. Das Downtrail-Symbol an die Symbolleiste anheften.
 
 **Firefox**

@@ -722,15 +722,20 @@ impl App {
                 [(rec, _)] => trf("toast.removed_one", &[("name", &rec.file_name)]),
                 _ => trf("toast.removed_n", &[("n", &records.len())]),
             };
-            self.next_undo += 1;
-            let batch = self.next_undo;
-            self.undo_batches.push((batch, records));
-            // Only recent removals can be undone (each toast lives a few seconds).
-            if self.undo_batches.len() > 8 {
-                self.undo_batches.remove(0);
-            }
-            self.toasts.push_with(text, ToastKind::Info, now, vec![(tr("toast.undo").into(), ToastAction::Undo(batch))]);
+            self.offer_undo(text, records, now);
         }
+    }
+
+    /// Says what was removed, with Undo (the toast's button, or Ctrl+Z).
+    fn offer_undo(&mut self, text: String, records: Vec<(DownloadRecord, bool)>, now: f64) {
+        self.next_undo += 1;
+        let batch = self.next_undo;
+        self.undo_batches.push((batch, records));
+        // Only recent removals can be undone (each toast lives a few seconds).
+        if self.undo_batches.len() > 8 {
+            self.undo_batches.remove(0);
+        }
+        self.toasts.push_with(text, ToastKind::Info, now, vec![(tr("toast.undo").into(), ToastAction::Undo(batch))]);
     }
 
     /// Puts a removal back: the one `batch` names, or else the latest still remembered.
@@ -778,13 +783,15 @@ impl App {
         let in_front = ctx.input(|i| i.viewport().focused.unwrap_or(true))
             && !crate::win32::is_minimized()
             && !crate::win32::in_tray();
-        let desktop = self.settings.desktop_notify && !in_front;
+        // Quiet hours: nothing on the desktop and no chime; the list still says it.
+        let quiet = self.settings.quiet_now();
+        let desktop = self.settings.desktop_notify && !in_front && !quiet;
         let events = self.engine.drain_events();
         // Once for everything that finished together. A Windows notification brings its own
         // sound, so this one stays quiet then.
         // Downtrail's own popup is silent, so the chime plays with it.
         let silent_desktop = !desktop || !self.settings.notify_finished || crate::popup::available();
-        if self.settings.finish_sound && silent_desktop && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
+        if self.settings.finish_sound && !quiet && silent_desktop && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
             crate::sound::chime_for_event();
         }
         for e in events {
@@ -824,7 +831,7 @@ impl App {
                         );
                     }
                     if desktop && self.settings.notify_finished {
-                        let buttons = crate::notify::FileButtons { path, open: tr("toast.open").into(), folder: tr("menu.folder").into() };
+                        let buttons = crate::notify::FileButtons { id, path, open: tr("toast.open").into(), folder: tr("menu.folder").into() };
                         crate::notify::show_with(crate::notify::Kind::Success, tr("notif.done").into(), name, Some(buttons));
                     }
                 }
@@ -935,8 +942,8 @@ impl App {
                         self.toasts.set_detail(detail);
                     }
                     if desktop && self.settings.notify_failed {
-                        crate::notify::show(crate::notify::Kind::Error, tr("notif.failed").into(),format!("{name}
-{error}"));
+                        let engine = self.engine.clone();
+                        crate::notify::show_failed(tr("notif.failed").into(), format!("{name}\n{error}"), tr("menu.retry").into(), id, move || engine.start(id));
                     }
                 }
                 Event::Extracted { id, name, folder, files } => {
@@ -964,6 +971,24 @@ impl App {
                 }
                 Event::PhoneAdded { name, file } => {
                     self.toasts.push(trf("toast.phone_added", &[("name", &name), ("file", &file)]), ToastKind::Info, now)
+                }
+                Event::PhoneDid { name, what } => {
+                    use crate::engine::PhoneDeed;
+                    match what {
+                        PhoneDeed::Paused(file) => self.toasts.push(trf("toast.phone_paused", &[("name", &name), ("file", &file)]), ToastKind::Info, now),
+                        PhoneDeed::StoppedQueue(queue) => self.toasts.push(trf("toast.phone_stopped", &[("name", &name), ("queue", &queue)]), ToastKind::Info, now),
+                        PhoneDeed::PausedAll(minutes) => self.toasts.push(trf("toast.phone_paused_all", &[("name", &name), ("n", &minutes)]), ToastKind::Info, now),
+                        PhoneDeed::Removed(records) => {
+                            if let [(rec, _)] = records.as_slice() {
+                                let text = trf("toast.phone_removed", &[("name", &name), ("file", &rec.file_name)]);
+                                self.offer_undo(text, records, now);
+                            }
+                        }
+                    }
+                }
+                Event::BackupFailed(error) => {
+                    self.toasts.push(trf("set.backup_failed", &[("error", &error)]), ToastKind::Error, now);
+                    self.toasts.set_detail(tr("set.backup_sub").to_string());
                 }
                 Event::Hashed(Some(hash)) if crate::win32::clipboard_sequence() == self.hash_clip => {
                     crate::dropzone::ignore_clipboard(&hash);
@@ -2289,6 +2314,16 @@ impl eframe::App for App {
 
         ctx.input_mut(|i| i.events.append(&mut held));
         self.dialogs(ctx, &pal, &cache);
+        // A clicked notification: its download, whatever the list was showing.
+        if let Some(id) = crate::notify::take_select().filter(|id| self.engine.items().iter().any(|i| i.id == *id)) {
+            self.filter = Filter::All;
+            self.search.clear();
+            self.selected.clear();
+            self.selected.insert(id);
+            self.anchor = Some(id);
+            self.cursor = Some(id);
+            self.scroll_to = Some(id);
+        }
         if let Some(links) = crate::notify::take_offer() {
             self.open_add(links, None, Headers::new());
         }

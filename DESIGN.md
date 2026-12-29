@@ -174,7 +174,12 @@ palettes and Overpass.
   something downloads.
 - The trail, its marks, the bars and the parts map keep their desktop meanings and motion.
 - What opens from the list is a sheet from the bottom, fully open, so no action sits below the
-  edge of the screen.
+  edge of the screen. It is the desktop's dialog: station-sign header, route stripe, 6 px top
+  corners, no drag handle.
+- Buttons, switches, choices, text boxes, file signs and icons are the desktop's, at touch
+  sizes (48 dp). A press darkens or shades in place; no ripple and no bounce.
+- A value that animates is read where it is drawn, or in a composable of its own, so a moving
+  number or bar never composes the list again.
 - A kept list, shown while the PC is away, is faded and says when it was last seen. Nothing on
   it moves.
 - Animations follow the phone's animator duration setting, and stop when it is off.

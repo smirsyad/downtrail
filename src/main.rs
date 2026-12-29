@@ -126,6 +126,14 @@ fn main() -> eframe::Result<()> {
     // Vulkan or Direct3D 12; OpenGL is the glow renderer's job.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         setup.instance_descriptor.backends = eframe::wgpu::Backends::from_env().unwrap_or(backends);
+        // Small memory blocks: the default "performance" hint reserves hundreds of MB that a 2D
+        // interface never fills (measured: 181 to 105 MB on Vulkan, 395 to 78 MB on Direct3D 12).
+        let describe = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut device = describe(adapter);
+            device.memory_hints = eframe::wgpu::MemoryHints::MemoryUsage;
+            device
+        });
         // The integrated GPU: plenty for a 2D interface, and on laptops with two GPUs it keeps
         // the dedicated one asleep (battery) and loads one driver stack, not two (measured:
         // ~140 MB less memory, 31 fewer threads). WGPU_POWER_PREF=high overrides.

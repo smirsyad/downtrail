@@ -3,6 +3,7 @@ package app.downtrail.remote
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -112,12 +113,15 @@ class MainActivity : ComponentActivity() {
                     onAdd = model::add,
                     onAction = model::action,
                     onShare = model::share,
-                    onForget = { model.unpair() },
+                    onForget = model::forget,
                     onTheme = model::theme,
                     onPermissions = ::openPermissions,
                     notify = notify,
                     onNotify = ::chooseNotify,
                     onMessageShown = { model.say(null) },
+                    onQueue = model::queue,
+                    onPause = model::pause,
+                    onOpened = { model.show(null) },
                 )
             }
         }
@@ -134,23 +138,37 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    /** A link shared from a browser or another app. */
+    /** A link shared from a browser or another app, or a notification that was tapped. */
     private fun take(intent: Intent) {
+        val tapped = intent.getLongExtra(DOWNLOAD, -1)
+        if (tapped >= 0) model.show(tapped)
         if (intent.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val link = firstLink(text)
         if (link == null) model.say(R.string.not_a_link) else model.share(link)
     }
 
+    /** The watching can end by itself (a PC too old for it): the switch follows. */
+    private val watchingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        notify = NotifyService.wanted(this)
+    }
+
     override fun onStart() {
         super.onStart()
+        NotifyService.prefs(this).registerOnSharedPreferenceChangeListener(watchingChanged)
         model.start()
         // Picks the watching up again if Android had ended it.
         NotifyService.start(this)
     }
 
     override fun onStop() {
+        NotifyService.prefs(this).unregisterOnSharedPreferenceChangeListener(watchingChanged)
         model.stop()
         super.onStop()
+    }
+
+    companion object {
+        /** The download a notification is about. */
+        const val DOWNLOAD = "download"
     }
 }

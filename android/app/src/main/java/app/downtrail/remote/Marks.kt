@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -128,8 +129,11 @@ private class Star(var angle: Float, var d: Float, var size: Float, var z: Float
 @Composable
 fun Streaks(modifier: Modifier, speed: Long, downloads: Int, from: Dp, tint: Color) {
     // They fade in and out rather than appear and vanish.
-    val shown by animateFloatAsState(if (downloads > 0) 1f else 0f, tween(700), label = "streaks")
-    val busy = downloads > 0 || shown > 0f
+    val fade = animateFloatAsState(if (downloads > 0) 1f else 0f, tween(700), label = "streaks")
+    val shown by fade
+    // Composed again only when the streaks start or stop, not at each step of the fade.
+    val fading by remember { derivedStateOf { shown > 0f } }
+    val busy = downloads > 0 || fading
     val pace by animateFloatAsState(0.4f + 0.6f * (1f - exp(-speed / 6_000_000f)), tween(900), label = "warp")
     val time = clock(busy)
     val stars = remember { List(44) { Star(0f, 0f, 1f, 0f).apply { reset(false) } } }
@@ -143,7 +147,9 @@ fun Streaks(modifier: Modifier, speed: Long, downloads: Int, from: Dp, tint: Col
         val x0 = from.toPx()
         val reach = max(size.width - x0, 40.dp.toPx())
         val spread = 30.dp.toPx()
-        for (s in stars.take(min(24 + downloads * 2, 44))) {
+        // By index: a new list on every frame would be work for the collector.
+        for (i in 0 until min(24 + downloads * 2, stars.size)) {
+            val s = stars[i]
             s.d += (0.12f + 1.6f * warp) * dt * (0.25f + s.d) * s.size * (0.35f + 1.3f * s.z)
             val dx = cos(s.angle * 0.4f)
             val dy = sin(s.angle * 0.4f)
@@ -255,10 +261,12 @@ fun Finish(t: Float, modifier: Modifier = Modifier) {
 fun PartsMap(parts: List<Float>, modifier: Modifier = Modifier, moving: Boolean = true) {
     val p = LocalPalette.current
     val time = clock(moving && parts.any { it < 1f })
-    val glide = parts.mapIndexed { i, f ->
-        key(i) { animateFloatAsState(f, tween(1000, easing = LinearEasing), label = "head").value }
+    // Read only while drawing: a moving head redraws the map and composes nothing.
+    val heads = parts.mapIndexed { i, f ->
+        key(i) { animateFloatAsState(f, tween(1000, easing = LinearEasing), label = "head") }
     }
     Canvas(modifier.fillMaxWidth().height(16.dp)) {
+        val glide = heads.map { it.value }
         val mid = size.height / 2
         val line = 4.dp.toPx()
         val each = size.width / glide.size
@@ -299,7 +307,7 @@ fun Mark(state: String, faded: Boolean = false, modifier: Modifier = Modifier) {
         val w = 2.dp.toPx()
         val t = time.value
         fun at(x: Float, y: Float) = Offset(x.dp.toPx(), y.dp.toPx())
-        fun stroke(colour: Color, a: Offset, b: Offset) = drawLine(colour, a, b, w, StrokeCap.Round)
+        fun stroke(colour: Color, a: Offset, b: Offset) = drawLine(colour, a, b, w, StrokeCap.Square)
         if (t > 0f) {
             val u = (t % 1.6f) / 1.6f
             val out = 1f - (1f - u) * (1f - u)

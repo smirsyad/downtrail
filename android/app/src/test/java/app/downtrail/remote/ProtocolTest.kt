@@ -87,8 +87,88 @@ class ProtocolTest {
     }
 
     @Test
+    fun aSearchThatFoundNothingIsTriedAgain() {
+        val last = Looked("192.168.1.23", 1_000)
+        assertEquals(true, searchDue(null, "192.168.1.23", 1_000, 60_000))
+        assertEquals(false, searchDue(last, "192.168.1.23", 60_999, 60_000))
+        assertEquals(true, searchDue(last, "192.168.1.23", 61_000, 60_000))
+        assertEquals(true, searchDue(last, "10.0.0.5", 1_001, 60_000))
+    }
+
+    @Test
+    fun aRefusedCodeIsNotSentAgain() {
+        val spent = SpentCodes()
+        assertEquals(false, spent.skip("a", 0))
+        spent.refused("a")
+        assertEquals(true, spent.skip("a", 1_000_000_000))
+        assertEquals(false, spent.skip("b", 0))
+        // Nothing answered: worth another try shortly.
+        spent.unanswered("b", 5_000)
+        assertEquals(true, spent.skip("b", 14_999))
+        assertEquals(false, spent.skip("b", 15_000))
+    }
+
+    @Test
     fun aLinkIsFoundInSharedText() {
         assertEquals("https://x.org/a.zip?k=1", firstLink("Look: https://x.org/a.zip?k=1."))
         assertNull(firstLink("no link here"))
+    }
+
+    @Test
+    fun aBracketTheLinkOpenedStaysWithIt() {
+        val wiki = "https://x.org/File_(1).zip"
+        assertEquals(wiki, firstLink(wiki))
+        assertEquals(wiki, firstLink("(see $wiki)."))
+        assertEquals("https://x.org/a[1]", firstLink("[https://x.org/a[1]]"))
+        assertEquals("https://x.org/a", firstLink("(https://x.org/a)!"))
+    }
+
+    @Test
+    fun sizesReadAsOnThePc() {
+        java.util.Locale.setDefault(java.util.Locale.US)
+        assertEquals("999 B", size(999))
+        assertEquals("1.00 KB", size(1024))
+        assertEquals("1.25 GB", size(1_342_177_280))
+        assertEquals("12.0 MB", size(12L shl 20))
+        assertEquals("1.00 MB", size(1_048_575))
+    }
+
+    @Test
+    fun whatWaitsIsInTheOrderItStarts() {
+        fun row(id: Long, next: Long?, starts: Long? = null, added: Long = id) = Download(
+            id, "f$id", "queued", null, 0, 0, null, null, "", "", added, null, starts, 1, null, emptyList(), next,
+        )
+        val waiting = listOf(row(1, null, starts = 500), row(2, 20), row(3, 10))
+        assertEquals(listOf(3L, 2L, 1L), inOrder(waiting, true).map { it.id })
+        assertEquals(listOf(3L, 2L, 1L), inOrder(waiting, false).map { it.id })
+        assertEquals(listOf(1L, 3L), inOrder(listOf(row(3, 1, added = 1), row(1, 2, added = 9)), false).map { it.id })
+    }
+
+    @Test
+    fun aFailureAfterARetryIsToldAgain() {
+        fun failed(at: String) = News.parse("""{"v":1,"pc":"DESK","done":[],"failed":[{"id":2,"name":"b","error":"no"$at}]}""")
+        val seen = failed(""","at":100""").items.map { it.key }.toSet()
+        assertEquals(0, failed(""","at":100""").fresh(seen).size)
+        assertEquals(1, failed(""","at":200""").fresh(seen).size)
+        // An older PC sends no time.
+        assertEquals("f:2", failed("").items[0].key)
+    }
+
+    @Test
+    fun anotherVersionSaysWhichSideIsBehind() {
+        fun list(v: Int) = runCatching { Snapshot.parse("""{"v":$v}""") }.exceptionOrNull() as OtherVersion
+        assertEquals(true, list(2).pcNewer)
+        assertEquals(false, list(0).pcNewer)
+        val link = JSONObject(fixture("pair.json")).getString("link")
+        assertEquals(1, PairLink.version(link))
+        assertEquals(2, PairLink.version(link.replace("v=1", "v=2")))
+        assertNull(PairLink.version("https://example.com/?v=1"))
+    }
+
+    @Test
+    fun aPhoneThatMayOnlyWatchIsTold() {
+        assertEquals(false, Snapshot.parse(fixture("list.json")).watchOnly)
+        val watching = JSONObject(fixture("list.json")).put("watch_only", true).toString()
+        assertEquals(true, Snapshot.parse(watching).watchOnly)
     }
 }

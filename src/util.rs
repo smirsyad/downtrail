@@ -87,7 +87,8 @@ pub fn format_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = bytes as f64;
     let mut i = 0;
-    while v >= 1024.0 && i < UNITS.len() - 1 {
+    // From 1023.5 up it would round to "1024" of the smaller unit.
+    while v >= 1023.5 && i < UNITS.len() - 1 {
         v /= 1024.0;
         i += 1;
     }
@@ -203,11 +204,16 @@ pub const MAX_LINKS: usize = 1000;
 /// aren't one, like an IPv6 address) comes back as it is. Stops at `max` links.
 pub fn expand_link_pattern(link: &str, max: usize) -> Vec<String> {
     let same = || vec![link.to_string()];
-    let (Some(open), Some(close)) = (link.find('['), link.find(']')) else { return same() };
-    if close < open || max == 0 {
+    if max == 0 {
         return same();
     }
-    let Some((a, b)) = link[open + 1..close].split_once('-') else { return same() };
+    // The first brackets that hold a range: an IPv6 address before them has none.
+    let range = link.match_indices('[').find_map(|(open, _)| {
+        let close = open + link[open..].find(']')?;
+        let (a, b) = link[open + 1..close].split_once('-')?;
+        Some((open, close, a, b))
+    });
+    let Some((open, close, a, b)) = range else { return same() };
     let (pre, post) = (&link[..open], &link[close + 1..]);
     let mut out = Vec::new();
     if let (Ok(x), Ok(y)) = (a.parse::<u64>(), b.parse::<u64>()) {
@@ -304,9 +310,14 @@ pub fn parse_content_disposition(value: &str) -> Option<String> {
         if p.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("filename*")) {
             let rest = p.split_once('=')?.1.trim().trim_matches('"');
             let encoded = rest.splitn(3, '\'').nth(2).unwrap_or(rest);
-            let name = percent_encoding::percent_decode_str(encoded)
-                .decode_utf8_lossy()
-                .to_string();
+            let bytes: Vec<u8> = percent_encoding::percent_decode_str(encoded).collect();
+            // "charset'language'name". In ISO-8859-1 each byte is one character.
+            let latin1 = rest.split('\'').next().is_some_and(|c| c.eq_ignore_ascii_case("iso-8859-1"));
+            let name = match std::str::from_utf8(&bytes) {
+                Ok(s) if !latin1 => s.to_string(),
+                _ if latin1 => bytes.iter().map(|&b| char::from(b)).collect(),
+                _ => String::from_utf8_lossy(&bytes).into_owned(),
+            };
             if !name.is_empty() {
                 return Some(name);
             }
@@ -707,6 +718,11 @@ pub fn without_password(link: &str) -> String {
 
 /// The file's SHA-256 as hex.
 pub fn file_sha256(path: &std::path::Path) -> std::io::Result<String> {
+    file_sha256_while(path, |_| true)
+}
+
+/// `file_sha256` that tells `step` how much it has read, and gives up when `step` says no.
+pub fn file_sha256_while(path: &std::path::Path, mut step: impl FnMut(u64) -> bool) -> std::io::Result<String> {
     use sha2::Digest;
     let mut hash = sha2::Sha256::new();
     use std::io::Read;
@@ -715,7 +731,12 @@ pub fn file_sha256(path: &std::path::Path) -> std::io::Result<String> {
     loop {
         match file.read(&mut buf)? {
             0 => break,
-            n => hash.update(&buf[..n]),
+            n => {
+                hash.update(&buf[..n]);
+                if !step(n as u64) {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+            }
         }
     }
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())

@@ -1,6 +1,8 @@
 package app.downtrail.remote
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -59,5 +61,20 @@ class LiveTest {
         pc.action(id, "remove")
         assertEquals(0, Snapshot.parse(pc.list()).downloads.count { it.id == id })
         assertEquals(401, assertThrows(Refused::class.java) { Client(link.hosts, link.port, link.fingerprint, "nope").list() }.status)
+
+        // Queues and pausing.
+        val queue = Snapshot.parse(pc.list()).queues.first().id
+        pc.queue(queue, true)
+        assertEquals(true, Snapshot.parse(pc.list()).queues.first().running)
+        pc.queue(queue, false)
+        assertEquals(false, Snapshot.parse(pc.list()).queues.first().running)
+        pc.pause(30)
+        assertNotNull(Snapshot.parse(pc.list()).pausedUntil)
+        pc.pause(0)
+        assertNull(Snapshot.parse(pc.list()).pausedUntil)
+
+        // Unpaired from the phone's side, its token is no good any more.
+        pc.unpair()
+        assertEquals(401, assertThrows(Refused::class.java) { pc.list() }.status)
     }
 }

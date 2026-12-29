@@ -9,6 +9,7 @@ use crate::i18n::{tr, trf};
 use crate::util;
 use egui::{Context, Id, RichText, ScrollArea, Ui};
 use std::collections::HashSet;
+use std::sync::atomic::Ordering::Relaxed;
 
 pub struct TidyDialog {
     pub open: bool,
@@ -26,7 +27,12 @@ impl TidyDialog {
 
     /// Returns the downloads to delete, once asked for.
     pub fn show(&mut self, ctx: &Context, pal: &Palette) -> Option<Vec<u64>> {
-        let report = self.slot.lock();
+        // A closed window stops the comparing it asked for.
+        if !self.open {
+            self.slot.stop.store(true, Relaxed);
+        }
+        let (done, total) = (self.slot.done.load(Relaxed), self.slot.total.load(Relaxed));
+        let report = self.slot.report.lock();
         if let Some(r) = report.as_ref().filter(|_| !self.preticked) {
             self.picked = r.duplicates.iter().flat_map(|g| g.iter().skip(1).map(|f| f.id)).collect();
             self.preticked = true;
@@ -45,6 +51,9 @@ impl TidyDialog {
                     super::widgets::paint_shuttle(ui.painter(), r.center(), pal, ui.input(|i| i.time));
                     super::anim::request_live_frame(ui.ctx());
                     ui.label(RichText::new(tr("tidy.looking")).color(pal.text_dim));
+                    if total > 0 {
+                        ui.label(RichText::new(format!("{}%", done.min(total) * 100 / total)).color(pal.text_faint));
+                    }
                 });
             });
             super::widgets::reveal(ui, Id::new("tidy_found"), report.is_some(), |ui| match report.as_ref() {
@@ -79,6 +88,13 @@ impl TidyDialog {
             self.open = false;
         }
         delete
+    }
+}
+
+/// Replaced by a new one, or the app closing.
+impl Drop for TidyDialog {
+    fn drop(&mut self) {
+        self.slot.stop.store(true, Relaxed);
     }
 }
 

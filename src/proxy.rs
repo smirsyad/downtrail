@@ -70,7 +70,8 @@ impl Config {
     /// Whether `host` is reached without the manual proxy. This computer always is.
     pub fn bypasses(&self, host: &str) -> bool {
         let host = host.trim_start_matches('[').trim_end_matches(']');
-        host.eq_ignore_ascii_case("localhost") || host == "::1" || host.starts_with("127.") || self.bypass.iter().any(|site| site_matches(site, host))
+        let this_computer = host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+        this_computer || self.bypass.iter().any(|site| site_matches(site, host))
     }
 
     /// The manual proxy to use for `host`: None for a direct connection.
@@ -448,6 +449,11 @@ mod tests {
             assert!(c.bypasses(host), "{host}");
         }
         assert!(!c.bypasses("example.com"));
+        // A name that only looks like this computer's address is someone else's site.
+        assert!(c.bypasses("127.1.2.3"));
+        for host in ["127.example.com", "127.0.0.1.example.com"] {
+            assert!(!c.bypasses(host), "{host}");
+        }
     }
 
     /// A tiny proxy that answers one CONNECT or SOCKS5 request and then echoes.

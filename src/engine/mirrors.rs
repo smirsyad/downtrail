@@ -133,7 +133,9 @@ async fn check(inner: &Inner, rec: &DownloadRecord, mirror: &str) -> Result<(), 
     }
     let headers = headers_for(&rec.headers, &rec.url, mirror);
     let (first, total) = sample(&inner.parts, mirror, &headers, 0, SAMPLE).await?;
-    let own = sample(&inner.parts, &rec.url, &rec.headers, 0, SAMPLE).await;
+    // A share link (Dropbox, SharePoint, Drive) answers with a page; the file is behind it.
+    let own_url = crate::share_links::resolve(&inner.client, &rec.url, &rec.headers).await.unwrap_or_else(|_| rec.url.clone());
+    let own = sample(&inner.parts, &own_url, &rec.headers, 0, SAMPLE).await;
     let size = rec.total_size.or_else(|| own.as_ref().ok().and_then(|o| o.1));
     let Some(size) = size else { return Err(MirrorFault::NoOriginal) };
     if total != Some(size) {
@@ -148,7 +150,7 @@ async fn check(inner: &Inner, rec: &DownloadRecord, mirror: &str) -> Result<(), 
     if size > SAMPLE * 2 {
         let middle = size / 2;
         let (theirs, _) = sample(&inner.parts, mirror, &headers, middle, SAMPLE).await?;
-        let (ours, _) = sample(&inner.parts, &rec.url, &rec.headers, middle, SAMPLE).await.map_err(|_| MirrorFault::NoOriginal)?;
+        let (ours, _) = sample(&inner.parts, &own_url, &rec.headers, middle, SAMPLE).await.map_err(|_| MirrorFault::NoOriginal)?;
         if theirs != ours {
             return Err(MirrorFault::Content);
         }

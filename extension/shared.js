@@ -222,12 +222,12 @@ const BR = {
    */
   async send({ urls, name, referrer, checksum, checksums, unchecked, later, storeId }) {
     const s = await BR.settings();
-    const list = [...new Set(urls.filter((u) => /^https?:\/\//i.test(u)))];
+    const list = [...new Set(urls.filter((u) => BR.isLink(u)))];
     if (!list.length) return { ok: false, error: BR.NO_LINKS };
     const headers = { "user-agent": navigator.userAgent };
     if (referrer && /^https?:/i.test(referrer)) headers.referer = referrer;
     // Cookies only make sense for a single link (they belong to its site).
-    if (s.sendCookies && list.length === 1) {
+    if (s.sendCookies && list.length === 1 && /^https?:/i.test(list[0])) {
       const cookie = await BR.cookieHeader(list[0], storeId);
       if (cookie) headers.cookie = cookie;
     }
@@ -269,9 +269,14 @@ const BR = {
    * web page's (html, php, ...). Used to pick a page's links for the list in the app.
    */
   isFileLink(url) {
-    if (!/^https?:\/\//i.test(url)) return false;
+    if (!BR.isLink(url)) return false;
     const ext = BR.extOf(url);
     return /^[a-z0-9]{1,5}$/.test(ext) && /[a-z]/.test(ext) && !BR.PAGE_EXTS.has(ext);
+  },
+
+  /** An address the app can download: web or FTP. */
+  isLink(url) {
+    return /^(https?|ftp):\/\//i.test(url || "");
   },
 
   PAGE_EXTS: new Set("html htm shtml xhtml php php3 php5 asp aspx jsp jspx cgi pl cfm do action".split(" ")),
@@ -344,6 +349,14 @@ const BR = {
           .replace(/:\d+$/, "")
           .replace(/^\*\./, "")
       )
+      // Addresses name "bücher.de" as "xn--bcher-kva.de".
+      .map((w) => {
+        try {
+          return new URL(`http://${w}`).hostname;
+        } catch {
+          return w;
+        }
+      })
       .filter(Boolean);
   },
 

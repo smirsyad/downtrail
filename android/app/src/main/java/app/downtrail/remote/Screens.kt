@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -46,8 +47,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -78,20 +77,12 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-fun size(bytes: Long): String {
-    val units = listOf("B", "KB", "MB", "GB", "TB")
-    var v = bytes.toDouble()
-    var u = 0
-    while (v >= 1024 && u < units.lastIndex) {
-        v /= 1024
-        u++
-    }
-    return if (u == 0 || v >= 100) "${v.toLong()} ${units[u]}" else String.format(Locale.getDefault(), "%.1f %s", v, units[u])
-}
+/** A moment the PC named, in seconds, as the phone writes the time of day. */
+@Composable
+private fun timeOfDay(seconds: Long): String = DateFormat.getTimeFormat(LocalContext.current).format(Date(seconds * 1000))
 
 fun duration(seconds: Long): String = when {
     seconds >= 3600 -> "${seconds / 3600} h ${seconds % 3600 / 60} min"
@@ -136,19 +127,32 @@ fun App(
     notify: Boolean,
     onNotify: (Boolean) -> Unit,
     onMessageShown: () -> Unit,
+    onQueue: (Long, Boolean) -> Unit,
+    onPause: (Int) -> Unit,
+    onOpened: () -> Unit,
 ) {
     val p = LocalPalette.current
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var controls by rememberSaveable { mutableStateOf(false) }
+    // Asked for by a notification; it shows once the list has it.
+    LaunchedEffect(state.opened) {
+        if (state.opened != null) {
+            open = state.opened
+            settings = false
+            controls = false
+            onOpened()
+        }
+    }
     Box(Modifier.fillMaxSize().background(p.bg)) {
         Column(Modifier.fillMaxSize()) {
-            Header(state, onSettings = { settings = true })
+            Header(state, onSettings = { settings = true }, onControls = { controls = true })
             AnimatedContent(
                 state.pc == null, Modifier.weight(1f),
                 transitionSpec = { fadeIn(tween(350, 100)) togetherWith fadeOut(tween(150)) }, label = "paired",
             ) { unpaired ->
                 if (unpaired) Pairing(state.pairing, allowed.camera && !settings, onAllow, onFound)
-                else Downloads(state, onOpen = { open = it }, onAdd = { onShare("") })
+                else Downloads(state, onOpen = { open = it }, onAdd = { onShare("") }, onResume = { onPause(0) })
             }
         }
         AnimatedVisibility(
@@ -166,15 +170,56 @@ fun App(
     }
     val shown = state.list?.downloads?.firstOrNull { it.id == open }
     if (shown != null) {
-        Sheet(onClose = { open = null }) { close ->
+        Sheet(state.message, shown.name, { FileIcon(kindOf(shown.name), Color.White, 22.dp) }, { open = null }) { close ->
             Details(shown, state.list, state.live) { what ->
                 onAction(shown.id, what)
                 if (what == "remove") close()
             }
         }
     }
+    if (controls && state.pc != null && state.list != null) {
+        Sheet(state.message, stringResource(R.string.queues_title), { QueuesIcon(Color.White) }, { controls = false }) {
+            Queues(state.list, state.live, onQueue, onPause)
+        }
+    }
     if (state.pc != null && state.shared != null) {
-        Sheet(onClose = { onShare(null) }) { AddForm(state.shared, state, onAdd) }
+        Sheet(state.message, stringResource(R.string.add_title), { PlusIcon(Color.White) }, { onShare(null) }) {
+            AddForm(state.shared, state, onAdd)
+        }
+    }
+}
+
+/** Pause everything for a while, and the queues with their switches. */
+@Composable
+private fun ColumnScope.Queues(list: Snapshot, live: Boolean, onQueue: (Long, Boolean) -> Unit, onPause: (Int) -> Unit) {
+    val p = LocalPalette.current
+    val may = live && !list.watchOnly
+    if (list.watchOnly) Text(stringResource(R.string.watch_only), color = p.dim, fontSize = 13.sp)
+    val until = list.pausedUntil
+    Text(
+        if (until != null) stringResource(R.string.paused_until, timeOfDay(until)) else stringResource(R.string.pause_all),
+        Modifier.padding(top = 6.dp, bottom = 8.dp), color = p.dim, fontSize = 13.sp,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (until != null) {
+            Press(stringResource(R.string.resume), Modifier.fillMaxWidth(), enabled = may, icon = { PlayIcon(Color.White) }) { onPause(0) }
+        } else {
+            listOf(30 to R.string.for_30, 60 to R.string.for_60, 120 to R.string.for_120).forEach { (minutes, name) ->
+                Press(stringResource(name), Modifier.weight(1f), enabled = may, quiet = true) { onPause(minutes) }
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    list.queues.forEach { q ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(q.name, color = p.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(if (q.running) R.string.queue_running else R.string.queue_stopped), color = p.dim, fontSize = 12.sp)
+            }
+            Press(stringResource(if (q.running) R.string.queue_stop else R.string.queue_start), Modifier.width(96.dp), enabled = may, quiet = true) {
+                onQueue(q.id, !q.running)
+            }
+        }
     }
 }
 
@@ -195,14 +240,16 @@ private fun Message(message: Int?, onShown: () -> Unit, modifier: Modifier) {
         message != null, modifier.navigationBarsPadding().padding(12.dp).padding(bottom = 76.dp),
         enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut(),
     ) {
-        Snackbar(Modifier.border(1.dp, p.border, corner), shape = corner, containerColor = p.surface, contentColor = p.text) {
-            Text(stringResource(last))
-        }
+        Text(
+            stringResource(last),
+            Modifier.fillMaxWidth().background(p.surface, corner).border(2.dp, p.border, corner).padding(16.dp),
+            color = p.text, fontSize = 14.sp,
+        )
     }
 }
 
 @Composable
-private fun Header(state: UiState, onSettings: () -> Unit) {
+private fun Header(state: UiState, onSettings: () -> Unit, onControls: () -> Unit) {
     val p = LocalPalette.current
     val list = state.list
     val active = if (state.live) list?.downloads?.count { it.state == "downloading" } ?: 0 else 0
@@ -220,15 +267,18 @@ private fun Header(state: UiState, onSettings: () -> Unit) {
                         },
                         color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, fontFamily = Overpass,
                     )
+                    val until = list?.pausedUntil
                     val line = when {
                         state.pc == null -> stringResource(R.string.pair_sub)
-                        state.live -> stringResource(R.string.connected, state.pc)
+                        state.live && until != null -> stringResource(R.string.paused_header, state.pc, timeOfDay(until))
+                        state.live ->stringResource(R.string.connected, state.pc)
                         else -> stringResource(R.string.away, state.pc)
                     }
                     Crossfade(line, animationSpec = tween(350), label = "status") {
                         Text(it, color = Color(0xFFAAB2BF), fontSize = 12.sp, fontFamily = Overpass, maxLines = 1)
                     }
                 }
+                if (state.pc != null && list != null) IconTap(stringResource(R.string.queues_title), onControls) { QueuesIcon(Color.White) }
                 Box(Modifier.padding(end = 4.dp)) { IconTap(stringResource(R.string.settings), onSettings) { GearIcon(Color.White) } }
             }
         }
@@ -239,8 +289,11 @@ private fun Header(state: UiState, onSettings: () -> Unit) {
 @Composable
 private fun Pairing(busy: Boolean, camera: Boolean, onAllow: () -> Unit, onFound: (String) -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp)) {
-        Text(stringResource(R.string.pair_title), style = androidx.compose.material3.MaterialTheme.typography.headlineMedium, color = p.text)
+    Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Text(
+            stringResource(R.string.pair_title), style = androidx.compose.material3.MaterialTheme.typography.headlineMedium,
+            color = p.text, fontWeight = FontWeight.SemiBold,
+        )
         Spacer(Modifier.height(20.dp))
         Scanner(camera, busy, onAllow, onFound, Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(20.dp))
@@ -256,16 +309,18 @@ private fun Pairing(busy: Boolean, camera: Boolean, onAllow: () -> Unit, onFound
 }
 
 @Composable
-private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit) {
+private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit, onResume: () -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val list = state.list
     val all = list?.downloads.orEmpty()
-    val groups = listOf(
-        R.string.group_next to all.filter { it.state == "queued" || it.state == "scheduled" },
-        R.string.group_now to all.filter { it.state in listOf("connecting", "downloading", "stopping", "paused") },
-        R.string.group_earlier to all.filter { it.state in listOf("failed", "done", "missing", "ready") },
-    )
+    val groups = remember(all) {
+        listOf(
+            R.string.group_next to all.filter { it.state == "queued" || it.state == "scheduled" },
+            R.string.group_now to all.filter { it.state in listOf("connecting", "downloading", "stopping", "paused") },
+            R.string.group_earlier to all.filter { it.state in listOf("failed", "done", "missing", "ready") },
+        ).map { (title, rows) -> title to inOrder(rows, title == R.string.group_next) }
+    }
     Column(Modifier.fillMaxSize()) {
         AnimatedVisibility(!state.live, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             // The line passes beside the card, when there is a list for it to run down to.
@@ -274,12 +329,27 @@ private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit)
                 Modifier.fillMaxWidth().then(past).padding(start = if (all.isEmpty()) 16.dp else TEXT, top = 16.dp, end = 16.dp, bottom = 4.dp)
                     .background(p.surface, corner).padding(14.dp),
             ) {
-                Text(stringResource(R.string.looking), color = p.text, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.looking_sub), color = p.dim, fontSize = 13.sp)
+                val outdated = state.outdated
+                Text(stringResource(outdated ?: R.string.looking), color = p.text, fontWeight = FontWeight.SemiBold)
+                if (outdated == null) Text(stringResource(R.string.looking_sub), color = p.dim, fontSize = 13.sp)
                 if (list != null) {
                     val time = DateFormat.getTimeFormat(context).format(Date(state.asOf))
                     Text(stringResource(R.string.as_of, time), color = p.dim, fontSize = 13.sp)
                 }
+            }
+        }
+        val until = list?.pausedUntil
+        AnimatedVisibility(state.live && until != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            // Kept while the card leaves.
+            var last by remember { mutableStateOf(until ?: 0L) }
+            if (until != null) last = until
+            Row(
+                Modifier.fillMaxWidth().rail(p.rail, RAIL).padding(start = TEXT, top = 12.dp, end = 16.dp, bottom = 4.dp)
+                    .background(p.surface, corner).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.paused_until, timeOfDay(last)), Modifier.weight(1f), color = p.text, fontWeight = FontWeight.SemiBold)
+                if (list?.watchOnly == false) Press(stringResource(R.string.resume), icon = { PlayIcon(Color.White) }, onClick = onResume)
             }
         }
         val scroll = rememberLazyListState()
@@ -312,11 +382,13 @@ private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit)
                             .padding(start = TEXT, end = 12.dp, top = 14.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(title), color = p.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(title), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Box(Modifier.padding(start = 10.dp).weight(1f).height(2.dp).background(p.border))
                     }
                 }
-                items(rows.sortedByDescending { it.added }, key = { it.id }) { d -> DownloadRow(d, state.live, next, Modifier.animateItem()) { onOpen(d.id) } }
+                items(rows, key = { it.id }, contentType = { "download" }) { d ->
+                    DownloadRow(d, state.live, next, Modifier.animateItem(), onOpen)
+                }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
@@ -328,19 +400,28 @@ private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit)
         ) {
             Terminus()
             Column(Modifier.padding(start = TEXT - RAIL - 10.dp).weight(1f)) {
-                // The figure runs to its new value instead of jumping.
-                val rate by animateFloatAsState((list?.speed ?: 0).toFloat(), tween(700), label = "speed")
-                val speed = if (state.live) size(rate.toLong().coerceAtLeast(0)) + "/s" else stringResource(R.string.not_connected)
-                Text(speed, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Speed(if (state.live) list?.speed ?: 0 else null)
                 // Numbers from before the PC went away are not repeated here.
                 if (state.live) {
                     val free = list?.free?.let { ", " + stringResource(R.string.free, size(it)) }.orEmpty()
                     Text(stringResource(R.string.summary, all.count { it.state == "downloading" }) + free, color = p.dim, fontSize = 12.sp)
                 }
             }
-            Press(stringResource(R.string.add), icon = { PlusIcon(Color.White) }, onClick = onAdd)
+            if (list?.watchOnly == true) Text(stringResource(R.string.watching_only), color = p.dim, fontSize = 13.sp)
+            else Press(stringResource(R.string.add), icon = { PlusIcon(Color.White) }, onClick = onAdd)
         }
     }
+}
+
+/**
+ * The figure runs to its new value instead of jumping. On its own, so that only these words
+ * are composed again while it runs, not the list above them.
+ */
+@Composable
+private fun Speed(speed: Long?) {
+    val rate by animateFloatAsState((speed ?: 0).toFloat(), tween(400), label = "speed")
+    val words = if (speed != null) size(rate.toLong().coerceAtLeast(0)) + "/s" else stringResource(R.string.not_connected)
+    Text(words, color = LocalPalette.current.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 }
 
 /** Where the line ends, beside the speed it leads to. */
@@ -352,7 +433,7 @@ private fun Terminus() {
         drawCircle(p.bg, size.width / 2, c)
         drawCircle(p.rail, size.width / 2 - 1.dp.toPx(), c, style = Stroke(2.dp.toPx()))
         fun at(x: Float, y: Float) = Offset(x.dp.toPx(), y.dp.toPx())
-        fun stroke(a: Offset, b: Offset) = drawLine(p.dim, a, b, 2.dp.toPx(), StrokeCap.Round)
+        fun stroke(a: Offset, b: Offset) = drawLine(p.dim, a, b, 2.dp.toPx(), StrokeCap.Square)
         stroke(at(10f, 6f), at(10f, 13f))
         stroke(at(7f, 10.5f), at(10f, 13.5f))
         stroke(at(13f, 10.5f), at(10f, 13.5f))
@@ -371,7 +452,7 @@ private fun Empty(modifier: Modifier) {
 }
 
 @Composable
-private fun DownloadRow(d: Download, live: Boolean, ahead: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun DownloadRow(d: Download, live: Boolean, ahead: Boolean, modifier: Modifier, onOpen: (Long) -> Unit) {
     val p = LocalPalette.current
     val running = isRunning(d.state)
     // A download seen finishing gets its moment; one already done does not.
@@ -389,13 +470,14 @@ private fun DownloadRow(d: Download, live: Boolean, ahead: Boolean, modifier: Mo
         finishing = false
     }
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).rail(p.rail, RAIL, dashed = ahead)
+        modifier.fillMaxWidth().clickable { onOpen(d.id) }.rail(p.rail, RAIL, dashed = ahead)
             .padding(start = RAIL - 14.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
     ) {
         // Away, the drawings fade and the words stay readable.
         Crossfade(d.state, animationSpec = tween(300), label = "mark") { Mark(it, faded = !live) }
+        FileSign(d.name, Modifier.padding(start = 10.dp).alpha(if (live) 1f else 0.6f))
         // Resizing clips, so only the words and bar do it: the mark's ring reaches outside.
-        Column(Modifier.padding(start = 12.dp).weight(1f).animateContentSize(tween(300))) {
+        Column(Modifier.padding(start = 10.dp).weight(1f).animateContentSize(tween(300))) {
             Text(d.name, color = p.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, fontSize = 15.sp)
             val detail = when {
                 running && !live && d.size != null -> stringResource(R.string.of_size, size(d.done), size(d.size))
@@ -422,33 +504,62 @@ private fun DownloadRow(d: Download, live: Boolean, ahead: Boolean, modifier: Mo
     }
 }
 
-/** A sheet that opens at its full height, so nothing at its foot is left to be dragged up. */
+/**
+ * The desktop's dialog as a sheet: a dark station-sign header (pictogram cell, title, close
+ * cell, route stripe) over the content. It opens at its full height, so nothing at its foot is
+ * left to be dragged up.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+private fun Sheet(
+    message: Int?,
+    title: String,
+    pictogram: @Composable () -> Unit,
+    onClose: () -> Unit,
+    content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+) {
+    val p = LocalPalette.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }
     ModalBottomSheet(
-        onDismissRequest = onClose, sheetState = sheet, containerColor = LocalPalette.current.bg,
-        shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+        onDismissRequest = onClose, sheetState = sheet, containerColor = p.surface, dragHandle = null,
+        shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
     ) {
+        Column(Modifier.fillMaxWidth().background(p.header)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) { pictogram() }
+                Box(Modifier.width(1.dp).height(56.dp).background(Color(0xFF333A46)))
+                Text(
+                    title, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White,
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Box(Modifier.padding(end = 4.dp)) { IconTap(stringResource(R.string.close), close) { CloseIcon(Color.White) } }
+            }
+            Box(Modifier.fillMaxWidth().height(3.dp).background(p.accent))
+        }
         Column(
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-                .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
-        ) { content(close) }
+            Modifier.fillMaxWidth().weight(1f, fill = false).imePadding().verticalScroll(rememberScrollState())
+                .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
+        ) {
+            content(close)
+            // The bar at the foot of the screen is behind the sheet, so it is said here too.
+            var last by remember { mutableIntStateOf(R.string.failed_command) }
+            if (message != null) last = message
+            AnimatedVisibility(message != null) {
+                Text(stringResource(last), Modifier.padding(top = 12.dp), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
 @Composable
 fun ColumnScope.Details(d: Download, list: Snapshot, live: Boolean, onAction: (String) -> Unit) {
     val p = LocalPalette.current
-    Text(d.name, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
     Text(d.error ?: stateName(d.state), color = if (d.state == "failed") p.danger else p.dim, fontSize = 13.sp)
     Spacer(Modifier.height(14.dp))
     Row(verticalAlignment = Alignment.Bottom) {
-        val percent by animateFloatAsState((d.progress ?: 0f) * 100, tween(900), label = "percent")
-        if (d.progress != null) Text("${percent.toInt()}%", color = p.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+        d.progress?.let { Percent(it) }
         Spacer(Modifier.weight(1f))
         d.eta?.takeIf { live }?.let { Text(stringResource(R.string.time_left, duration(it)), color = p.dim, fontSize = 13.sp) }
     }
@@ -462,6 +573,18 @@ fun ColumnScope.Details(d: Download, list: Snapshot, live: Boolean, onAction: (S
     Info(R.string.from, d.from)
     Info(R.string.connections, d.connections.toString())
     Spacer(Modifier.height(16.dp))
+    if (list.watchOnly) {
+        Text(stringResource(R.string.watch_only), color = p.dim, fontSize = 13.sp)
+        return
+    }
+    // Remove asks once more.
+    var sure by remember(d.id) { mutableStateOf(false) }
+    LaunchedEffect(sure) {
+        if (sure) {
+            delay(4000)
+            sure = false
+        }
+    }
     val main = when (d.state) {
         "downloading", "connecting", "queued", "scheduled" -> R.string.pause to "pause"
         "paused", "ready" -> R.string.resume to "resume"
@@ -470,11 +593,30 @@ fun ColumnScope.Details(d: Download, list: Snapshot, live: Boolean, onAction: (S
     }
     Row(Modifier.animateContentSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (main != null) {
-            Press(stringResource(main.first), Modifier.weight(1f), enabled = live) { onAction(main.second) }
+            val icon: @Composable () -> Unit = {
+                when (main.second) {
+                    "pause" -> PauseIcon(Color.White)
+                    "resume" -> PlayIcon(Color.White)
+                    else -> RetryIcon(Color.White)
+                }
+            }
+            Press(stringResource(main.first), Modifier.weight(1f), enabled = live, icon = icon) { onAction(main.second) }
         }
-        Press(stringResource(R.string.remove), Modifier.weight(1f), enabled = live, quiet = true) { onAction("remove") }
+        Press(
+            stringResource(if (sure) R.string.remove_sure else R.string.remove), Modifier.weight(1f),
+            enabled = live, quiet = !sure, icon = { BinIcon(if (sure) Color.White else p.text) },
+        ) {
+            if (sure) onAction("remove") else sure = true
+        }
     }
     Text(stringResource(R.string.remove_note), Modifier.padding(top = 10.dp), color = p.dim, fontSize = 12.sp)
+}
+
+/** Counts up to where the download is. On its own for the same reason as [Speed]. */
+@Composable
+private fun Percent(progress: Float) {
+    val percent by animateFloatAsState(progress * 100, tween(500), label = "percent")
+    Text("${percent.toInt()}%", color = LocalPalette.current.text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -482,22 +624,31 @@ fun AddForm(shared: String, state: UiState, onAdd: (String, Long?, Boolean) -> U
     val p = LocalPalette.current
     var link by rememberSaveable(shared) { mutableStateOf(shared) }
     var later by rememberSaveable { mutableStateOf(false) }
-    var queue by rememberSaveable { mutableIntStateOf(0) }
+    // By its number, not its place: the queues may change while the form is open.
+    var queue by rememberSaveable { mutableStateOf<Long?>(null) }
     val queues = state.list?.queues.orEmpty()
-    Text(stringResource(R.string.add_title), color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth().padding(top = 10.dp), label = { Text(stringResource(R.string.link)) }, maxLines = 3, shape = corner)
+    val chosen = queues.indexOfFirst { it.id == queue }.coerceAtLeast(0)
+    val watchOnly = state.list?.watchOnly == true
+    Field(stringResource(R.string.link), link, { link = it })
     Text(stringResource(R.string.start), Modifier.padding(top = 14.dp, bottom = 6.dp), color = p.dim, fontSize = 13.sp)
     StopChoice(listOf(stringResource(R.string.start_now), stringResource(R.string.start_later)), if (later) 1 else 0, { later = it == 1 })
     // A queue only matters for one that waits.
     AnimatedVisibility(later && queues.size > 1) {
         Column {
             Text(stringResource(R.string.queue), Modifier.padding(top = 14.dp, bottom = 2.dp), color = p.dim, fontSize = 13.sp)
-            StopList(queues.map { it.name }, queue.coerceIn(0, (queues.size - 1).coerceAtLeast(0))) { queue = it }
+            StopList(queues.map { it.name }, chosen) { queue = queues[it].id }
         }
     }
     Spacer(Modifier.height(18.dp))
-    Press(stringResource(R.string.download_on_pc), Modifier.fillMaxWidth(), enabled = state.live && firstLink(link) != null) {
-        onAdd(firstLink(link)!!, queues.getOrNull(queue)?.id.takeIf { later }, later)
+    val ready = state.live && !state.sending && !watchOnly && firstLink(link) != null
+    Press(
+        stringResource(if (state.sending) R.string.sending else R.string.download_on_pc), Modifier.fillMaxWidth(),
+        enabled = ready, icon = { DownIcon(Color.White) },
+    ) {
+        onAdd(firstLink(link)!!, queues.getOrNull(chosen)?.id.takeIf { later }, later)
     }
-    Text(stringResource(R.string.saved_there, state.pc.orEmpty()), Modifier.padding(top = 10.dp), color = p.dim, fontSize = 12.sp)
+    Text(
+        if (watchOnly) stringResource(R.string.watch_only) else stringResource(R.string.saved_there, state.pc.orEmpty()),
+        Modifier.padding(top = 10.dp), color = p.dim, fontSize = 12.sp,
+    )
 }

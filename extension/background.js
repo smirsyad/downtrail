@@ -23,6 +23,24 @@ function isPassThrough(url) {
   return true;
 }
 
+// Pages' answers to a form (POST). The app is only given an address, and asking for that
+// without the form's data gets something else or nothing, so the browser keeps these.
+const fromForm = new Map();
+
+chrome.webRequest.onHeadersReceived.addListener(
+  (d) => {
+    // A redirect after a form is followed with a plain GET, which forgets the address again.
+    if (d.method === "GET") fromForm.delete(d.url);
+    else fromForm.set(d.url, Date.now() + PASS_MS);
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame"] }
+);
+
+function isFromForm(url) {
+  const until = fromForm.get(url);
+  return until !== undefined && until >= Date.now();
+}
+
 async function flashBadge(text, color) {
   try {
     await chrome.action.setBadgeBackgroundColor({ color });
@@ -95,7 +113,7 @@ async function shouldTake(item) {
 
   const s = await BR.settings();
   const url = item.finalUrl || item.url;
-  if (!s.capture || isPassThrough(url) || !BR.shouldCapture(item, s)) return false;
+  if (!s.capture || isPassThrough(url) || isFromForm(url) || !BR.shouldCapture(item, s)) return false;
   // "Let the next download stay in the browser" (popup): this one is it. Used up only by a
   // download that would otherwise have been taken.
   const { skipUntil = 0 } = await chrome.storage.local.get("skipUntil");
@@ -111,8 +129,11 @@ async function takeOver(item) {
   const url = item.finalUrl || item.url;
   try {
     await chrome.downloads.cancel(item.id);
-    await chrome.downloads.erase({ id: item.id });
   } catch {}
+  // Firefox can finish a quick download before it is cancelled: the file is already saved.
+  const [now] = await chrome.downloads.search({ id: item.id }).catch(() => []);
+  if (now && now.state === "complete") return;
+  await chrome.downloads.erase({ id: item.id }).catch(() => {});
 
   const tabId = await tabFor(item.referrer);
   // A GitHub release goes over by its own link, not the short-lived one it redirects to, so
@@ -209,6 +230,19 @@ if (chrome.runtime.onStartup) {
   chrome.runtime.onStartup.addListener(askQueues);
 }
 
+/**
+ * A picture or player whose address only works inside its page. A video or sound goes as the
+ * page, for the app's video pack; otherwise the user is told why nothing was sent.
+ */
+async function sendInPage(info, tab) {
+  if (info.mediaType === "image") {
+    notify("Downtrail", BR.t("notifyInPage"));
+    return;
+  }
+  const res = await sendVideo({ src: "", pageUrl: info.frameUrl || info.pageUrl, title: tab && tab.title }, tab);
+  if (!res.ok) notify("Downtrail", res.message);
+}
+
 /** Sends every file link on the page to the app's list (menu and keyboard). */
 async function sendPageLinks(tab, referrer) {
   const { urls, unchecked } = await grabLinks(tab.id);
@@ -242,7 +276,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   } else if (info.menuItemId === "br-link" && info.linkUrl) {
     handoff([info.linkUrl], { referrer, tabId: tab && tab.id, clicked: true });
   } else if (info.menuItemId === "br-media" && info.srcUrl) {
-    handoff([info.srcUrl], { referrer, storeId: tab && tab.cookieStoreId, clicked: true });
+    if (/^(blob|data):/i.test(info.srcUrl)) sendInPage(info, tab);
+    else handoff([info.srcUrl], { referrer, storeId: tab && tab.cookieStoreId, clicked: true });
   } else if (info.menuItemId === "br-all" && tab && tab.id !== undefined) {
     sendPageLinks(tab, referrer);
   } else if (info.menuItemId === "br-selection" && tab && tab.id !== undefined) {
@@ -393,7 +428,9 @@ async function pageVideos(tabId) {
         for (const e of performance.getEntriesByType("resource")) {
           if (FILE.test(e.name) || STREAM.test(e.name)) add(e.name);
         }
-        return { videos: [...found], lists: [...lists], streamed, title: document.title || "" };
+        // Each frame's own address: its hosts check that the request came from there.
+        const page = /^https?:/i.test(location.href) ? location.href : "";
+        return { videos: [...found], lists: [...lists], streamed, title: document.title || "", page };
       },
     });
   } catch {
@@ -406,10 +443,10 @@ async function pageVideos(tabId) {
     const v = r && r.result;
     if (!v) continue;
     streamed = streamed || v.streamed;
-    for (const url of v.videos) if (!videos.has(url)) videos.set(url, v.title);
-    for (const url of v.lists) if (!streams.has(url)) streams.set(url, v.title);
+    for (const url of v.videos) if (!videos.has(url)) videos.set(url, v);
+    for (const url of v.lists) if (!streams.has(url)) streams.set(url, v);
   }
-  const top = (m) => [...m].slice(0, 20).map(([url, title]) => ({ url, title }));
+  const top = (m) => [...m].slice(0, 20).map(([url, v]) => ({ url, title: v.title, page: v.page }));
   return { videos: top(videos), streams: top(streams), streamed };
 }
 
@@ -474,7 +511,7 @@ async function selectionLinks(tabId) {
             } catch {}
           });
         }
-        (sel.toString().match(/https?:\/\/[^\s<>"')\]]+/g) || []).forEach((u) => out.add(u));
+        (sel.toString().match(/(?:https?|ftp):\/\/[^\s<>"')\]]+/g) || []).forEach((u) => out.add(u));
         return [...out];
       },
     });
@@ -482,7 +519,7 @@ async function selectionLinks(tabId) {
   } catch {
     return { urls: [], unchecked: [], more: 0 };
   }
-  const all = [...new Set(found.map((u) => u.split("#")[0]).filter((u) => /^https?:\/\//i.test(u)))];
+  const all = [...new Set(found.map((u) => u.split("#")[0]).filter((u) => BR.isLink(u)))];
   const files = all.filter((u) => BR.isFileLink(u));
   const others = all.filter((u) => !BR.isFileLink(u));
   const urls = [...files, ...others].slice(0, BR.MAX_LINKS);

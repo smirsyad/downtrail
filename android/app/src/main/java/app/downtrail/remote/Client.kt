@@ -123,10 +123,11 @@ class Client(hosts: List<String>, private val port: Int, fingerprint: String, pr
 
     /** Calls [onList] with each list until the connection ends. Blocks; [stop] ends it. */
     // The PC says something at least every 15 seconds.
-    fun events(onList: (String) -> Unit) = follow("/events", 40_000, onList)
+    fun events(onHeard: () -> Unit = {}, onList: (String) -> Unit) = follow("/events", 40_000, onHeard, onList)
 
-    /** Follows a stream of the PC's, giving up after [quietMs] without a word from it. */
-    fun follow(path: String, quietMs: Int, onData: (String) -> Unit) {
+    /** Follows a stream of the PC's, giving up after [quietMs] without a word from it.
+     * [onHeard] is told of every line, the ones that only keep the connection open too. */
+    fun follow(path: String, quietMs: Int, onHeard: () -> Unit = {}, onData: (String) -> Unit) {
         val c = connect(path) { readTimeout = quietMs }
         stream = c
         try {
@@ -134,6 +135,7 @@ class Client(hosts: List<String>, private val port: Int, fingerprint: String, pr
             c.inputStream.bufferedReader().use { reader ->
                 while (true) {
                     val line = reader.readLine() ?: break
+                    onHeard()
                     if (line.startsWith("data: ")) onData(line.substring(6))
                 }
             }
@@ -153,5 +155,20 @@ class Client(hosts: List<String>, private val port: Int, fingerprint: String, pr
 
     fun action(id: Long, what: String) {
         post("/action", JSONObject().put("id", id).put("do", what))
+    }
+
+    /** Starts or stops a queue. */
+    fun queue(id: Long, run: Boolean) {
+        post("/queue", JSONObject().put("id", id).put("run", run))
+    }
+
+    /** Pauses everything for [minutes] (30, 60 or 120), or with 0 resumes. */
+    fun pause(minutes: Int) {
+        post("/pause", JSONObject().put("minutes", minutes))
+    }
+
+    /** Asks the PC to forget this phone. */
+    fun unpair() {
+        post("/unpair", JSONObject())
     }
 }

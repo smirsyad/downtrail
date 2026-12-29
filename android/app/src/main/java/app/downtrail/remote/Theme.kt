@@ -1,5 +1,6 @@
 package app.downtrail.remote
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +62,10 @@ fun Downtrail(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> 
         labelMedium = base.labelMedium.ours(), labelSmall = base.labelSmall.ours(), headlineMedium = base.headlineMedium.ours(),
     )
     CompositionLocalProvider(LocalPalette provides p) {
-        MaterialTheme(colorScheme = scheme, typography = type, content = content)
+        MaterialTheme(colorScheme = scheme, typography = type) {
+            // Inside the theme, which would otherwise put its ripple back.
+            val shade = PressShade(if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.07f))
+            CompositionLocalProvider(LocalIndication provides shade, content = content)
+        }
     }
 }

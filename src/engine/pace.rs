@@ -106,6 +106,9 @@ impl Engine {
     }
 }
 
+/// How long after a missed "Finish by" time a download still says it was missed.
+const MISSED_SHOWN_SECS: i64 = 12 * 3600;
+
 impl Inner {
     /// The download's own limit and its pacing, whichever is tighter.
     pub(super) fn apply_item_rate(&self, item: &Item, pace: u64) {
@@ -125,6 +128,8 @@ impl Inner {
             };
             let Some(by) = by else { continue };
             let done = item.rec.lock().status == Status::Completed;
+            // A time that was missed says so for a while, then goes.
+            let done = done || now >= by.saturating_add(MISSED_SHOWN_SECS);
             if done {
                 item.rec.lock().finish_by = None;
             }

@@ -183,6 +183,9 @@ pub struct DownloadRecord {
     pub status: Status,
     pub added_at: i64,
     pub completed_at: Option<i64>,
+    /// When it last failed, so that a phone can tell one failure from the next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_at: Option<i64>,
     /// When it finishes: 0 nothing, 1 open it, 2 show it in its folder, 3 run the user's command.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub after: u8,
@@ -832,6 +835,11 @@ pub struct Settings {
     /// Which news both kinds of notification carry.
     pub notify_finished: bool,
     pub notify_failed: bool,
+    /// No desktop notifications or finish sound between these times (minutes after
+    /// midnight; the end may be the next morning).
+    pub quiet_hours: bool,
+    pub quiet_from: u16,
+    pub quiet_to: u16,
     /// The list's sort column (`SortKey`'s number) and whether it ascends.
     pub sort_column: u8,
     pub sort_ascending: bool,
@@ -1015,6 +1023,18 @@ impl TimedLimit {
 pub const MAX_LIMIT_WINDOWS: usize = 4;
 
 impl Settings {
+    /// Whether `minute` of the day falls in the quiet hours.
+    pub fn quiet_at(&self, minute: u16) -> bool {
+        let (from, to) = (self.quiet_from, self.quiet_to);
+        self.quiet_hours && if from <= to { (from..to).contains(&minute) } else { minute >= from || minute < to }
+    }
+
+    pub fn quiet_now(&self) -> bool {
+        use chrono::Timelike;
+        let now = chrono::Local::now();
+        self.quiet_at((now.hour() * 60 + now.minute()) as u16)
+    }
+
     /// The timetable window in force at `minute` of weekday `day` (Monday = 0): where windows
     /// overlap, the one with the lowest speed.
     pub fn timed_at(&self, day: usize, minute: u16) -> Option<&TimedLimit> {
@@ -1079,6 +1099,9 @@ impl Default for Settings {
             desktop_notify: true,
             notify_finished: true,
             notify_failed: true,
+            quiet_hours: false,
+            quiet_from: 22 * 60,
+            quiet_to: 7 * 60,
             sort_column: 5,
             sort_ascending: false,
             recent_folders: Vec::new(),

@@ -169,12 +169,12 @@ async function showVideos() {
   list.textContent = "";
   for (const v of found.videos) {
     const name = BR.videoName(v.url, v.title);
-    list.append(videoRow(name, v.url, () => chrome.runtime.sendMessage({ type: "send", urls: [v.url], name, referrer: activeTab.url, tabId: activeTab.id })));
+    list.append(videoRow(name, v.url, () => chrome.runtime.sendMessage({ type: "send", urls: [v.url], name, referrer: v.page || activeTab.url, tabId: activeTab.id })));
   }
   // Stream playlists go to the app as they are; it downloads their pieces and puts them together.
   for (const v of found.streams || []) {
     const name = (v.title || "").trim().slice(0, 80) || new URL(v.url).hostname;
-    list.append(videoRow(name, v.url, () => chrome.runtime.sendMessage({ type: "send", urls: [v.url], referrer: activeTab.url })));
+    list.append(videoRow(name, v.url, () => chrome.runtime.sendMessage({ type: "send", urls: [v.url], referrer: v.page || activeTab.url })));
   }
   const anyVideo = found.videos.length > 0 || (found.streams || []).length > 0 || !!found.streamed;
   const page = anyVideo && pageVideoAllowed();
@@ -223,7 +223,7 @@ $("neverHere").addEventListener("click", async () => {
 async function sendTyped(later) {
   const input = $("link");
   const url = input.value.trim();
-  if (!/^https?:\/\/\S+$/i.test(url)) {
+  if (!BR.isLink(url) || /\s/.test(url)) {
     shake(input);
     input.focus();
     return;

@@ -379,6 +379,21 @@ mod imp {
         });
     }
 
+    /// Runs a program as administrator, hidden. Windows asks the user first; saying no
+    /// does nothing.
+    pub fn run_elevated(program: &str, args: &str) {
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(hwnd: isize, verb: *const u16, file: *const u16, args: *const u16, dir: *const u16, show: i32) -> isize;
+        }
+        const SW_HIDE: i32 = 0;
+        let (verb, file, args) = (wide("runas"), wide(program), wide(args));
+        // The prompt waits for an answer: on its own thread, so the window keeps drawing.
+        std::thread::spawn(move || unsafe {
+            ShellExecuteW(0, verb.as_ptr(), file.as_ptr(), args.as_ptr(), std::ptr::null(), SW_HIDE);
+        });
+    }
+
     // Taskbar preview buttons (Pause all / Resume all) and the jump list (right-click menu)
 
     /// Commands from the jump list or the preview buttons (`Command::*` as numbers).
@@ -1758,6 +1773,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     pub fn set_main_window(_: isize) {}
+    pub fn run_elevated(_program: &str, _args: &str) {}
     pub fn main_window() -> Option<isize> {
         None
     }

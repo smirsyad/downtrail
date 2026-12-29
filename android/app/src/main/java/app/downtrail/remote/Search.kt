@@ -7,6 +7,8 @@ package app.downtrail.remote
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicBoolean
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -59,13 +61,24 @@ private fun ownAddress(context: Context): String? {
     return manager.getLinkProperties(network)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address }?.hostAddress
 }
 
+/** The app and the notification service share the network: one of them searches at a time. */
+private val searching = AtomicBoolean()
+
 /**
- * For when the PC doesn't answer: looks around the phone's own address, once for each address
- * the phone gets. [searched] is where it looked last; returns where it has looked now.
+ * For when the PC doesn't answer: looks around the phone's own address, at once for a new
+ * address and then every [again] milliseconds. [last] is the look before; returns the newest.
  */
-fun lookAround(context: Context, pc: Client, searched: String?): String? {
-    val own = ownAddress(context) ?: return searched
-    if (own == searched) return searched
-    pc.search(neighbours(own))?.let { Store(context).moved(pc.hosts) }
-    return own
+fun lookAround(context: Context, pc: Client, last: Looked?, again: Long): Looked? {
+    // The other one may have found it since; then this is all there is to do.
+    Store(context).load()?.let { pc.hosts = it.hosts }
+    val own = ownAddress(context) ?: return last
+    val now = SystemClock.elapsedRealtime()
+    if (!searchDue(last, own, now, again)) return last
+    if (!searching.compareAndSet(false, true)) return last
+    try {
+        pc.search(neighbours(own))?.let { Store(context).moved(pc.hosts) }
+    } finally {
+        searching.set(false)
+    }
+    return Looked(own, now)
 }

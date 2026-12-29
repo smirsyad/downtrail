@@ -54,6 +54,7 @@ pub(super) const INDEX: &[Entry] = &[
     e(0, "set.notify", "set.notify_sub"),
     e(0, "set.notify_finished", "set.notify_finished_sub"),
     e(0, "set.notify_failed", "set.notify_failed_sub"),
+    e(0, "set.quiet", "set.quiet_sub"),
     e(0, "set.desktop", "set.desktop_sub"),
     e(0, "set.auto_clear", "set.auto_clear_help"),
     e(0, "set.history", "set.history_sub"),

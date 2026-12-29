@@ -753,6 +753,22 @@ impl App {
             rx = r.left() - 18.0;
             right_start = r.left();
         }
+        // A phone is showing the list (click: its settings).
+        let watching = self.engine.phones_watching();
+        let phone_text = (watching > 0 && !narrow).then(|| if watching == 1 { tr("sb.phone").to_string() } else { trf("sb.phones", &[("n", &watching)]) });
+        if let Some((text, a)) = self.sb_fade(&ctx, "phone", phone_text) {
+            let g = galley(text, fade(pal.text_dim, a));
+            let x0 = anim::smooth(&ctx, Id::new("sb_x_phone"), rx - g.size().x, 14.0);
+            let r = Rect::from_min_size(pos2(x0, top), g.size());
+            if r.left() > rect.left() + 360.0 {
+                if hit(ui, "phone", r, tr("sb.phone_tip")).clicked() {
+                    self.actions.push(Action::OpenSettingsTab(3));
+                }
+                painter.galley(r.min, g, pal.text_dim);
+                rx = r.left() - 18.0;
+                right_start = r.left();
+            }
+        }
         // Free space on the download folder's drive (read every 10 s); amber when the
         // remaining downloads wouldn't fit.
         if now - self.disk_free.0 > 10.0 {

@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
@@ -80,7 +81,7 @@ class NotifyService : Service() {
 
     private suspend fun watch(pc: Client) {
         var failures = 0
-        var searched: String? = null
+        var looked: Looked? = null
         while (scope.isActive && client === pc) {
             var heard = false
             try {
@@ -104,7 +105,8 @@ class NotifyService : Service() {
             if (!heard) {
                 // The app may have found the PC since; else look for it here.
                 Store(this).load()?.let { pc.hosts = it.hosts }
-                searched = lookAround(this, pc, searched)
+                // A search wakes many addresses, so seldom while nobody is looking.
+                looked = lookAround(this, pc, looked, 15 * 60_000)
             }
             if (withTimeoutOrNull(retryAfter(failures) * 1000) { wake.receive() } == null) failures++
         }
@@ -120,9 +122,13 @@ class NotifyService : Service() {
             val text = getString(R.string.many_news, fresh.size - failed, failed)
             show(2, notice(NEWS, text, news.pc).build())
         } else {
+            // A phone that may only watch has no Retry to offer.
+            val may = Store(this).lastList()?.first?.watchOnly != true
             for (item in fresh) {
                 val text = if (item.failed) getString(R.string.failed_on, news.pc, item.error) else getString(R.string.done_on, news.pc)
-                show(100 + item.id.toInt(), notice(NEWS, item.name, text).build())
+                val note = notice(NEWS, item.name, text).setContentIntent(open(this, item.id))
+                if (item.failed && may) note.addAction(RetryReceiver.action(this, item.id, item.name))
+                show(noticeId(item.id), note.build())
             }
         }
     }
@@ -133,9 +139,7 @@ class NotifyService : Service() {
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)
-            .setContentIntent(
-                PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
-            )
+            .setContentIntent(open(this, null))
 
     private fun show(id: Int, what: Notification) = getSystemService(NotificationManager::class.java).notify(id, what)
 
@@ -151,9 +155,21 @@ class NotifyService : Service() {
 
     companion object {
         private const val WATCHING = "watching"
-        private const val NEWS = "news"
+        const val NEWS = "news"
 
-        private fun prefs(context: Context) = context.getSharedPreferences("notify", Context.MODE_PRIVATE)
+        /** Where one download's notification sits. */
+        fun noticeId(download: Long) = 100 + download.toInt()
+
+        /** Opens the app, at [download] if the notification is about one. */
+        fun open(context: Context, download: Long?): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java)
+            if (download != null) intent.putExtra(MainActivity.DOWNLOAD, download)
+            // The request number tells one download's intent from another's.
+            val number = download?.let(::noticeId) ?: 0
+            return PendingIntent.getActivity(context, number, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        fun prefs(context: Context) =context.getSharedPreferences("notify", Context.MODE_PRIVATE)
 
         fun wanted(context: Context) = prefs(context).getBoolean("on", false)
 
@@ -180,6 +196,49 @@ class NotifyService : Service() {
             if (!wanted(context)) return
             // Android may refuse to start it from the background; opening the app tries again.
             runCatching { context.startForegroundService(Intent(context, NotifyService::class.java)) }
+        }
+    }
+}
+
+/** The Retry button of a failed download's notification. */
+class RetryReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getLongExtra(MainActivity.DOWNLOAD, -1)
+        val pc = Store(context).load() ?: return
+        val name = intent.getStringExtra(NAME).orEmpty()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val waiting = goAsync()
+        Thread {
+            try {
+                Client(pc.hosts, pc.port, pc.fingerprint, pc.token).action(id, "retry")
+                manager.cancel(NotifyService.noticeId(id))
+            } catch (e: IOException) {
+                val why = if (e is Refused) why(e) else R.string.unreachable
+                val note = Notification.Builder(context, NotifyService.NEWS)
+                    .setSmallIcon(R.drawable.ic_notify)
+                    .setContentTitle(name)
+                    .setContentText(context.getString(why))
+                    .setAutoCancel(true)
+                    .setContentIntent(NotifyService.open(context, id))
+                    .addAction(action(context, id, name))
+                manager.notify(NotifyService.noticeId(id), note.build())
+            } finally {
+                waiting.finish()
+            }
+        }.start()
+    }
+
+    companion object {
+        private const val NAME = "name"
+
+        fun action(context: Context, download: Long, name: String): Notification.Action {
+            val intent = Intent(context, RetryReceiver::class.java)
+                .putExtra(MainActivity.DOWNLOAD, download)
+                .putExtra(NAME, name)
+            val send = PendingIntent.getBroadcast(
+                context, NotifyService.noticeId(download), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            return Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notify), context.getString(R.string.retry), send).build()
         }
     }
 }

@@ -5,6 +5,7 @@
 use super::*;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TidyFile {
@@ -24,8 +25,17 @@ pub struct TidyReport {
     pub unpacked: Vec<(TidyFile, String)>,
 }
 
-/// Filled in when the look is done.
-pub type TidySlot = Arc<Mutex<Option<TidyReport>>>;
+/// One look: its findings once done, how far the comparing has got, and the way to stop it.
+#[derive(Default)]
+pub struct TidyJob {
+    pub report: Mutex<Option<TidyReport>>,
+    pub stop: AtomicBool,
+    /// Bytes to compare, and how many are done.
+    pub total: AtomicU64,
+    pub done: AtomicU64,
+}
+
+pub type TidySlot = Arc<TidyJob>;
 
 struct Candidate {
     file: TidyFile,
@@ -53,15 +63,15 @@ impl Engine {
             .collect();
         let (out, inner) = (slot.clone(), self.0.clone());
         std::thread::spawn(move || {
-            let report = look(found, &crate::win32::installed_programs());
-            *out.lock() = Some(report);
+            let report = look(found, &crate::win32::installed_programs(), &out);
+            *out.report.lock() = Some(report);
             inner.repaint();
         });
         slot
     }
 }
 
-fn look(mut found: Vec<Candidate>, programs: &[(String, String)]) -> TidyReport {
+fn look(mut found: Vec<Candidate>, programs: &[(String, String)], job: &TidyJob) -> TidyReport {
     // Newest first, and one entry per file on disk: two rows for one file are not two copies,
     // and deleting one of them would delete the other's file.
     found.sort_by_key(|c| std::cmp::Reverse(c.added));
@@ -78,10 +88,19 @@ fn look(mut found: Vec<Candidate>, programs: &[(String, String)]) -> TidyReport 
     for c in found.iter().filter(|c| c.file.size > 0) {
         by_size.entry(c.file.size).or_default().push(c);
     }
-    for same_size in by_size.into_values().filter(|g| g.len() > 1) {
+    by_size.retain(|_, g| g.len() > 1);
+    job.total.store(by_size.values().flatten().map(|c| c.file.size).sum(), Relaxed);
+    for same_size in by_size.into_values() {
         let mut by_hash: HashMap<String, Vec<&Candidate>> = HashMap::new();
         for c in same_size {
-            if let Ok(hash) = util::file_sha256(&c.path) {
+            let step = |n| {
+                job.done.fetch_add(n, Relaxed);
+                !job.stop.load(Relaxed)
+            };
+            if job.stop.load(Relaxed) {
+                return report;
+            }
+            if let Ok(hash) = util::file_sha256_while(&c.path, step) {
                 by_hash.entry(hash).or_default().push(c);
             }
         }

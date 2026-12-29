@@ -44,13 +44,23 @@ function bindSwitch(id) {
   });
 }
 
+/** Saved as typed: a wait here would lose what was typed just before the tab closed. */
 function bindText(id, parse = (v) => v) {
-  let timer = 0;
-  $(id).addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => save({ [id]: parse($(id).value) }), 400);
-  });
+  $(id).addEventListener("input", () => save({ [id]: parse($(id).value) }));
 }
+
+const SWITCHES = ["capture", "sendCookies", "openApp", "videoButton"];
+const FIELDS = ["port", "extensions", "largerThanMB", "smallerThanMB", "excludedHosts"];
+
+/** Follows changes made elsewhere while this page is open (popup, keyboard shortcut). */
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  for (const [key, { newValue }] of Object.entries(changes)) {
+    if (SWITCHES.includes(key)) $(key).setAttribute("aria-checked", String(newValue));
+    // The field being typed in keeps its words: this is the echo of its own saving.
+    else if (FIELDS.includes(key) && !(document.hasFocus() && document.activeElement === $(key))) $(key).value = newValue;
+  }
+});
 
 async function init() {
   BR.localize();
@@ -65,10 +75,7 @@ async function init() {
   $("openApp").setAttribute("aria-checked", String(s.openApp));
   $("videoButton").setAttribute("aria-checked", String(s.videoButton));
 
-  bindSwitch("capture");
-  bindSwitch("sendCookies");
-  bindSwitch("openApp");
-  bindSwitch("videoButton");
+  SWITCHES.forEach(bindSwitch);
   bindText("extensions");
   bindText("excludedHosts");
   bindText("largerThanMB", (v) => Math.max(0, Number(v) || 0));

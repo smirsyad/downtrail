@@ -103,5 +103,6 @@
   "popNeverHere": { "message": "从不接管此网站的下载" },
   "toastQueued": { "message": "已添加到队列" },
   "toastSiteOff": { "message": "来自 $1 的下载保留在浏览器中", "description": "$1: the site's address" },
-  "toastSiteOn": { "message": "来自 $1 的下载将再次交给 Downtrail", "description": "$1: the site's address" }
+  "toastSiteOn": { "message": "来自 $1 的下载将再次交给 Downtrail", "description": "$1: the site's address" },
+  "notifyInPage": { "message": "此图片或视频只存在于页面内部，无法发送。" }
 }

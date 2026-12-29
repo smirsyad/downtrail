@@ -15,8 +15,8 @@ android {
         applicationId = "app.downtrail.remote"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.6.0"
+        versionCode = 2
+        versionName = "0.6.1"
     }
     // One debug key however the build is started (script or editor), so a phone takes the
     // next APK as an update.
@@ -34,6 +34,12 @@ android {
             keyPassword = keys.getProperty("password")
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
+    // Shrunk and optimised: Compose runs noticeably better than from the raw build.
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
     }
     buildFeatures { compose = true }
     compileOptions {

@@ -55,7 +55,20 @@ const ORDER_PART: u64 = if cfg!(test) { 64 * 1024 } else { 2 * 1024 * 1024 };
 const ORDER_PART_MAX: u64 = 32 * 1024 * 1024;
 const ORDER_PARTS: u64 = 200;
 
+/// What a phone did that the PC is told about.
+pub enum PhoneDeed {
+    /// The file whose download it paused.
+    Paused(String),
+    StoppedQueue(String),
+    /// Everything, for this many minutes.
+    PausedAll(u64),
+    /// Taken off the list, with what Undo needs.
+    Removed(Vec<(DownloadRecord, bool)>),
+}
+
 pub enum Event {
+    /// Today's automatic backup couldn't be written.
+    BackupFailed(String),
     Completed { id: u64, name: String, path: std::path::PathBuf },
     /// `retry_minutes`: it will be tried again then (Settings → Retry failed downloads).
     Failed { id: u64, name: String, error: String, retry_minutes: Option<u32> },
@@ -87,6 +100,8 @@ pub enum Event {
     PhonePaired { id: String, name: String },
     /// A paired phone added a download.
     PhoneAdded { name: String, file: String },
+    /// A paired phone paused, stopped or removed something.
+    PhoneDid { name: String, what: PhoneDeed },
     /// The SHA-256 asked for with `hash_file`, or None if the file couldn't be read.
     Hashed(Option<String>),
     /// A queue ran out of downloads: its name, and what it asks for then (`Queue::when_done`).
@@ -698,6 +713,8 @@ pub struct Inner {
     month_warned: Mutex<String>,
     /// A reconnection check is in flight.
     net_probe: AtomicBool,
+    /// The day's backup whose failure was already said.
+    backup_told: Mutex<String>,
     /// The timed speed limit (Settings → Network) applies right now.
     /// The timetable speed applied right now, in KB/s (0: none).
     timed_rate: AtomicU64,
@@ -796,7 +813,18 @@ impl Inner {
         }
         let dir = self.backup_dir();
         let today = dir.join(format!("Downtrail-{}.json", chrono::Local::now().format("%Y-%m-%d")));
-        if today.exists() || std::fs::create_dir_all(&dir).is_err() || self.export(&today).is_err() {
+        if today.exists() {
+            return;
+        }
+        let written = std::fs::create_dir_all(&dir).map_err(anyhow::Error::from).and_then(|()| self.export(&today));
+        if let Err(e) = written {
+            // Tried again at the next tick; said once a day, not every time.
+            let day = today.to_string_lossy().into_owned();
+            let mut told = self.backup_told.lock();
+            if *told != day {
+                *told = day;
+                self.push_event(Event::BackupFailed(format!("{e:#}")));
+            }
             return;
         }
         let Ok(files) = std::fs::read_dir(&dir) else { return };
@@ -1045,6 +1073,7 @@ impl Engine {
             status_active: AtomicBool::new(false),
             extension_seen: AtomicBool::new(false),
             extensions: Mutex::new(std::collections::BTreeMap::new()),
+            backup_told: Mutex::new(String::new()),
             data_file,
             saving: Mutex::new(()),
             keep_state_file,
@@ -1752,6 +1781,8 @@ impl Engine {
             Some((tag, url, installer, sums))
         });
         let state = match release {
+            // A later check that didn't get through forgets nothing already found.
+            None if matches!(was, UpdateState::Available { .. }) => was.clone(),
             None => UpdateState::Failed,
             Some((tag, url, installer, sums)) if util::is_newer_version(&tag, env!("CARGO_PKG_VERSION")) => {
                 UpdateState::Available { version: tag, url, installer, sums }
@@ -1976,6 +2007,7 @@ impl Engine {
             status: Status::Stopped,
             added_at: util::now_unix(),
             completed_at: None,
+            failed_at: None,
             after: o.after,
             tags: Vec::new(),
             active_secs: 0,
@@ -4107,9 +4139,46 @@ impl ArchiveKind {
 /// Unpacks a RAR into `folder` with the tar.exe that comes with Windows 11 (libarchive reads
 /// RAR 4 and 5). It refuses "../" and absolute paths and links that leave the folder by itself;
 /// anything that still is a link afterwards is removed. Returns how many files it wrote.
+/// What a .tar.gz unpacks to: a gzip file ends with that size, counted up to 4 GB, so a
+/// bigger one is only known to be at least the packed size.
+fn gzip_unpacked_size(path: &std::path::Path) -> u64 {
+    use std::io::{Read, Seek};
+    let read = || -> std::io::Result<u64> {
+        let mut file = std::fs::File::open(path)?;
+        file.seek(std::io::SeekFrom::End(-4))?;
+        let mut tail = [0u8; 4];
+        file.read_exact(&mut tail)?;
+        Ok(u64::from(u32::from_le_bytes(tail)))
+    };
+    read().unwrap_or(0).max(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
+}
+
+fn system_tar() -> Option<PathBuf> {
+    std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("tar.exe")).filter(|p| p.exists())
+}
+
+/// What a RAR unpacks to, from tar.exe's listing; the packed size when it can't say.
+fn rar_unpacked_size(path: &std::path::Path) -> u64 {
+    let packed = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let Some(tar) = system_tar() else { return packed };
+    let mut cmd = std::process::Command::new(tar);
+    cmd.arg("-tvf").arg(path).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let listed = cmd.output().map(|o| listed_size(&String::from_utf8_lossy(&o.stdout))).unwrap_or(0);
+    listed.max(packed)
+}
+
+/// The sizes in `tar -tv` lines added up: "-rw-rw-r-- 0 0 0 1234 Jan 01 2026 name".
+fn listed_size(listing: &str) -> u64 {
+    listing.lines().filter_map(|l| l.split_whitespace().nth(4)?.parse::<u64>().ok()).fold(0, u64::saturating_add)
+}
+
 fn extract_rar(path: &std::path::Path, folder: &std::path::Path, mark: Option<&[u8]>) -> Result<usize> {
-    let tar = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("tar.exe")).filter(|p| p.exists());
-    let Some(tar) = tar else { bail!("this Windows has no tar.exe, which is what unpacks RAR files") };
+    let Some(tar) = system_tar() else { bail!("this Windows has no tar.exe, which is what unpacks RAR files") };
     let mut cmd = std::process::Command::new(tar);
     cmd.arg("-x").arg("-f").arg(path).arg("-C").arg(folder).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
     #[cfg(windows)]
@@ -4253,8 +4322,7 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
     let parent = path.parent().map(PathBuf::from).unwrap_or_default();
     let stem = util::sanitize_filename(&stem);
     let open = || std::fs::File::open(path).with_context(|| format!("cannot open {}", path.display()));
-    // Room for it, with the same reserve downloads keep (sizes known up front for zip and 7z;
-    // for tar, the archive's own size).
+    // Room for it, with the same reserve downloads keep, by the unpacked size.
     let need: u64 = match kind {
         ArchiveKind::Zip => {
             let mut a = ::zip::ZipArchive::new(std::io::BufReader::new(open()?)).context("not a readable zip file")?;
@@ -4279,7 +4347,9 @@ pub(crate) fn extract_archive(path: &std::path::Path) -> Result<(PathBuf, usize)
             }
             r.archive().files.iter().map(|f| f.size()).sum()
         }
-        ArchiveKind::Tar | ArchiveKind::TarGz | ArchiveKind::Rar => std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+        ArchiveKind::Tar => std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+        ArchiveKind::TarGz => gzip_unpacked_size(path),
+        ArchiveKind::Rar => rar_unpacked_size(path),
     };
     if let Some(free) = crate::win32::disk_free(&parent) {
         if need.saturating_add(DISK_RESERVE) > free {
@@ -4511,6 +4581,7 @@ async fn run_download(inner: Arc<Inner>, item: Arc<Item>, token: CancellationTok
             Err(e) => {
                 let msg = short_error(&e);
                 rec.status = Status::Failed(msg.clone());
+                rec.failed_at = Some(util::now_unix());
                 let net = is_network_error(&e);
                 item.net_failed.store(net, Relaxed);
                 // Server trouble (or a lost network with auto-resume off): try again later.

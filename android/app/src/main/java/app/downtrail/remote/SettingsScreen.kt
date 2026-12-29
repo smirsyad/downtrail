@@ -57,7 +57,7 @@ fun SettingsScreen(
             }
             Box(Modifier.fillMaxWidth().height(3.dp).background(p.accent))
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
             if (state.pc != null) {
                 Section(R.string.your_pc)
                 Info(R.string.name, state.pc)
@@ -67,11 +67,10 @@ fun SettingsScreen(
                 Unpair(onForget)
 
                 Section(R.string.notifications)
-                StopChoice(
-                    listOf(stringResource(R.string.notify_off), stringResource(R.string.notify_on)),
-                    if (notify) 1 else 0, { onNotify(it == 1) }, Modifier.padding(top = 6.dp),
+                LineSwitch(
+                    stringResource(R.string.notify_title), stringResource(R.string.notify_note), notify,
+                    stringResource(R.string.notify_off), stringResource(R.string.notify_on), onNotify,
                 )
-                Text(stringResource(R.string.notify_note), Modifier.padding(top = 8.dp), color = p.faint, fontSize = 13.sp)
             }
 
             Section(R.string.appearance)
@@ -109,7 +108,7 @@ fun SettingsScreen(
 private fun Section(title: Int) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(title), color = p.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(title), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Box(Modifier.padding(start = 10.dp).weight(1f).height(2.dp).background(p.border))
     }
 }

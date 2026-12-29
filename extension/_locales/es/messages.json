@@ -103,5 +103,6 @@
   "popNeverHere": { "message": "No capturar nunca en este sitio" },
   "toastQueued": { "message": "Añadido a la cola" },
   "toastSiteOff": { "message": "Las descargas de $1 se quedan en el navegador", "description": "$1: the site's address" },
-  "toastSiteOn": { "message": "Las descargas de $1 vuelven a ir a Downtrail", "description": "$1: the site's address" }
+  "toastSiteOn": { "message": "Las descargas de $1 vuelven a ir a Downtrail", "description": "$1: the site's address" },
+  "notifyInPage": { "message": "Esta imagen o este vídeo solo existe dentro de la página y no se puede enviar." }
 }

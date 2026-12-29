@@ -9,24 +9,24 @@
 
 ## 下载
 
-适用于 Windows 10 和 11 的 Downtrail 0.6.0。下面的按钮适用于 x64 电脑；ARM64 电脑请使用[安装程序](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-arm64.exe)或[便携版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-arm64.zip)。ARM64 版本尚未在 ARM 硬件上测试过。
+适用于 Windows 10 和 11 的 Downtrail 0.6.1。下面的按钮适用于 x64 电脑；ARM64 电脑请使用[安装程序](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-arm64.exe)或[便携版 zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-arm64.zip)。ARM64 版本尚未在 ARM 硬件上测试过。
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-setup-x64.exe">安装程序</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-x64.exe">安装程序</a></b><br>
       <sub>8.7 MB。会把 Downtrail 加入开始菜单和“发送到”。可在 设置 → 关于 中自行更新。</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-windows-x64.zip">便携 zip</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-x64.zip">便携 zip</a></b><br>
       <sub>9.8 MB。无需安装：解压后运行 Downtrail.exe。在 U 盘上使用时，在它旁边新建一个名为 <code>portable</code> 的空文件。</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
-      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/downtrail-extension-chrome-0.1.16.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">扩展 zip</a>（<a href="#install-unpacked">安装方法</a>）。</sub>
     </td>
   </tr>
 </table>
@@ -54,9 +54,10 @@ scoop install downtrail
 - **实时查看。** 速度、剩余时间和每个文件的分块情况。
 - **随手控制。** 在房间另一头也能暂停、继续、重试或移除下载。在手机上移除不会删除文件。
 - **发送链接。** 从手机浏览器或其他应用分享链接，由电脑来下载。
+- **完成后通知你。** 下载完成或失败时会收到通知，还可以暂停电脑上的下载，启动或停止队列。
 - **数据不出家门。** 扫码配对，加密连接，只走你自己的网络。无需账号，没有服务器。
 
-<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk"><b>下载安卓 APK</b></a>（9.3 MB，Android 8 或更高版本） · <a href="#android-app">三步完成设置</a></p>
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>下载安卓 APK</b></a>（1.8 MB，Android 8 或更高版本） · <a href="#android-app">三步完成设置</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -133,7 +134,7 @@ scoop install downtrail
 
 Downtrail 安卓版用于查看和控制电脑上的下载，不会往手机上下载任何文件。
 
-1. 在手机上下载 [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/Downtrail-0.6.0-android.apk) 并打开。Android 会要求你允许浏览器安装应用。需要 Android 8 或更高版本。
+1. 在手机上下载 [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk) 并打开。Android 会要求你允许浏览器安装应用。需要 Android 8 或更高版本。
 2. 在电脑上开启 **设置 → 浏览器集成 → 用手机控制**，然后选择 **配对手机**。如果 Windows 防火墙询问，请允许 Downtrail 访问专用网络。
 3. 在应用中扫描二维码。手机需与电脑处于同一网络。
 
@@ -152,7 +153,7 @@ Downtrail 安卓版用于查看和控制电脑上的下载，不会往手机上�
 **Chrome / Edge / Brave**
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.0/downtrail-extension-chrome-0.1.16.zip)，或者使用仓库中的 `extension` 文件夹。
+3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip)，或者使用仓库中的 `extension` 文件夹。
 4. 将 Downtrail 图标固定到工具栏。
 
 **Firefox**

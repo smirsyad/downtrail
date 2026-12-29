@@ -60,6 +60,33 @@ mod imp {
         show(kind, title, body);
     }
 
+    /// A failed download, with a Retry button. A click elsewhere selects it in the list.
+    pub fn show_failed(title: String, body: String, button: String, id: u64, retry: impl Fn() + Send + Sync + 'static) {
+        if crate::popup::available() {
+            let buttons: Vec<(String, crate::popup::Act)> = vec![(button, Box::new(retry))];
+            crate::popup::show(crate::popup::Popup { kind: Kind::Error, title, detail: body, buttons, on_click: Box::new(move || super::select(id)), life: None, group: None });
+            return;
+        }
+        std::thread::spawn(move || {
+            use tauri_winrt_notification::Toast;
+            let shown = Toast::new(APP_ID)
+                .title(&title)
+                .text1(&body)
+                .add_button(&button, "retry")
+                .on_activated(move |action| {
+                    match action.as_deref() {
+                        Some("retry") => retry(),
+                        _ => super::select(id),
+                    }
+                    Ok(())
+                })
+                .show();
+            if shown.is_ok() {
+                std::thread::sleep(std::time::Duration::from_secs(25));
+            }
+        });
+    }
+
     /// Like `show`, with "Open" and "Show in folder" buttons for a finished file. While such a
     /// card is up, the next file joins it: `many` words the count.
     pub fn show_with(kind: Kind, title: String, body: String, file: Option<super::FileButtons>) {
@@ -80,6 +107,10 @@ mod imp {
                 }
             });
             let mut buttons: Vec<(String, crate::popup::Act)> = Vec::new();
+            let on_click: crate::popup::Act = match file.as_ref().map(|f| f.id) {
+                Some(id) => Box::new(move || super::select(id)),
+                None => Box::new(crate::win32::show),
+            };
             if let Some(f) = file {
                 let path = f.path.clone();
                 buttons.push((f.open, Box::new(move || {
@@ -87,7 +118,7 @@ mod imp {
                 })));
                 buttons.push((f.folder, Box::new(move || crate::util::reveal_in_folder(&f.path))));
             }
-            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons, on_click: Box::new(crate::win32::show), life: None, group });
+            crate::popup::show(crate::popup::Popup { kind, title, detail: body, buttons, on_click, life: None, group });
             return;
         }
         // The Windows notification.
@@ -95,6 +126,7 @@ mod imp {
             use tauri_winrt_notification::{Sound, Toast};
             let mut toast = Toast::new(APP_ID).title(&title).text1(&body).sound(Some(Sound::Default));
             let path = file.as_ref().map(|f| f.path.clone());
+            let id = file.as_ref().map(|f| f.id);
             if let Some(f) = &file {
                 toast = toast.add_button(&f.open, "open").add_button(&f.folder, "folder");
             }
@@ -105,8 +137,11 @@ mod imp {
                             let _ = open::that(p);
                         }
                         (Some("folder"), Some(p)) => crate::util::reveal_in_folder(p),
-                        // The notification itself: bring the window back.
-                        _ => crate::win32::show(),
+                        // The notification itself: bring the window back, on that download.
+                        _ => match id {
+                            Some(id) => super::select(id),
+                            None => crate::win32::show(),
+                        },
                     }
                     Ok(())
                 })
@@ -131,6 +166,22 @@ pub fn set_offer_wake(f: impl Fn() + Send + Sync + 'static) {
 /// Links from an accepted offer, once.
 pub fn take_offer() -> Option<String> {
     OFFER.lock().unwrap().take()
+}
+
+/// The download whose notification was clicked, waiting for the app.
+static SELECT: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+/// Brings the window forward with this download selected.
+pub fn select(id: u64) {
+    *SELECT.lock().unwrap() = Some(id);
+    crate::win32::show();
+    if let Some(f) = OFFER_WAKE.get() {
+        f();
+    }
+}
+
+pub fn take_select() -> Option<u64> {
+    SELECT.lock().unwrap().take()
 }
 
 #[cfg(windows)]
@@ -183,6 +234,7 @@ mod imp {
     pub fn init() {}
     pub fn show(_kind: super::Kind, _title: String, _body: String) {}
     pub fn show_with(_kind: super::Kind, _title: String, _body: String, _file: Option<super::FileButtons>) {}
+    pub fn show_failed(_title: String, _body: String, _button: String, _id: u64, _retry: impl Fn() + Send + Sync + 'static) {}
     pub fn show_lasting(_kind: super::Kind, _title: String, _body: String, _seconds: f32) {}
 }
 
@@ -191,6 +243,7 @@ pub use imp::*;
 
 /// A finished file's notification buttons: its path and the button labels.
 pub struct FileButtons {
+    pub id: u64,
     pub path: std::path::PathBuf,
     pub open: String,
     pub folder: String,

@@ -18,7 +18,9 @@
   const embeds = new Map(); // address of a frame that is all player -> what it plays
   const dismissed = new WeakSet();
   let enabled = false;
-  let pack = null; // whether the app's video pack is on; asked once, when a player needs it
+  let pack = false; // whether the app's video pack is on; asked when a player needs it
+  let asked = -Infinity;
+  const ASK_AGAIN_MS = 30000; // the app may be started, or the pack turned on, later
   let timer = 0;
   let queued = false;
 
@@ -94,8 +96,8 @@
   }
 
   function askPack() {
-    if (pack !== null) return;
-    pack = false;
+    if (performance.now() - asked < ASK_AGAIN_MS) return;
+    asked = performance.now();
     chrome.runtime.sendMessage({ type: "videoCan" }).then((r) => {
       pack = !!(r && r.video);
       schedule();
