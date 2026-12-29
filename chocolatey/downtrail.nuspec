@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>downtrail</id>
+    <version>0.6.1</version>
+    <packageSourceUrl>https://github.com/smirsyad/downtrail/tree/main/chocolatey</packageSourceUrl>
+    <owners>smirsyad</owners>
+    <title>Downtrail</title>
+    <authors>smirsyad</authors>
+    <projectUrl>https://smirsyad.github.io/downtrail/</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/smirsyad/downtrail@v0.6.1/assets/icon-256.png</iconUrl>
+    <copyright>Copyright (c) 2026 smirsyad</copyright>
+    <licenseUrl>https://github.com/smirsyad/downtrail/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/smirsyad/downtrail</projectSourceUrl>
+    <docsUrl>https://github.com/smirsyad/downtrail/blob/main/docs/features.md</docsUrl>
+    <bugTrackerUrl>https://github.com/smirsyad/downtrail/issues</bugTrackerUrl>
+    <tags>downtrail download-manager downloader multi-connection resume checksum hls video-downloader foss</tags>
+    <summary>Download manager that verifies published checksums, with a browser extension and an Android remote.</summary>
+    <description>Downtrail is a free, open source download manager for Windows 10 and 11.
+
+- Splits a file over up to 32 connections and resumes after restarts.
+- Checks the finished file against the checksum its site publishes.
+- Queues, a scheduler, speed limits, sorting rules and HTTP or SOCKS5 proxy support.
+- Downloads HLS and DASH streams, and video sites through an optional video pack.
+- Companion extension for Firefox, Chrome and Edge, installed separately.
+- An Android app controls it from a phone on the same network, with no account.
+
+The package runs the official installer and installs for the current user, under `%LOCALAPPDATA%\Programs\Downtrail`. Uninstalling keeps your download list and settings.</description>
+    <releaseNotes>https://github.com/smirsyad/downtrail/releases/tag/v0.6.1</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
