@@ -1,7 +1,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">适用于 Windows 10 和 11 的免费开源下载管理器：高速多连接下载，支持 HLS/DASH 和视频网站，提供 Firefox、Chrome 和 Edge 浏览器扩展，还有可在手机上遥控的安卓应用。</p>
+<p align="center">适用于 Windows 10 和 11 的免费开源下载管理器，会核对网站公布的校验值，并可用手机遥控，无需账号。高速多连接下载，支持 HLS/DASH 和视频网站，提供 Firefox、Chrome 和 Edge 浏览器扩展以及安卓遥控应用。</p>
 
 <p align="center"><a href="#下载"><b>下载</b></a> · <a href="#在手机上掌握下载"><b>手机遥控</b></a> · <a href="#功能亮点"><b>功能亮点</b></a> · <a href="#截图"><b>截图</b></a> · <a href="#浏览器扩展"><b>浏览器扩展</b></a> · <a href="#使用应用"><b>使用应用</b></a></p>
 

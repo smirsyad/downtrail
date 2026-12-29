@@ -1,7 +1,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.es.md">Español</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.zh-CN.md">简体中文</a> · <b>日本語</b></p>
 
 <h1 align="center"><img src="assets/readme/banner.svg" width="800" alt="Downtrail"></h1>
-<p align="center">Windows 10/11 向けの無料・オープンソースのダウンロードマネージャー。高速なマルチ接続ダウンロード、HLS/DASH と動画サイトに対応し、Firefox、Chrome、Edge 用の拡張機能と、スマホから操作できる Android アプリがあります。</p>
+<p align="center">公開されているチェックサムを検証し、アカウントなしでスマホから操作できる、Windows 10/11 向けの無料・オープンソースのダウンロードマネージャー。高速なマルチ接続ダウンロード、HLS/DASH と動画サイトに対応し、Firefox、Chrome、Edge 用の拡張機能と Android 版リモコンがあります。</p>
 
 <p align="center"><a href="#ダウンロード"><b>ダウンロード</b></a> · <a href="#ダウンロードをスマホで"><b>スマホで操作</b></a> · <a href="#主な機能の紹介"><b>主な機能の紹介</b></a> · <a href="#スクリーンショット"><b>スクリーンショット</b></a> · <a href="#ブラウザー拡張機能"><b>ブラウザー拡張機能</b></a> · <a href="#アプリの使い方"><b>アプリの使い方</b></a></p>
 
