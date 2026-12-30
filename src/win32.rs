@@ -1559,6 +1559,16 @@ mod imp {
         unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut on as *mut i32 as *mut _, 0) != 0 && on == 0 }
     }
 
+    /// Whether a Shift key is down right now.
+    pub fn shift_held() -> bool {
+        const VK_SHIFT: i32 = 0x10;
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetAsyncKeyState(key: i32) -> i16;
+        }
+        unsafe { GetAsyncKeyState(VK_SHIFT) < 0 }
+    }
+
     /// The colours of the Windows contrast theme that is on, if one is (Settings > Accessibility
     /// > Contrast themes). `[window, window text, hyperlink, highlight, highlighted text]`.
     pub fn contrast_colors() -> Option<[[u8; 3]; 5]> {
@@ -1863,6 +1873,9 @@ mod imp {
     }
     pub fn set_taskbar_badge(_n: usize) {}
     pub fn animations_off() -> bool {
+        false
+    }
+    pub fn shift_held() -> bool {
         false
     }
     pub fn contrast_colors() -> Option<[[u8; 3]; 5]> {

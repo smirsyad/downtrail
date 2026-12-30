@@ -1,5 +1,6 @@
 use super::anim::{self, fade, lerp_color};
 use super::app::{status_color, Action, App, Filter, RowCache, RowData, SortKey, LAUNCH_FLIGHT};
+use super::groups::{self, Line};
 use super::rows::{GROUP_NEXT, GROUP_NOW};
 use super::theme::Palette;
 use super::trail::{self, Stop};
@@ -18,6 +19,9 @@ const EXTENSION_URL: &str = "https://github.com/smirsyad/downtrail#browser-exten
 const ROW_H: f32 = 52.0;
 /// Row height with Settings → Appearance → Compact list.
 const ROW_H_COMPACT: f32 = 38.0;
+/// A file on a group's branch.
+const CHILD_H: f32 = 40.0;
+const CHILD_H_COMPACT: f32 = 30.0;
 const HEADER_H: f32 = 30.0;
 /// A date group's heading in the list (Today, Yesterday…).
 const GROUP_H: f32 = 30.0;
@@ -58,6 +62,12 @@ pub(crate) fn column_prefs(saved: &[ColumnPref]) -> Vec<ColumnPref> {
 
 /// "Added" beside the trail, then Name (it takes the remaining width), then the other visible
 /// columns in the user's order. When the window is too narrow, columns are dropped.
+/// A ui to paint a row in that takes no room in the list: `Ui::scope` would add its spacing
+/// to the list's height, which then changed (and the scroll with it) as the rows settled.
+fn aside(ui: &mut Ui) -> Ui {
+    ui.new_child(egui::UiBuilder::new())
+}
+
 fn columns(ctx: &egui::Context, width: f32, prefs: &[ColumnPref]) -> Vec<Col> {
     let all: Vec<(&'static str, Option<SortKey>, f32)> = prefs
         .iter()
@@ -157,7 +167,7 @@ pub(crate) fn fold_hidden(ctx: &egui::Context, collapsed: u8) -> u8 {
 }
 
 /// The file icon's centre, from the left of the name column.
-const ICON_DX: f32 = 16.0;
+pub(super) const ICON_DX: f32 = 16.0;
 
 /// How long the run down the trail takes to fade once it has arrived.
 const RUN_FADE: f32 = 0.5;
@@ -221,7 +231,8 @@ impl App {
         self.filter_bar_ui(ui, pal);
         self.header(ui, pal, &cols, &prefs);
 
-        let n = cache.visible.len();
+        let n = cache.lines.len();
+        let child_h = if self.settings.compact_rows { CHILD_H_COMPACT } else { CHILD_H };
         let any_grouped = cache.groups.as_ref().is_some_and(|g| g.counts.iter().any(|c| *c > 0));
         // Another view picked (sidebar, saved view, size or date filter): the list fades in
         // instead of swapping in one frame. Typing in a search doesn't count.
@@ -248,7 +259,19 @@ impl App {
         let collapsed = self.settings.collapsed_groups;
         let fold: [f32; crate::ui::rows::GROUP_COUNT] =
             std::array::from_fn(|g| anim::ease_in_out(anim::bool_anim(&ctx, group_open_id(g as u8), collapsed & (1 << g) == 0, 12.0)));
-        let folding = fold.iter().any(|o| *o > 0.0 && *o < 1.0);
+        // How open each task group is; one that is still shutting keeps its files on screen.
+        let set_open: Vec<f32> = cache
+            .sets
+            .iter()
+            .map(|s| anim::ease_in_out(anim::timed_toggle(&ctx, Id::new(("task_group", s.id)), self.open_groups.contains(&s.id), anim::MOVE + 0.06)))
+            .collect();
+        let shown: std::collections::HashSet<u64> = cache.sets.iter().zip(&set_open).filter(|(_, o)| **o > 0.0).map(|(s, _)| s.id).collect();
+        let shown: std::collections::HashSet<u64> = shown.union(&self.open_groups).copied().collect();
+        if shown != self.shown_groups {
+            self.shown_groups = shown;
+            ctx.request_repaint();
+        }
+        let folding = fold.iter().chain(&set_open).any(|o| *o > 0.0 && *o < 1.0);
         let ppp = ctx.pixels_per_point();
 
         // The view changes height while the details panel slides or is resized. A scroll area
@@ -260,7 +283,8 @@ impl App {
             let new_h = list_rect.height();
             if (new_h - view_h).abs() > 0.01 {
                 let max = (content_h - new_h).max(0.0);
-                let at_end = offset >= content_h - view_h - 0.5;
+                // Not one that was never scrolled: a list that all fits is at its end too.
+                let at_end = offset > 0.5 && offset >= content_h - view_h - 0.5;
                 let mut off = if at_end { max } else { offset.min(max) };
                 if let Some(r) = keep {
                     off = off.max(r.bottom() - content_top - new_h);
@@ -293,7 +317,7 @@ impl App {
                 ctx.input_mut(|i| i.smooth_scroll_delta.y = 0.0);
             }
             let resized = (list_rect.height() - view_h).abs() > 0.01;
-            let busy = held || resized || folding || keep_id.is_some() || self.scroll_to.is_some() || self.pending_reveal.is_some() || !self.removing.is_empty();
+            let busy = held || resized || folding || keep_id.is_some() || self.reveal_group.is_some() || self.scroll_to.is_some() || self.pending_reveal.is_some() || !self.removing.is_empty();
             let max = (content_h - view_h).max(0.0);
             let wheel = if over { notches } else { 0.0 };
             if let Some(next) = self.detent.update(&self.list_edges, offset, max, wheel, busy, now, dt) {
@@ -304,75 +328,67 @@ impl App {
             }
         }
 
+        // Toward a group that is opening: set before the rows are placed, so the scrolling
+        // and the opening are one movement. The user's own scrolling takes over.
+        if let Some(group) = self.reveal_group {
+            let theirs = ctx.input(|i| i.pointer.any_down() || i.raw_scroll_delta.y != 0.0);
+            if let Some((_, [from, to, p0])) = self.reveal_plan.filter(|p| p.0 == group) {
+                let open = cache.sets.iter().position(|s| s.id == group).map_or(1.0, |s| set_open[s]);
+                if theirs || !self.open_groups.contains(&group) {
+                    self.reveal_group = None;
+                } else {
+                    let t = if p0 >= 1.0 { 1.0 } else { ((open - p0) / (1.0 - p0)).clamp(0.0, 1.0) };
+                    scroll = scroll.vertical_scroll_offset(from + (to - from) * t);
+                    ctx.request_repaint();
+                    if open >= 1.0 {
+                        self.reveal_group = None;
+                    }
+                }
+            }
+        }
+        if self.reveal_group.is_none() {
+            self.reveal_plan = None;
+        }
+
+        // The window's own resize handle is its outer 6 px (`topbar.rs`): the scroll bar stays
+        // clear of it, or a press there would resize and scroll by turns.
+        let margin = ui.spacing().scroll.bar_outer_margin;
+        if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+            ui.spacing_mut().scroll.bar_outer_margin = 6.0;
+        }
         let out = scroll.show(ui, |ui| {
+                ui.spacing_mut().scroll.bar_outer_margin = margin;
                 let width = ui.available_width();
-                // Rows only shrink while a removal animates; otherwise every row is row_h tall and
-                // the on-screen range can be computed directly instead of walking the whole list.
-                let heights: Option<Vec<f32>> = (!self.removing.is_empty()).then(|| {
-                    cache.visible.iter().map(|&i| row_h * (1.0 - self.removal_t(cache.rows[i].id, now))).collect()
+                // With no headings, groups or leaving rows, every line is row_h tall and the
+                // on-screen range can be computed directly instead of walking the whole list.
+                let uniform = cache.groups.is_none() && cache.sets.is_empty() && self.removing.is_empty();
+                let heights: Option<Vec<f32>> = (!uniform).then(|| {
+                    (0..n)
+                        .map(|k| {
+                            let full = if matches!(cache.lines[k], Line::File(..)) { child_h } else { row_h };
+                            full * (1.0 - self.line_removal(cache, k, now))
+                        })
+                        .collect()
                 });
                 let h_of = |k: usize| heights.as_ref().map_or(row_h, |h| h[k]);
-                // Sorted by date added: each row's place, with the group headings between them.
-                let mut group_heads: Vec<(f32, u8, usize)> = Vec::new();
-                // Rows of a group that is folding or unfolding: the band (top, bottom) they show
-                // in and how open the group is; they slide up under its heading as it closes.
-                let mut drawers: Vec<Option<(f32, f32, f32)>> = Vec::new();
-                let mut groups_end = 0.0;
-                let ys: Option<Vec<f32>> = cache.groups.as_ref().map(|g| {
-                    let mut order: [u8; crate::ui::rows::GROUP_COUNT] = [GROUP_NEXT, GROUP_NOW, 0, 1, 2, 3];
-                    if self.sort.1 {
-                        order.reverse();
-                    }
-                    let mut ys = Vec::with_capacity(n);
-                    let (mut y, mut k) = (0.0, 0);
-                    for grp in order {
-                        if g.counts[grp as usize] == 0 {
-                            continue;
-                        }
-                        group_heads.push((y, grp, g.counts[grp as usize]));
-                        y += GROUP_H;
-                        let k0 = k;
-                        let mut full = 0.0;
-                        while k < n && g.of_visible[k] == grp {
-                            full += h_of(k);
-                            k += 1;
-                        }
-                        let o = fold[grp as usize];
-                        // How much of the group shows, in whole pixels while it folds: on
-                        // fractions, a row's text and boxes round different ways.
-                        let open = if o > 0.0 && o < 1.0 { (full * o * ppp).round() / ppp } else { full * o };
-                        let shift = full - open;
-                        let mut local = 0.0;
-                        for kk in k0..k {
-                            ys.push(y + local - shift);
-                            local += h_of(kk);
-                            if folding {
-                                drawers.push((o < 1.0).then_some((y, y + open, o)));
-                            }
-                        }
-                        y += open;
-                    }
-                    while k < n {
-                        ys.push(y);
-                        y += h_of(k);
-                        k += 1;
-                        if folding {
-                            drawers.push(None);
-                        }
-                    }
-                    groups_end = y;
-                    ys
+                // Where each line goes, with the date headings between them. Lines of something
+                // opening or closing get the band they show in.
+                let mut order: [u8; crate::ui::rows::GROUP_COUNT] = [GROUP_NEXT, GROUP_NOW, 0, 1, 2, 3];
+                if self.sort.1 {
+                    order.reverse();
+                }
+                let placed = (!uniform).then(|| {
+                    let dates = cache.groups.as_ref().map(|g| groups::Dates { of_line: &g.of_visible, order: &order, counts: &g.counts, open: &fold, head_h: GROUP_H });
+                    groups::layout(&cache.lines, h_of, dates, |s| set_open[s], ppp)
                 });
-                let content_h = match (&ys, &heights) {
-                    (Some(_), _) => groups_end,
-                    (None, Some(h)) => h.iter().sum(),
-                    (None, None) => n as f32 * row_h,
-                };
+                let group_heads: &[(f32, u8, usize)] = placed.as_ref().map_or(&[], |p| &p.heads);
+                let ys: Option<&[f32]> = placed.as_ref().map(|p| &p.ys[..]);
+                let content_h = placed.as_ref().map_or(n as f32 * row_h, |p| p.height);
                 // Where each row and heading starts: what scrolling comes to rest on. Kept as it
                 // was while a group folds or a row leaves.
-                if !folding && heights.is_none() {
+                if !folding && self.removing.is_empty() {
                     self.list_edges.clear();
-                    match &ys {
+                    match ys {
                         Some(ys) => {
                             self.list_edges.extend_from_slice(ys);
                             self.list_edges.extend(group_heads.iter().map(|h| h.0));
@@ -398,17 +414,43 @@ impl App {
                     }
                 }
                 if let Some(target) = self.scroll_to.take() {
-                    if let Some(k) = cache.visible_ids.iter().position(|id| *id == target) {
-                        let y = ys.as_ref().map_or(k as f32 * row_h, |ys| ys[k]);
+                    if let Some(k) = cache.line_of(target) {
+                        let y = ys.map_or(k as f32 * row_h, |ys| ys[k]);
                         // The first row of a date group brings its heading into view with it:
                         // scrolling only as far as the row left the heading cut off above.
                         let head = if group_heads.iter().any(|(hy, ..)| (hy + GROUP_H - y).abs() < 0.5) { GROUP_H } else { 0.0 };
-                        let row = Rect::from_min_size(area.min + vec2(0.0, y - head), vec2(width, row_h + head));
+                        let row = Rect::from_min_size(area.min + vec2(0.0, y - head), vec2(width, h_of(k) + head));
                         if instant {
                             ui.scroll_to_rect_animation(row, None, egui::style::ScrollAnimation::none());
                         } else {
                             ui.scroll_to_rect(row, None);
                         }
+                    }
+                }
+                // A group just opened near the foot of the list: work out once where the list
+                // has to end up, on a whole row, for its files to be seen. The scrolling there
+                // is done before the rows are placed, in step with the opening (above).
+                if let Some(group) = self.reveal_group.filter(|g| self.reveal_plan.is_none_or(|p| p.0 != *g)) {
+                    let at = cache.sets.iter().position(|s| s.id == group).zip(cache.line_of(groups::group_key(group)));
+                    if let Some((s, k)) = at.filter(|_| self.open_groups.contains(&group)) {
+                        // The list as it will be once the group is fully open.
+                        let dates = cache.groups.as_ref().map(|g| groups::Dates { of_line: &g.of_visible, order: &order, counts: &g.counts, open: &fold, head_h: GROUP_H });
+                        let full = groups::layout(&cache.lines, h_of, dates, |i| if i == s { 1.0 } else { set_open[i] }, ppp);
+                        let view = list_rect.height();
+                        let max = (full.height + 12.0 + 64.0 * bar_t - view).max(0.0);
+                        let mut edges = full.ys.clone();
+                        edges.extend(full.heads.iter().map(|h| h.0));
+                        edges.sort_by(f32::total_cmp);
+                        let from = self.list_scroll.map_or(0.0, |l| l[0]);
+                        let to = groups::reveal_to(from, view, full.ys[k], full.ys[k] + h_of(k) + full.reach[k], &edges, max);
+                        if (to - from).abs() > 0.5 {
+                            self.reveal_plan = Some((group, [from, to, set_open[s]]));
+                            ctx.request_repaint();
+                        } else {
+                            self.reveal_group = None;
+                        }
+                    } else if !self.open_groups.contains(&group) {
+                        self.reveal_group = None;
                     }
                 }
                 let clip = ui.clip_rect();
@@ -427,7 +469,8 @@ impl App {
                 self.row_fills.clear();
                 {
                     let top = clip.top();
-                    let mut end = area.top() + content_h - if group_heads.last().is_some_and(|h| h.0 + GROUP_H >= content_h - 0.5) { GROUP_H / 2.0 } else { row_h / 2.0 };
+                    let last_h = if n > 0 { h_of(n - 1) } else { row_h };
+                    let mut end = area.top() + content_h - if group_heads.last().is_some_and(|h| h.0 + GROUP_H >= content_h - 0.5) { GROUP_H / 2.0 } else { last_h / 2.0 };
                     end = end.min(clip.bottom());
                     let next = group_heads.iter().position(|h| h.1 == GROUP_NEXT);
                     let dashed = next.map(|i| {
@@ -451,76 +494,99 @@ impl App {
                 // Under the marks, like the line it runs along.
                 let list_run = ui.painter().add(Shape::Noop);
                 let list_victory = ui.painter().add(Shape::Noop);
+                // Groups' branches, filled once their rows have been placed, so they go under
+                // the marks of their files.
+                let branches: Vec<(usize, egui::layers::ShapeIdx)> = (0..n)
+                    .filter(|&k| placed.as_ref().is_some_and(|p| p.reach[k] > 0.0))
+                    .map(|k| (k, ui.painter().add(Shape::Noop)))
+                    .collect();
 
                 // A download just added takes its place only as far as what is below it has
                 // moved down, so it never sits on top of the next row or heading.
                 let opening = anim::enabled() && !folding && heights.is_none() && !self.arrived.is_empty();
                 let window = f64::from(anim::MOVE / anim::speed().max(0.05)) + 0.1;
-                let new_row = |app: &App, k: usize| app.arrived.get(&cache.rows[cache.visible[k]].id).is_some_and(|&t0| now - t0 < window);
-                let row_y = |k: usize| ys.as_ref().map_or(k as f32 * row_h, |ys| ys[k]);
-                let first_under = |y: f32| ys.as_ref().map_or(n, |ys| ys.partition_point(|v| *v <= y));
-                let new_head = |app: &App, y: f32, count: usize| {
-                    let first = first_under(y);
-                    (first..(first + count).min(n)).all(|k| new_row(app, k))
+                let new_row = |app: &App, k: usize| cache.line_ids(k).iter().any(|id| app.arrived.get(id).is_some_and(|&t0| now - t0 < window));
+                let row_y = |k: usize| ys.map_or(k as f32 * row_h, |ys| ys[k]);
+                let first_under = |y: f32| ys.map_or(n, |ys| ys.partition_point(|v| *v <= y));
+                let new_head = |app: &App, y: f32| {
+                    let next = group_heads.iter().find(|h| h.0 > y).map_or(n, |h| first_under(h.0));
+                    (first_under(y)..next).all(|k| new_row(app, k))
                 };
                 // The nearest row or heading below `own` that was already there, as drawn now.
                 let below_at = |ctx: &egui::Context, app: &App, own: f32, from: usize| {
-                    let row = (from..n).find(|&k| !new_row(app, k)).map(|k| (row_y(k), Id::new(("row_y", cache.rows[cache.visible[k]].id))));
-                    let head = group_heads.iter().find(|h| h.0 > own && !new_head(app, h.0, h.2)).map(|h| (h.0, Id::new(("group_y", h.1))));
+                    let row = (from..n).find(|&k| !new_row(app, k)).map(|k| (row_y(k), Id::new(("row_y", cache.line_keys[k]))));
+                    let head = group_heads.iter().find(|h| h.0 > own && !new_head(app, h.0)).map(|h| (h.0, Id::new(("group_y", h.1))));
                     let next = row.into_iter().chain(head).min_by(|a, b| a.0.total_cmp(&b.0))?;
                     anim::glide_now(ctx, next.1)
                 };
 
                 let draw = |k: usize, target: f32, h: f32, app: &mut App, ui: &mut Ui| {
-                    let row = &cache.rows[cache.visible[k]];
                     // Rows glide to their new position when sorting, filtering or removing.
-                    let sy = anim::glide(&ctx, Id::new(("row_y", row.id)), target, anim::MOVE, jump);
+                    let sy = anim::glide(&ctx, Id::new(("row_y", cache.line_keys[k])), target, anim::MOVE, jump);
                     let rect = Rect::from_min_size(area.min + vec2(0.0, sy), vec2(width, h));
-                    let drawer = drawers.get(k).copied().flatten();
+                    let drawer = placed.as_ref().and_then(|p| p.bands[k]);
                     let band = drawer.map(|(top, bottom, _)| Rect::from_x_y_ranges(clip.x_range(), (area.top() + top)..=(area.top() + bottom)));
-                    if rect.height() >= 0.5 && clip.intersects(rect) && band.is_none_or(|b| b.intersects(rect)) {
-                        let icon_dx = cols.iter().find(|c| c.title == "col.name").map_or(trail::INSET, |c| c.x + ICON_DX);
-                        let room = (opening && new_row(app, k)).then(|| below_at(&ctx, app, target, k + 1)).flatten();
-                        match (drawer, band, room) {
-                            (Some((_, _, o)), Some(band), _) => {
-                                let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
-                                // In a folding group: shown only inside its band, fading with it.
-                                ui.scope(|ui| {
-                                    ui.set_clip_rect(band.intersect(clip));
-                                    ui.multiply_opacity(o);
-                                    app.row(ui, pal, row, rect, &cols, now, cache);
-                                });
-                                app.finish_flourish(ui, pal, row.id, rect, now);
+                    if rect.height() < 0.5 || !clip.intersects(rect) || band.is_some_and(|b| !b.intersects(rect)) {
+                        return;
+                    }
+                    // A group's row is told apart from an ordinary one; its first file stands
+                    // for it where a download is wanted.
+                    let (lead, set) = match cache.lines[k] {
+                        Line::Row(i) | Line::File(i, _) => (cache.rows[i].id, None),
+                        Line::Head(s) => (cache.rows[cache.sets[s].rows[0]].id, Some(s)),
+                    };
+                    let paint = |app: &mut App, ui: &mut Ui, rect: Rect| match cache.lines[k] {
+                        Line::Row(i) => app.row(ui, pal, &cache.rows[i], false, rect, &cols, now, cache),
+                        Line::File(i, _) => app.row(ui, pal, &cache.rows[i], true, rect, &cols, now, cache),
+                        Line::Head(s) => app.group_row(ui, pal, s, set_open[s], rect, &cols, now, cache),
+                    };
+                    let name_x = cols.iter().find(|c| c.title == "col.name").map_or(trail::INSET, |c| c.x + ICON_DX);
+                    let icon_dx = name_x + if matches!(cache.lines[k], Line::File(..)) { trail::BRANCH_DX } else { 0.0 };
+                    let room = (opening && new_row(app, k)).then(|| below_at(&ctx, app, target, k + 1)).flatten();
+                    match (drawer, band, room) {
+                        (Some((_, _, o)), Some(band), _) => {
+                            let rect = app.arrival(ui, pal, lead, rect, icon_dx, now);
+                            // In something opening or folding: shown only inside its band,
+                            // fading with it.
+                            {
+                                let ui = &mut aside(ui);
+                                ui.set_clip_rect(band.intersect(clip));
+                                ui.multiply_opacity(o);
+                                paint(app, ui, rect);
                             }
-                            (_, _, Some(bottom)) => {
-                                // Still making room: the highlight and the row stop at what is below.
-                                ui.scope(|ui| {
-                                    let above = Rect::from_x_y_ranges(clip.x_range(), clip.top()..=(area.top() + bottom).max(clip.top()));
-                                    ui.set_clip_rect(above.intersect(clip));
-                                    let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
-                                    app.row(ui, pal, row, rect, &cols, now, cache);
-                                });
+                            if set.is_none() {
+                                app.finish_flourish(ui, pal, lead, rect, now);
                             }
-                            _ => {
-                                let rect = app.arrival(ui, pal, row.id, rect, icon_dx, now);
-                                app.row(ui, pal, row, rect, &cols, now, cache);
-                                app.finish_flourish(ui, pal, row.id, rect, now);
+                        }
+                        (_, _, Some(bottom)) => {
+                            // Still making room: the highlight and the row stop at what is below.
+                            let ui = &mut aside(ui);
+                            let above = Rect::from_x_y_ranges(clip.x_range(), clip.top()..=(area.top() + bottom).max(clip.top()));
+                            ui.set_clip_rect(above.intersect(clip));
+                            let rect = app.arrival(ui, pal, lead, rect, icon_dx, now);
+                            paint(app, ui, rect);
+                        }
+                        _ => {
+                            let rect = app.arrival(ui, pal, lead, rect, icon_dx, now);
+                            paint(app, ui, rect);
+                            if set.is_none() {
+                                app.finish_flourish(ui, pal, lead, rect, now);
                             }
                         }
                     }
                 };
-                match (&ys, &heights) {
+                match ys {
                     // While a group folds, its rows slide up past the ones above it, so the
                     // positions aren't in order and a binary search would miss rows (the whole
                     // list went blank until the fold had finished): look at each one.
-                    (Some(ys), _) if folding => {
+                    Some(ys) if folding => {
                         for k in 0..n {
                             if ys[k] + row_h >= lo && ys[k] <= hi {
                                 draw(k, ys[k], h_of(k), self, ui);
                             }
                         }
                     }
-                    (Some(ys), _) => {
+                    Some(ys) => {
                         // Binary search for the rows near the screen, even with 10 000 of them.
                         let first = ys.partition_point(|y| *y + row_h < lo);
                         let last = ys.partition_point(|y| *y <= hi);
@@ -528,21 +594,30 @@ impl App {
                             draw(k, ys[k], h_of(k), self, ui);
                         }
                     }
-                    (None, None) => {
+                    None => {
                         let first = ((lo / row_h).floor().max(0.0) as usize).min(n);
                         let last = ((hi / row_h).ceil().max(0.0) as usize).min(n);
                         for k in first..last {
                             draw(k, k as f32 * row_h, row_h, self, ui);
                         }
                     }
-                    (None, Some(h)) => {
-                        let mut y = 0.0;
-                        for k in 0..n {
-                            if y + h[k] >= lo && y <= hi {
-                                draw(k, y, h[k], self, ui);
-                            }
-                            y += h[k];
+                }
+                // Each open group's branch, from where its row is now to under its last file.
+                if let (Some(p), Some(ys)) = (&placed, ys) {
+                    let stop_r = if self.settings.compact_rows { 10.0 } else { trail::STOP_R };
+                    for &(k, slot) in &branches {
+                        let top = area.top() + anim::glide_now(&ctx, Id::new(("row_y", cache.line_keys[k]))).unwrap_or(ys[k]);
+                        let cy = top + h_of(k) / 2.0;
+                        let end = top + h_of(k) + p.reach[k] - (child_h / 2.0 - 13.0);
+                        let Line::Head(s) = cache.lines[k] else { continue };
+                        let band = p.bands[k];
+                        let alpha = (set_open[s] * 3.0).min(1.0) * band.map_or(1.0, |b| b.2);
+                        let mut painter = ui.painter().clone();
+                        if let Some((a, b, _)) = band {
+                            painter.set_clip_rect(clip.intersect(Rect::from_x_y_ranges(clip.x_range(), (area.top() + a)..=(area.top() + b))));
                         }
+                        let shapes = trail::branch(pos2(area.left() + trail::X, cy), stop_r, end, fade(pal.accent, alpha));
+                        painter.set(slot, Shape::Vec(shapes));
                     }
                 }
                 // A group that empties or gets its first row (a paused download leaves "Now")
@@ -562,10 +637,9 @@ impl App {
                                 if let Some((target, count)) = ctx.data(|d| d.get_temp::<(f32, usize)>(was)) {
                                     let rect = Rect::from_min_size(area.min + vec2(0.0, target), vec2(width, GROUP_H));
                                     if clip.intersects(rect) {
-                                        ui.scope(|ui| {
-                                            ui.multiply_opacity(head_alpha[grp as usize]);
-                                            self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], true);
-                                        });
+                                        let ui = &mut aside(ui);
+                                        ui.multiply_opacity(head_alpha[grp as usize]);
+                                        self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], true);
                                     }
                                 }
                             }
@@ -573,27 +647,25 @@ impl App {
                         }
                     }
                 }
-                for &(target, grp, count) in &group_heads {
+                for &(target, grp, count) in group_heads {
                     // Headings glide with the rows (folding a group, removing rows) instead of
                     // jumping ahead of them.
                     let y = anim::glide(&ctx, Id::new(("group_y", grp)), target, anim::MOVE, jump);
                     let rect = Rect::from_min_size(area.min + vec2(0.0, y), vec2(width, GROUP_H));
                     if clip.intersects(rect) {
                         // A heading that came with a new download opens with it.
-                        let room = (opening && new_head(self, target, count)).then(|| below_at(&ctx, self, target, first_under(target))).flatten();
+                        let room = (opening && new_head(self, target)).then(|| below_at(&ctx, self, target, first_under(target))).flatten();
                         match room {
                             Some(bottom) => {
-                                ui.scope(|ui| {
-                                    let above = Rect::from_x_y_ranges(clip.x_range(), clip.top()..=(area.top() + bottom).max(clip.top()));
-                                    ui.set_clip_rect(above.intersect(clip));
-                                    self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], false);
-                                });
+                                let ui = &mut aside(ui);
+                                let above = Rect::from_x_y_ranges(clip.x_range(), clip.top()..=(area.top() + bottom).max(clip.top()));
+                                ui.set_clip_rect(above.intersect(clip));
+                                self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], false);
                             }
                             None => {
-                                ui.scope(|ui| {
-                                    ui.multiply_opacity(head_alpha[grp as usize]);
-                                    self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], false);
-                                });
+                                let ui = &mut aside(ui);
+                                ui.multiply_opacity(head_alpha[grp as usize]);
+                                self.group_heading(ui, pal, rect, grp, count, fold[grp as usize], false);
                             }
                         }
                     }
@@ -604,17 +676,18 @@ impl App {
                 let (mut above, mut below) = (None, None);
                 for &k in &cache.visible_running {
                     // Without headings, a row leaving above it moves a row up: summed then.
-                    let y = ys.as_ref().map_or_else(|| heights.as_ref().map_or(k as f32 * row_h, |h| h[..k].iter().sum()), |ys| ys[k]);
+                    let y = ys.map_or(k as f32 * row_h, |ys| ys[k]);
                     let h = h_of(k);
-                    let row = &cache.rows[cache.visible[k]];
-                    if h < 1.0 {
+                    let key = cache.line_keys[k];
+                    // One sliding in or out of a group or a date heading isn't off screen.
+                    if h < 1.0 || placed.as_ref().is_some_and(|p| p.bands[k].is_some()) {
                         continue;
                     }
                     let mid = y + h / 2.0;
                     if mid < seen_top {
-                        above = Some(row.id);
+                        above = Some(key);
                     } else if mid > seen_bottom && below.is_none() {
-                        below = Some(row.id);
+                        below = Some(key);
                     }
                 }
                 // Folded away, a running download is where its heading is.
@@ -640,6 +713,7 @@ impl App {
                 area.top()
             });
         self.list_scroll = Some([out.state.offset.y, out.inner_rect.height(), out.content_size.y, out.inner]);
+        ui.spacing_mut().scroll.bar_outer_margin = margin;
         if bar_t > 0.01 {
             self.selection_bar(ui, pal, cache, list_rect, bar_t);
         }
@@ -976,14 +1050,14 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn row(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData, rect: Rect, cols: &[Col], now: f64, cache: &RowCache) {
-        let visible_ids = &cache.visible_ids;
+    fn row(&mut self, ui: &mut Ui, pal: &Palette, row: &RowData, child: bool, rect: Rect, cols: &[Col], now: f64, cache: &RowCache) {
         let ctx = ui.ctx().clone();
         let id = Id::new(("row", row.id));
         self.row_rects.insert(row.id, rect);
         // Rows can be dragged onto a queue in the sidebar; finished ones also out of the window,
         // as files, once the pointer leaves it.
         let resp = ui.interact(unless_sliver(ui, rect), id, Sense::CLICK | Sense::DRAG);
+        let mut asked_menu = false;
         // Read out as "name, status, 45%" (built only when a screen reader asks).
         let is_selected = self.selected.contains(&row.id);
         resp.widget_info(|| {
@@ -996,6 +1070,9 @@ impl App {
             self.row_drag = Some((ids, row.id));
         }
         let compact = self.settings.compact_rows;
+        // One line: in the compact list, and for a file on a group's branch.
+        let tight = compact || child;
+        let indent = if child { trail::BRANCH_DX } else { 0.0 };
         let seen = self.seen.get(&row.id).copied().unwrap_or(0.0);
         let appear = anim::ease_out_cubic(anim::progress(now, seen, 0.5));
         if appear < 1.0 {
@@ -1045,9 +1122,9 @@ impl App {
             ),
             other => other,
         };
-        let dot_at = pos2(rect.left() + trail::X, r.center().y);
+        let dot_at = pos2(rect.left() + trail::X + indent, r.center().y);
         // Drawn whole or not at all: a row cut off at the list's foot shows no half a mark.
-        let stop_r = if compact { 10.0 } else { trail::STOP_R };
+        let stop_r = if child { 7.5 } else if compact { 10.0 } else { trail::STOP_R };
         if trail::whole(ui.clip_rect(), dot_at.y, stop_r) {
             trail::mark_changing(&painter, &ctx, id.with("mark"), pal, dot_at, stop_r, stop, behind, alpha);
         }
@@ -1079,19 +1156,29 @@ impl App {
                 "col.name" => {
                     let cat = row.category;
                     let quiet = pal.text_dim;
-                    let ic = pos2(x(c) + ICON_DX, cy);
+                    let ic = pos2(x(c) + ICON_DX + indent, cy);
                     let grow = 1.0 + hover * 0.06;
-                    let radius = if compact { 11.0 } else { 14.0 } * grow;
+                    let radius = if compact && child { 9.0 } else if tight { 11.0 } else { 14.0 } * grow;
                     // A finished program shows its own icon; everything else its type's sign.
                     let own = (row.rec.status == Status::Completed).then(|| self.file_icons.get(&row.rec)).flatten();
                     match own {
                         Some(tex) => widgets::icon_tile(&painter, ic, radius, tex, quiet, alpha),
                         None => widgets::icon_disc(&painter, ic, radius, super::sidebar::cat_icon(cat), quiet, alpha),
                     }
-                    let tx = x(c) + 38.0;
-                    if compact {
+                    let tx = x(c) + 38.0 + indent;
+                    if tight {
                         // One line: the name (a failure shows in the status column).
-                        let nr = widgets::paint_text_marked(&painter, pos2(tx, cy), Align2::LEFT_CENTER, &row.rec.file_name, 13.5, text, c.w - 66.0, &self.search, fade(pal.accent_text, alpha));
+                        let nr = widgets::paint_text_marked(&painter, pos2(tx, cy), Align2::LEFT_CENTER, &row.rec.file_name, 13.5, text, c.w - 66.0 - indent, &self.search, fade(pal.accent_text, alpha));
+                        // On a branch there is no second line, so what is wrong follows the name.
+                        let wrong = child.then(|| match &row.rec.status {
+                            Status::Failed(e) => Some((widgets::friendly_error(e), pal.danger)),
+                            Status::Completed if row.missing => Some((tr("list.missing").to_string(), pal.warning)),
+                            _ => None,
+                        });
+                        let room = tx + c.w - 46.0 - indent - (nr.right() + 22.0);
+                        if let Some((what, col)) = wrong.flatten().filter(|_| room > 40.0) {
+                            paint_text(&painter, pos2(nr.right() + 22.0, cy), Align2::LEFT_CENTER, &what, 11.5, fade(col, alpha), room);
+                        }
                         let st = widgets::appear_t(&ctx, Id::new(("ck_stamp", row.id)), row.rec.checksum_ok, now);
                         if let (Status::Completed, Some(ok)) = (&row.rec.status, row.rec.checksum_ok) {
                             let col = fade(if ok { pal.success } else { pal.danger }, alpha);
@@ -1186,7 +1273,7 @@ impl App {
                 "col.size" => {
                     let dl = row.downloaded;
                     match row.rec.total_size {
-                        Some(t) if compact => {
+                        Some(t) if tight => {
                             paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &util::format_size(t), 13.0, text, c.w - 8.0);
                         }
                         Some(t) => {
@@ -1277,7 +1364,8 @@ impl App {
                         .then(|| ((now * 0.9 + row.id as f64 * 0.13) % 1.0) as f32);
                     widgets::paint_badge(&painter, pos2(x(c) + 4.0, cy), &row.status_label(&self.queues), scol, alpha * (1.0 - act), pulse);
                 }
-                "col.added" => {
+                // A branch's files came with their group: its row says when.
+                "col.added" if !child => {
                     paint_text(&painter, at(c, 0.0), Align2::LEFT_CENTER, &added_short(row.rec.added_at), 12.5, dim, c.w - 8.0);
                 }
                 _ => {}
@@ -1323,54 +1411,23 @@ impl App {
                 buttons.push((Icon::Search, tr("menu.locate"), Action::LocateFile(row.id), 0.0));
             } else if row.rec.status == Status::Completed {
                 buttons.push((Icon::OpenFile, tr("menu.open"), Action::OpenFile(row.id), 0.0));
+                buttons.push((Icon::Folder, tr("menu.folder"), Action::OpenFolder(row.id), 0.0));
             } else if row.running {
                 buttons.push((Icon::PlayPause, tr("menu.pause"), Action::Pause(vec![row.id]), pp));
+            } else if row.is_failed() {
+                // Its own arrow, so that a failed row doesn't look like a paused one.
+                buttons.push((Icon::Refresh, tr("menu.retry"), Action::Start(vec![row.id]), 0.0));
             } else {
                 let tip = tr(&row.start_key("menu"));
                 buttons.push((Icon::PlayPause, tip, Action::Start(vec![row.id]), pp));
             }
-            let (size, gap) = (if compact { 26.0 } else { 30.0 }, 2.0);
-            let inner = buttons.len() as f32 * size + (buttons.len() - 1) as f32 * gap;
-            let right = r.right() - 10.0;
-            let pad = if compact { 3.0 } else { 4.0 };
-            let pill = Rect::from_min_max(pos2(right - inner - 5.0, cy - size / 2.0 - pad), pos2(right + 5.0, cy + size / 2.0 + pad))
-                .translate(vec2((1.0 - act) * 10.0, 0.0));
-            let a = act * alpha;
-            // Under the plate, the row's own background hides whichever column is there.
             let row_bg = over(fade(bg, alpha), pal.bg);
-            let solid = Rect::from_min_max(pos2(pill.left() - 4.0, r.top()), r.max);
-            painter.rect_filled(solid, egui::CornerRadius { nw: 0, sw: 0, ne: 4, se: 4 }, fade(row_bg, act));
-            painter.rect_filled(pill.translate(vec2(0.0, 2.0)), super::widgets::RADIUS, fade(pal.shadow, 0.3 * a));
-            painter.rect_filled(pill, super::widgets::RADIUS, fade(pal.surface2, a));
-            painter.rect_stroke(pill, super::widgets::RADIUS, Stroke::new(1.0f32, fade(pal.border, a)), StrokeKind::Inside);
-            for (k, (icon, tip, action, on)) in buttons.into_iter().enumerate() {
-                let br = Rect::from_min_size(pos2(pill.left() + 5.0 + k as f32 * (size + gap), cy - size / 2.0), vec2(size, size));
-                let bid = id.with(("quick", k));
-                let b = ui.interact(br, bid, Sense::CLICK);
-                b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
-                let bh = anim::bool_anim(&ctx, bid.with("h"), b.hovered(), 20.0);
-                if bh > 0.01 {
-                    painter.rect_filled(br, super::widgets::RADIUS, fade(pal.accent_soft, bh * a));
-                }
-                // Pause becoming Open (a download finishing under the pointer) cross-fades.
-                let (old, t) = widgets::change_fade(&ctx, bid.with("icon"), Id::new(std::mem::discriminant(&icon)).value(), icon);
-                let col = lerp_color(pal.text_dim, pal.text, bh);
-                if let Some(old) = old {
-                    widgets::paint_icon_anim(&painter, br.center(), 15.0, old, fade(col, a * (1.0 - t)), bh, on);
-                }
-                widgets::paint_icon_anim(&painter, br.center(), 15.0, icon, fade(col, a * t), bh, on);
-                if act > 0.5 {
-                    let b = b.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand);
-                    if b.clicked() {
-                        self.actions.push(action);
-                    }
-                }
-            }
+            asked_menu = self.hover_buttons(ui, pal, &painter, id, r, row_bg, act, alpha, tight, buttons);
         }
 
         if resp.clicked() {
             let m = ctx.input(|i| i.modifiers);
-            self.click_row(row.id, m, visible_ids);
+            self.click_line(row.id, m, cache);
         }
         if resp.double_clicked() {
             self.actions.push(if row.rec.status == Status::Completed {
@@ -1381,11 +1438,13 @@ impl App {
                 Action::Start(vec![row.id])
             });
         }
-        if resp.secondary_clicked() && !selected {
+        resp.context_menu(|ui| self.row_menu(ui, pal, row));
+        // Only when the menu came to this row: a right-click on the very edge of another
+        // row's open menu also reaches the row under it, and the highlight left that menu.
+        if (resp.secondary_clicked() || asked_menu) && resp.context_menu_opened() && !selected {
             self.selected = [row.id].into_iter().collect();
             self.anchor = Some(row.id);
         }
-        resp.context_menu(|ui| self.row_menu(ui, pal, row));
     }
 
     /// The list's keys don't move egui's focus, so a screen reader hears the cursor's row
@@ -1408,37 +1467,48 @@ impl App {
         });
     }
 
-    fn click_row(&mut self, id: u64, m: Modifiers, visible: &[u64]) {
+    /// A click on a line (a download, or a group's row, which stands for all its files).
+    pub(super) fn click_line(&mut self, key: u64, m: Modifiers, cache: &RowCache) {
+        let Some(k) = cache.line_of(key) else { return };
         if m.shift {
-            if let Some(a) = self.anchor {
-                if let (Some(ia), Some(ib)) = (
-                    visible.iter().position(|x| *x == a),
-                    visible.iter().position(|x| *x == id),
-                ) {
-                    if !m.command {
-                        self.selected.clear();
-                    }
-                    let (lo, hi) = (ia.min(ib), ia.max(ib));
-                    self.selected.extend(visible[lo..=hi].iter().copied());
-                    self.cursor = Some(id);
-                    return;
+            if let Some(ia) = self.anchor.and_then(|a| cache.line_of(a)) {
+                if !m.command {
+                    self.selected.clear();
                 }
+                for line in ia.min(k)..=ia.max(k) {
+                    self.selected.extend(cache.line_ids(line));
+                }
+                self.cursor = Some(key);
+                return;
             }
         }
+        let ids = cache.line_ids(k);
         if m.command {
-            if !self.selected.remove(&id) {
-                self.selected.insert(id);
+            if ids.iter().all(|id| self.selected.contains(id)) {
+                ids.iter().for_each(|id| {
+                    self.selected.remove(id);
+                });
+            } else {
+                self.selected.extend(ids);
             }
         } else {
-            self.selected = [id].into_iter().collect();
+            self.selected = ids.into_iter().collect();
         }
-        self.anchor = Some(id);
-        self.cursor = Some(id);
+        self.anchor = Some(key);
+        self.cursor = Some(key);
+    }
+
+    /// How far out of the list a line has gone: a group's row goes only when all its files do.
+    fn line_removal(&self, cache: &RowCache, k: usize, now: f64) -> f32 {
+        match cache.lines[k] {
+            Line::Row(i) | Line::File(i, _) => self.removal_t(cache.rows[i].id, now),
+            Line::Head(s) => cache.sets[s].rows.iter().map(|&i| self.removal_t(cache.rows[i].id, now)).fold(1.0, f32::min),
+        }
     }
 
     /// A row's or heading's highlight. It is kept aside and painted under the trail, so the
     /// line runs on across a selected row.
-    fn row_fill(&mut self, ui: &Ui, rect: Rect, rounding: f32, color: egui::Color32) {
+    pub(super) fn row_fill(&mut self, ui: &Ui, rect: Rect, rounding: f32, color: egui::Color32) {
         let seen = rect.intersect(ui.clip_rect());
         if color.a() > 0 && seen.is_positive() {
             self.row_fills.push(Shape::rect_filled(seen, rounding, color.gamma_multiply(ui.opacity())));
@@ -1951,7 +2021,7 @@ impl App {
         }
         let arrive = |delay: f32| anim::ease_out_cubic(((age - delay) / 0.3).clamp(0.0, 1.0));
         let card_t = arrive(0.0);
-        let card = Rect::from_center_size(area.center() + vec2(0.0, (1.0 - card_t) * 16.0), vec2(600.0f32.min(area.width() - 32.0), 404.0));
+        let card = Rect::from_center_size(area.center() + vec2(0.0, (1.0 - card_t) * 16.0), vec2(600.0f32.min(area.width() - 32.0), 450.0));
         let mut painter = ui.painter().clone();
         painter.multiply_opacity(card_t);
         painter.rect_filled(card.translate(vec2(0.0, 6.0)), 6.0,fade(pal.shadow, 0.35));
@@ -1965,10 +2035,11 @@ impl App {
         let ext = self.engine.extension_seen();
         let mut s = self.settings.clone();
         let mut changed = false;
-        let (rows_top, row_h) = (card.top() + 148.0, 62.0);
+        // Short enough to fit the smallest window with all four steps.
+        let (rows_top, row_h) = (card.top() + 148.0, 58.0);
         let row_rect = |k: usize, t: f32| Rect::from_min_size(pos2(card.left() + 20.0, rows_top + k as f32 * row_h + (1.0 - t) * 10.0), vec2(card.width() - 40.0, row_h - 8.0));
         let row_t = |k: usize| arrive(0.12 + k as f32 * 0.09);
-        for k in 0..3 {
+        for k in 0..4 {
             let mut p = painter.clone();
             p.multiply_opacity(row_t(k));
             p.rect_filled(row_rect(k, row_t(k)), super::widgets::RADIUS, pal.surface2);
@@ -1976,16 +2047,16 @@ impl App {
         // The steps are stops on one line, which draws downward as they arrive.
         let stop = |k: usize| pos2(card.left() + 44.0, row_rect(k, row_t(k)).center().y);
         let drawn = anim::ease_in_out(((age - 0.16) / 0.4).clamp(0.0, 1.0));
-        let (first, last) = (stop(0), stop(2));
+        let (first, last) = (stop(0), stop(3));
         painter.line_segment([first, pos2(first.x, egui::lerp(first.y..=last.y, drawn))], Stroke::new(3.0f32, pal.accent));
-        for k in 0..3 {
+        for k in 0..4 {
             let r = row_rect(k, row_t(k));
             let mut painter = painter.clone();
             painter.multiply_opacity(row_t(k));
             let done = match k {
                 0 => ext,
-                1 => false,
-                _ => s.start_with_windows,
+                2 => s.start_with_windows,
+                _ => false,
             };
             // Seeded with what is true already, so only a step completed here pops.
             let done_t = anim::bool_anim(ui.ctx(), Id::new(("ob_done", k)), done, 10.0);
@@ -2002,14 +2073,15 @@ impl App {
             let (title, sub) = match k {
                 0 => (tr("ob.ext"), tr("ob.ext_sub").to_string()),
                 1 => (tr("ob.folder"), s.download_dir.display().to_string()),
-                _ => (tr("set.startup"), tr("ob.startup_sub").to_string()),
+                2 => (tr("set.startup"), tr("ob.startup_sub").to_string()),
+                _ => (tr("ob.import"), tr("ob.import_sub").to_string()),
             };
             // Room for the row's control: a button, or just a toggle.
             let ctl_w = match k {
                 0 if ext => 90.0,
-                0 => 150.0,
-                1 => 110.0,
-                _ => widgets::toggle_width(ui),
+                2 => widgets::toggle_width(ui),
+                // Wide enough for the longest button text, so the line beside it stops short.
+                _ => 150.0,
             };
             let (tx, text_w) = (r.left() + 48.0, r.width() - 48.0 - ctl_w - 12.0);
             paint_text(&painter, pos2(tx, r.center().y - 9.0), Align2::LEFT_CENTER, title, 14.0, pal.text, text_w);
@@ -2033,9 +2105,14 @@ impl App {
                         }
                     }
                 }
-                _ => {
+                2 => {
                     if widgets::toggle(ui, pal, &mut s.start_with_windows).changed() {
                         changed = true;
+                    }
+                }
+                _ => {
+                    if widgets::button(ui, pal, tr("set.import"), Kind::Secondary, true).clicked() {
+                        self.actions.push(Action::OpenImport);
                     }
                 }
             };
@@ -2044,7 +2121,7 @@ impl App {
                 controls(ui);
             });
         }
-        let fy = rows_top + 3.0 * row_h + 18.0;
+        let fy = rows_top + 4.0 * row_h + 18.0;
         let footer = Rect::from_min_max(pos2(card.left() + 20.0, fy), pos2(card.right() - 20.0, fy + 36.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(footer).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
             ui.multiply_opacity(arrive(0.36));
@@ -2116,7 +2193,7 @@ impl App {
 }
 
 /// `top` drawn over `bottom` (both premultiplied), as one opaque-equivalent colour.
-fn over(top: egui::Color32, bottom: egui::Color32) -> egui::Color32 {
+pub(super) fn over(top: egui::Color32, bottom: egui::Color32) -> egui::Color32 {
     let k = 1.0 - top.a() as f32 / 255.0;
     let ch = |t: u8, b: u8| (t as f32 + b as f32 * k).round().min(255.0) as u8;
     egui::Color32::from_rgba_premultiplied(ch(top.r(), bottom.r()), ch(top.g(), bottom.g()), ch(top.b(), bottom.b()), ch(top.a(), bottom.a()))
@@ -2125,7 +2202,7 @@ fn over(top: egui::Color32, bottom: egui::Color32) -> egui::Color32 {
 /// `rect` to click on, or nowhere when only a few pixels of it peek in at the edge of the
 /// list: egui gives a tie to such a thin target, so it would take the click from the arrow on
 /// it. (A weaker sense isn't enough: opening a context menu adds click sensing back.)
-fn unless_sliver(ui: &Ui, rect: Rect) -> Rect {
+pub(super) fn unless_sliver(ui: &Ui, rect: Rect) -> Rect {
     if rect.intersect(ui.clip_rect()).height() <= 16.0 {
         Rect::NOTHING
     } else {

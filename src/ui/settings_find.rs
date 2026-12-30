@@ -85,6 +85,7 @@ pub(super) const INDEX: &[Entry] = &[
     e(2, "set.celebrate", "set.celebrate_sub"),
     e(2, "set.reduce", "set.reduce_sub"),
     e(2, "set.anim_speed", ""),
+    e(2, "set.graphics", "set.graphics_restart"),
     e(3, "set.integration", "set.integration_sub"),
     under(3, "set.port", "", "set.integration"),
     e(3, "set.silent", "set.silent_sub"),
@@ -145,6 +146,8 @@ pub(super) struct Target {
     anchor: String,
     /// When it was scrolled to; None until then.
     since: Option<f64>,
+    /// Put it at the top, for a heading with its whole section under it; else in the middle.
+    top: bool,
 }
 
 #[derive(Default)]
@@ -206,11 +209,13 @@ pub(super) fn show_target(ui: &mut Ui, pal: &Palette, find: &mut Find, settled: 
         ui.ctx().request_repaint();
         return;
     }
-    let since = *target.since.get_or_insert_with(|| {
-        ui.scroll_to_rect(rect, Some(Align::Center));
-        now
-    });
+    let since = *target.since.get_or_insert(now);
     let age = now - since;
+    // Asked again for a moment: in a window that has only just opened, the page isn't at its
+    // full height yet and the first scroll stops short.
+    if age < 0.35 {
+        ui.scroll_to_rect(rect, Some(if target.top { Align::Min } else { Align::Center }));
+    }
     if age >= HOLD {
         find.target = None;
         return;
@@ -309,9 +314,17 @@ impl Find {
     }
 
     pub fn show_row(&mut self, entry: &Entry) {
-        self.target = Some(Target { title: tr(entry.title).to_string(), anchor: entry.anchor.map_or_else(String::new, |k| tr(k).to_string()), since: None });
+        self.target = Some(Target { title: tr(entry.title).to_string(), anchor: entry.anchor.map_or_else(String::new, |k| tr(k).to_string()), since: None, top: false });
         self.query.clear();
         self.selected = 0;
+    }
+
+    /// The same for a section: its heading goes to the top, so what is under it shows.
+    pub fn show_section(&mut self, entry: &Entry) {
+        self.show_row(entry);
+        if let Some(target) = &mut self.target {
+            target.top = true;
+        }
     }
 }
 

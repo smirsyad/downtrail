@@ -103,6 +103,8 @@ pub(crate) enum Action {
     ShowShortcuts,
     /// Settings, opened on a tab.
     OpenSettingsTab(usize),
+    /// Settings → General at the imports from other programs and browsers.
+    OpenImport,
     /// Settings → About with the release notes unfolded (the toast after an update).
     OpenWhatsNew,
     Start(Vec<u64>),
@@ -151,6 +153,8 @@ pub(crate) enum Action {
     InOrder(Vec<u64>, bool),
     /// Open a media file that is still downloading in order.
     PlayNow(u64),
+    /// Lets a group's downloads go their own ways again.
+    Ungroup(Vec<u64>),
     ToggleDetails,
     /// Select it and open the details panel on its Log tab.
     ShowLog(u64),
@@ -338,12 +342,20 @@ pub struct App {
     pub(crate) disk_free: (f64, Option<u64>),
     /// When rows were added (they slide in) and when downloads finished (green sweep, check).
     pub(crate) arrived: HashMap<u64, f64>,
+    /// Groups the user has opened, and those whose files are still on screen (a closing group
+    /// keeps them until it has shut).
+    pub(crate) open_groups: HashSet<u64>,
+    pub(crate) shown_groups: HashSet<u64>,
+    /// A group just opened: the list keeps its files in view while they slide out.
+    pub(crate) reveal_group: Option<u64>,
+    /// That group, where the list scrolls from and to for it, and how open it was then.
+    pub(crate) reveal_plan: Option<(u64, [f32; 3])>,
     pub(crate) finished_at: HashMap<u64, f64>,
     /// First frame drawn (the logo intro plays from here).
     pub(crate) intro_at: Option<f64>,
-    /// Theme/accent last frame, and the ripple a change sends out (from where, when).
+    /// Theme/accent last frame, and when a change set the line off.
     last_look: Option<(ThemeId, usize)>,
-    ripple: Option<(egui::Pos2, f64)>,
+    line_change: Option<f64>,
     /// A finished download's victory run up the trail, and when it set off (None until the
     /// list is next drawn).
     pub(crate) victory: Option<(u64, Option<f64>)>,
@@ -373,6 +385,12 @@ impl App {
             let i = rs.adapter.get_info();
             crate::perf::note(&format!("startup: GPU {} ({:?}, {:?})", i.name, i.backend, i.device_type));
         }
+        let drawn_with = match cc.wgpu_render_state.as_ref().map(|rs| rs.adapter.get_info().backend) {
+            Some(eframe::wgpu::Backend::Vulkan) => "Vulkan",
+            Some(eframe::wgpu::Backend::Dx12) => "DirectX 12",
+            _ => "OpenGL",
+        };
+        let _ = super::DRAWN_WITH.set(drawn_with);
         engine.attach_ctx(cc.egui_ctx.clone());
         // COM/OLE for the taskbar progress and drag and drop (winit's own drop support is off).
         crate::win32::init_ole();
@@ -422,6 +440,13 @@ impl App {
         // Tray tooltip with the download status, kept current even while in the tray.
         crate::win32::on_tray_status(super::tray::apply_status);
         engine.set_status_handler(super::tray::set_status);
+        {
+            let engine = engine.clone();
+            super::tray::set_may_sound(move || {
+                let s = engine.settings();
+                s.attention_sound && !s.quiet_now()
+            });
+        }
         // Windows shutdown/sign-out and installers (Restart Manager) close the app without a
         // close request: save and exit the same way the tray's Quit does.
         {
@@ -557,10 +582,14 @@ impl App {
             details_shown: 0.0,
             disk_free: (f64::NEG_INFINITY, None),
             arrived: HashMap::new(),
+            open_groups: HashSet::new(),
+            shown_groups: HashSet::new(),
+            reveal_group: None,
+            reveal_plan: None,
             finished_at: HashMap::new(),
             intro_at: None,
             last_look: None,
-            ripple: None,
+            line_change: None,
             victory: None,
             victory_behind: egui::Color32::TRANSPARENT,
             frame_pacing: (None, f64::INFINITY),
@@ -681,11 +710,20 @@ impl App {
             self.smart = Default::default();
             self.search.clear();
         }
+        self.open_group_of(id, cache);
         self.selected.clear();
         self.selected.insert(id);
         self.anchor = Some(id);
         self.cursor = Some(id);
         self.scroll_to = Some(id);
+    }
+
+    /// A download about to be shown by itself: its group, if it has one, opens.
+    pub(crate) fn open_group_of(&mut self, id: u64, cache: &RowCache) {
+        if let Some(g) = cache.row(id).and_then(|r| r.rec.group.as_ref()) {
+            self.open_groups.insert(g.id);
+            self.shown_groups.insert(g.id);
+        }
     }
 
     /// Opens a saved view: its sidebar choice, filters and search.
@@ -1229,7 +1267,7 @@ impl App {
             return;
         }
         if let Some(text) = paste {
-            if text.contains("http://") || text.contains("https://") || text.contains("ftp://") {
+            if ["http://", "https://", "ftp://", "ftps://", "ftpes://"].iter().any(|s| text.contains(s)) {
                 self.open_add(text, None, Headers::new());
             }
         }
@@ -1348,7 +1386,7 @@ impl App {
     /// Keyboard navigation in the download list: arrows, Home/End, Page Up/Down (Shift extends
     /// the selection), Enter opens a finished file or pauses/resumes, like a double-click.
     fn list_keys(&mut self, ctx: &Context, cache: &RowCache) {
-        let (up, down, home, end, page_up, page_down, enter, shift) = ctx.input(|i| {
+        let (up, down, home, end, page_up, page_down, enter, shift, left, right) = ctx.input(|i| {
             (
                 i.key_pressed(Key::ArrowUp),
                 i.key_pressed(Key::ArrowDown),
@@ -1358,13 +1396,26 @@ impl App {
                 i.key_pressed(Key::PageDown),
                 i.key_pressed(Key::Enter),
                 i.modifiers.shift,
+                i.key_pressed(Key::ArrowLeft),
+                i.key_pressed(Key::ArrowRight),
             )
         });
-        let visible = &cache.visible_ids;
-        let n = visible.len();
+        let n = cache.lines.len();
+        let at = self.cursor.and_then(|c| cache.line_of(c));
+        // As in a tree: Right opens a group, Left shuts it, or goes to it from one of its files.
+        if let Some(set) = self.cursor.and_then(|c| cache.set_of(c)).map(|s| s.id) {
+            let on_group = at.is_some_and(|k| matches!(cache.lines[k], super::groups::Line::Head(_)));
+            if right && on_group {
+                self.set_group_open(set, true);
+            } else if left && on_group {
+                self.set_group_open(set, false);
+            } else if left {
+                self.select_line(cache, super::groups::group_key(set));
+            }
+        }
         if n > 0 && (up || down || home || end || page_up || page_down) {
             const PAGE: usize = 10;
-            let next = match self.cursor.and_then(|c| visible.iter().position(|v| *v == c)) {
+            let next = match at {
                 // The first key press lands on the first row (or the last, going up).
                 None => if up || end || page_up { n - 1 } else { 0 },
                 Some(k) if up => k.saturating_sub(1),
@@ -1374,22 +1425,30 @@ impl App {
                 Some(k) if page_up => k.saturating_sub(PAGE),
                 Some(k) => (k + PAGE).min(n - 1),
             };
-            let id = visible[next];
+            let key = cache.line_keys[next];
             if shift {
-                let anchor = self.anchor.filter(|a| visible.contains(a)).unwrap_or(id);
-                let a = visible.iter().position(|v| *v == anchor).unwrap_or(next);
+                let anchor = self.anchor.filter(|a| cache.line_of(*a).is_some()).unwrap_or(key);
+                let a = cache.line_of(anchor).unwrap_or(next);
                 let (lo, hi) = (a.min(next), a.max(next));
-                self.selected = visible[lo..=hi].iter().copied().collect();
+                self.selected = (lo..=hi).flat_map(|k| cache.line_ids(k)).collect();
                 self.anchor = Some(anchor);
+                self.cursor = Some(key);
+                self.scroll_to = Some(key);
             } else {
-                self.selected = [id].into_iter().collect();
-                self.anchor = Some(id);
+                self.select_line(cache, key);
             }
-            self.cursor = Some(id);
-            self.scroll_to = Some(id);
         }
         if enter {
-            if let Some(row) = self.cursor.and_then(|c| cache.row(c)) {
+            if let Some(set) = self.cursor.and_then(super::groups::key_group) {
+                let first = cache.sets.iter().find(|s| s.id == set).map(|s| cache.rows[s.rows[0]].id);
+                match first.filter(|_| ctx.input(|i| i.modifiers.command)) {
+                    Some(id) => self.actions.push(Action::OpenFolder(id)),
+                    None => {
+                        let open = self.open_groups.contains(&set);
+                        self.set_group_open(set, !open);
+                    }
+                }
+            } else if let Some(row) = self.cursor.and_then(|c| cache.row(c)) {
                 self.actions.push(if ctx.input(|i| i.modifiers.command) {
                     Action::OpenFolder(row.id)
                 } else if row.rec.status == Status::Completed {
@@ -1400,6 +1459,26 @@ impl App {
                     Action::Start(vec![row.id])
                 });
             }
+        }
+    }
+
+    /// Selects one line (all of a group's files for its row) and scrolls to it.
+    fn select_line(&mut self, cache: &RowCache, key: u64) {
+        let Some(k) = cache.line_of(key) else { return };
+        self.selected = cache.line_ids(k).into_iter().collect();
+        self.anchor = Some(key);
+        self.cursor = Some(key);
+        self.scroll_to = Some(key);
+    }
+
+    pub(crate) fn set_group_open(&mut self, group: u64, open: bool) {
+        if open {
+            if self.open_groups.insert(group) {
+                self.reveal_group = Some(group);
+            }
+            self.shown_groups.insert(group);
+        } else {
+            self.open_groups.remove(&group);
         }
     }
 
@@ -1654,6 +1733,7 @@ impl App {
                     let single = req.urls.len() == 1 && req.zip.is_empty();
                     let count = req.urls.len();
                     let mut last_new = None;
+                    let mut new_ids = Vec::new();
                     for (i, url) in req.urls.into_iter().enumerate() {
                         let page_ck = req.page_checksums.get(&url).cloned();
                         let file_name = if single { req.name.clone() } else { req.names.get(i).cloned().flatten() };
@@ -1707,6 +1787,7 @@ impl App {
                             }
                         };
                         last_new = Some(new_id);
+                        new_ids.push(new_id);
                         if !req.page_title.is_empty() {
                             self.engine.set_page_title(new_id, &req.page_title);
                         }
@@ -1742,6 +1823,9 @@ impl App {
                         }
                     }
                     self.pending_launch = None;
+                    if let Some(name) = req.group.as_deref().filter(|_| new_ids.len() > 1) {
+                        self.engine.set_group(&new_ids, Some(name));
+                    }
                     // Scroll the newest one into view as soon as the list has it (a frame or two).
                     if let Some(id) = last_new {
                         self.pending_reveal = Some((id, now + 2.0));
@@ -1778,6 +1862,9 @@ impl App {
                 Action::OpenSettingsTab(tab) => {
                     self.settings_dialog = Some(SettingsDialog::new(self.settings.clone()).at_tab(tab))
                 }
+                Action::OpenImport => {
+                    self.settings_dialog = Some(SettingsDialog::new(self.settings.clone()).at_import())
+                }
                 Action::OpenWhatsNew => {
                     // About is the last tab; its release notes load from GitHub as they are opened.
                     let slot = std::sync::Arc::new(parking_lot::Mutex::new(crate::engine::ReleasesState::Loading));
@@ -1798,6 +1885,7 @@ impl App {
                 Action::PauseFor(until) => self.engine.pause_for(until),
                 Action::EndPause => self.engine.end_pause(),
                 Action::InOrder(ids, on) => self.engine.set_in_order(&ids, on),
+                Action::Ungroup(ids) => self.engine.set_group(&ids, None),
                 Action::PlayNow(id) => {
                     if let Some(path) = self.engine.file_path(id) {
                         let _ = open::that(path);
@@ -1809,6 +1897,7 @@ impl App {
                         self.filter = Filter::All;
                         self.search.clear();
                     }
+                    self.open_group_of(id, &cache);
                     self.selected.clear();
                     self.selected.insert(id);
                     self.anchor = Some(id);
@@ -2167,8 +2256,7 @@ impl eframe::App for App {
         {
             let look = (self.settings.theme, self.settings.accent);
             if self.last_look.is_some_and(|l| l != look) && anim::enabled() {
-                let at = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(ctx.screen_rect().center());
-                self.ripple = Some((at, ctx.input(|i| i.time)));
+                self.line_change = Some(ctx.input(|i| i.time));
             }
             self.last_look = Some(look);
         }
@@ -2259,7 +2347,7 @@ impl eframe::App for App {
                 command::NEW => self.actions.push(Action::OpenAdd),
                 command::PASTE => {
                     let text = crate::win32::clipboard_text().unwrap_or_default();
-                    if text.contains("http://") || text.contains("https://") || text.contains("ftp://") {
+                    if ["http://", "https://", "ftp://", "ftps://", "ftpes://"].iter().any(|s| text.contains(s)) {
                         self.open_add(text, None, Headers::new());
                     } else {
                         self.actions.push(Action::OpenAdd);
@@ -2281,7 +2369,8 @@ impl eframe::App for App {
         }
         cache.refresh_expected(&self.queues, &self.settings, now);
         let base = self.base_filter();
-        crate::perf::time("ui.view",|| cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), &self.queues, now));
+        let expanded: HashSet<u64> = self.open_groups.union(&self.shown_groups).copied().collect();
+        crate::perf::time("ui.view",|| cache.update_view(base, &self.search, &self.smart, self.sort, super::list::fold_hidden(ctx, self.settings.collapsed_groups), &expanded, &self.queues, now));
         self.shortcuts(ctx, &cache);
         self.command_palette(ctx, &pal, &cache);
 
@@ -2334,6 +2423,7 @@ impl eframe::App for App {
         if let Some(id) = crate::notify::take_select().filter(|id| self.engine.items().iter().any(|i| i.id == *id)) {
             self.filter = Filter::All;
             self.search.clear();
+            self.open_group_of(id, &cache);
             self.selected.clear();
             self.selected.insert(id);
             self.anchor = Some(id);
@@ -2351,7 +2441,7 @@ impl eframe::App for App {
             }
         }
         self.drop_overlay(ctx, &pal, now);
-        self.ripple_overlay(ctx, &pal, now);
+        self.line_change_overlay(ctx, &pal, now);
         self.ghost_overlay(ctx, &pal, now);
         self.launch_overlay(ctx, &pal, now);
         self.toasts.show(ctx, &pal, now, self.details_shown);
@@ -2607,30 +2697,37 @@ impl App {
         }
     }
 
-    /// Changing the theme or accent sends rings of the new accent out from where you clicked.
-    fn ripple_overlay(&mut self, ctx: &Context, pal: &theme::Palette, now: f64) {
-        let Some((at, t0)) = self.ripple else { return };
-        let t = ((now - t0) / 0.75) as f32;
-        if t >= 1.0 {
-            self.ripple = None;
+    /// Changing the theme or accent is a line change: the wordmark's stripe runs on along the
+    /// foot of the top bar, a station at its head, and its tail follows it in at the far end.
+    /// With a dialog open the station travels the dialog's own stripe, laying it anew.
+    fn line_change_overlay(&mut self, ctx: &Context, pal: &theme::Palette, now: f64) {
+        let Some(t0) = self.line_change else { return };
+        let t = ((now - t0) / 0.9) as f32;
+        let route: Option<(egui::Rect, bool)> = ctx.data(|d| d.get_temp(Id::new("line_route")));
+        let Some((route, dialog)) = route.filter(|_| t < 1.0) else {
+            self.line_change = None;
             return;
-        }
-        let screen = ctx.screen_rect();
-        let far = [screen.left_top(), screen.right_top(), screen.left_bottom(), screen.right_bottom()]
-            .iter()
-            .map(|c| c.distance(at))
-            .fold(0.0f32, f32::max);
-        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("theme_ripple")));
-        for (k, lag) in [(0, 0.0f32), (1, 0.12)] {
-            let tt = ((t - lag) / (1.0 - lag)).clamp(0.0, 1.0);
-            if tt <= 0.0 {
-                continue;
+        };
+        let end = route.right() - if dialog { 6.0 } else { 12.0 };
+        let at = |p: f32| egui::lerp(route.left()..=end, anim::ease_in_out(p.clamp(0.0, 1.0)));
+        let head = at(t / 0.65);
+        let y = route.center().y;
+        let color = theme::on_sign(pal).accent;
+        // The station lets go once it (and, on the top bar, the tail) is in.
+        let left = 1.0 - ((t - 0.85) / 0.15).clamp(0.0, 1.0);
+        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("line_change")));
+        if dialog {
+            // Track ahead of the station, the laid line behind it.
+            if t < 0.65 {
+                painter.rect_filled(route.with_min_x(head), 0.0, pal.border);
             }
-            let r = anim::ease_out_cubic(tt) * far;
-            let width: f32 = if k == 0 { 3.0 } else { 1.5 };
-            painter.circle_stroke(at, r, Stroke::new(width, anim::fade(pal.accent, 0.45 * (1.0 - tt))));
+        } else {
+            let tail = at((t - 0.3) / 0.65);
+            painter.line_segment([egui::pos2(tail, y), egui::pos2(head, y)], Stroke::new(3.0f32, anim::fade(color, left)));
         }
-        ctx.request_repaint();
+        let ground = if dialog { pal.surface } else { pal.bg };
+        painter.circle(egui::pos2(head, y), 5.0 * left, ground, Stroke::new(2.0 * left, color));
+        anim::request_frame(ctx);
     }
 }
 

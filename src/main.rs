@@ -130,7 +130,15 @@ fn main() -> eframe::Result<()> {
     }
     crate::perf::note("startup: main");
     let picked = std::time::Instant::now();
-    let (renderer, backends) = pick_renderer(stage);
+    // A forced choice that shows a black window reports no error: Shift held at start-up is
+    // the way back.
+    let mut chosen = engine.settings().graphics;
+    if chosen != model::GRAPHICS_AUTO && win32::shift_held() {
+        let mut s = engine.settings();
+        (s.graphics, chosen) = (model::GRAPHICS_AUTO, model::GRAPHICS_AUTO);
+        engine.update_settings(s);
+    }
+    let (renderer, backends) = pick_renderer(stage, chosen);
     crate::perf::note(&format!("startup: renderer {renderer:?} ({backends:?}) chosen in {:.0} ms", picked.elapsed().as_secs_f64() * 1000.0));
     let mut options = eframe::NativeOptions { viewport, renderer, ..Default::default() };
     // eframe's wgpu setup also enables OpenGL, and just probing it can crash a graphics driver
@@ -198,8 +206,9 @@ fn main() -> eframe::Result<()> {
 /// Stage 0: Vulkan when a real GPU has Vulkan drivers (what Downtrail is tuned on), otherwise
 /// Direct3D 12: GPUs without Vulkan drivers, and Windows' software renderer (WARP) on VMs,
 /// remote sessions and PCs without a GPU driver. Stage 1: Direct3D 12. Stage 2: OpenGL.
-/// `BYTERUSH_RENDERER=glow|vulkan|dx12` overrides the first try.
-fn pick_renderer(stage: u8) -> (eframe::Renderer, eframe::wgpu::Backends) {
+/// `BYTERUSH_RENDERER=glow|vulkan|dx12` overrides the first try, and so does the choice in
+/// Settings (`chosen`, a `GRAPHICS_*`); if that one can't start, the stages take over.
+fn pick_renderer(stage: u8, chosen: u8) -> (eframe::Renderer, eframe::wgpu::Backends) {
     use eframe::wgpu::{self, Backends, DeviceType};
     let (wgpu_r, glow_r) = (eframe::Renderer::Wgpu, eframe::Renderer::Glow);
     match (stage, std::env::var("BYTERUSH_RENDERER").as_deref()) {
@@ -212,6 +221,11 @@ fn pick_renderer(stage: u8) -> (eframe::Renderer, eframe::wgpu::Backends) {
     }
     if std::env::var_os("BYTERUSH_SOFTWARE").is_some() {
         return (wgpu_r, Backends::DX12);
+    }
+    match chosen {
+        model::GRAPHICS_DX12 => return (wgpu_r, Backends::DX12),
+        model::GRAPHICS_VULKAN => return (wgpu_r, Backends::VULKAN),
+        _ => {}
     }
     let adapters = |b: Backends| wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: b, ..Default::default() }).enumerate_adapters(b);
     if adapters(Backends::VULKAN).iter().any(|a| a.get_info().device_type != DeviceType::Cpu) {

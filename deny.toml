@@ -1,0 +1,11 @@
+# Known holes in the libraries the Windows app is built from, checked weekly by
+# .github/workflows/advisories.yml. To run it here: cargo deny check advisories
+
+[graph]
+# Only what goes into the Windows builds. Linux-only libraries are never shipped.
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+
+[advisories]
+# "Nobody looks after this library" is not a hole in it.
+unmaintained = "none"
+ignore = []

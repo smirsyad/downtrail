@@ -61,6 +61,8 @@ pub enum Stop {
     Scheduled(f32),
     /// A station of a queue's line, in its colour: solid while the queue runs.
     Line(Color32, bool),
+    /// A group's station, where its branch leaves the line: a ring and a dot in one colour.
+    Interchange(Color32),
 }
 
 impl Stop {
@@ -116,6 +118,10 @@ pub fn mark(p: &Painter, pal: &Palette, c: Pos2, r: f32, stop: Stop, back: Color
             if running {
                 p.circle_filled(c, r - ring - 1.2 * k, fade(col, alpha));
             }
+        }
+        Stop::Interchange(col) => {
+            p.circle_stroke(c, r - 1.5 * k, Stroke::new(3.0 * k.max(0.8), fade(col, alpha)));
+            p.circle_filled(c, 5.0 * k, fade(col, alpha));
         }
         Stop::Idle => {
             hollow(pal.text_faint);
@@ -200,6 +206,35 @@ pub fn mark_changing(p: &Painter, ctx: &egui::Context, id: egui::Id, pal: &Palet
         }
         None => mark(p, pal, c, r, stop, back, alpha),
     }
+}
+
+/// How far right of the line a group's branch runs.
+pub const BRANCH_DX: f32 = 36.0;
+
+/// A group's branch: it leaves the line under the station at `from` in an S curve, runs down
+/// the side and ends in a buffer stop at `end`. A branch still opening is cut off at `end`,
+/// the buffer stop riding on its tip.
+pub fn branch(from: Pos2, r: f32, end: f32, color: Color32) -> Vec<Shape> {
+    let start = from.y + r - 1.0;
+    if end <= start + 1.0 {
+        return Vec::new();
+    }
+    let (x0, x1, bend) = (from.x, from.x + BRANCH_DX, 20.0);
+    let points = [pos2(x0, start), pos2(x0, start + bend * 0.7), pos2(x1, start + bend * 0.3), pos2(x1, start + bend)];
+    let at = |t: f32| {
+        let u = 1.0 - t;
+        let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+        pos2((0..4).map(|i| w[i] * points[i].x).sum(), (0..4).map(|i| w[i] * points[i].y).sum())
+    };
+    let stroke = Stroke::new(2.0f32, color);
+    let mut path: Vec<Pos2> = (0..=16).map(|i| at(i as f32 / 16.0)).take_while(|q| q.y <= end).collect();
+    let tip = path.last().map_or(start, |q| q.y);
+    if end > start + bend && tip >= start + bend - 0.5 {
+        path.push(pos2(x1, end));
+    }
+    let Some(&last) = path.last() else { return Vec::new() };
+    let stop = Shape::line_segment([pos2(last.x - 7.0, last.y), pos2(last.x + 7.0, last.y)], Stroke::new(3.0f32, color));
+    vec![Shape::line(path, stroke), stop]
 }
 
 /// Whether a mark of radius `r` centred at height `y` fits inside `clip` without being cut.

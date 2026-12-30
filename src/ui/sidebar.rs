@@ -178,7 +178,7 @@ impl App {
                     for (i, v) in views.iter().enumerate() {
                         let filter = Filter::View(i as u16);
                         // While a view is open, its count is how many downloads it shows.
-                        let count = if self.filter == filter { cache.visible.len() } else { 0 };
+                        let count = if self.filter == filter { cache.visible_ids.len() } else { 0 };
                         let item = NavItem { filter, icon: Icon::Filter, label: &v.name, count, live: false, visible: true, tip: None, ring: None, sub: None, queue_toggle: None };
                         let r = self.nav_item(ui, pal, item, now);
                         track(r, filter, self);

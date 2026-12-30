@@ -21,6 +21,8 @@ use tokio::runtime::Handle;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod browsers;
+pub use browsers::{sources as browser_sources, BrowserSource};
 mod importers;
 pub use importers::{ImportList, SkipReason};
 mod mirrors;
@@ -1830,6 +1832,9 @@ impl Engine {
     pub fn start_background(&self) {
         self.0.rt.spawn(tick_loop(self.0.clone()));
         video::remove_old_cookie_files();
+        browsers::remove_old_copies();
+        // Installers from earlier updates. One that is running now is held by Windows and stays.
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join("Downtrail-update"));
         self.restart_integration();
         self.restart_phone();
     }
@@ -2041,6 +2046,7 @@ impl Engine {
             watch: false,
             watch_checked: 0,
             newer: None,
+            group: None,
         };
         let lookup = rec.checksum_lookup.then(|| (rec.url.clone(), rec.file_name.clone()));
         let found = rec.checksum.clone().zip(rec.checksum_source.clone());
@@ -2312,6 +2318,18 @@ impl Engine {
             item.touch();
             self.0.mark_dirty();
         }
+    }
+
+    /// Keeps these downloads as one group under `name`, or (with None) lets them go their own
+    /// ways again.
+    pub fn set_group(&self, ids: &[u64], name: Option<&str>) {
+        let group = name.zip(ids.iter().min()).map(|(name, &id)| GroupTag { id, name: name.to_string() });
+        for item in self.0.items.read().iter().filter(|i| ids.contains(&i.id)) {
+            item.rec.lock().group = group.clone();
+            item.touch();
+        }
+        self.0.mark_dirty();
+        self.0.repaint();
     }
 
     /// Whether a download waits its turn in a queue, so it can be moved within it: not one
@@ -5378,11 +5396,13 @@ async fn fetch_segment_ftp(inner: &Inner, item: &Item, idx: usize, token: &Cance
                 flush_part(item, idx, &file, &mut buf)?;
                 bail!("timed out");
             }
-            Ok(Err(e)) => {
+            // Many FTPS servers end the data without TLS's goodbye. It counts as the end: the
+            // size, or the server's word on the control connection, still has to agree.
+            Ok(Err(e)) if e.kind() != std::io::ErrorKind::UnexpectedEof => {
                 flush_part(item, idx, &file, &mut buf)?;
                 return Err(anyhow::Error::from(e).context("connection lost"));
             }
-            Ok(Ok(0)) => {
+            Ok(Err(_)) | Ok(Ok(0)) => {
                 flush_part(item, idx, &file, &mut buf)?;
                 break;
             }
@@ -5407,6 +5427,10 @@ async fn fetch_segment_ftp(inner: &Inner, item: &Item, idx: usize, token: &Cance
     // With no size to compare against, a dropped connection looks like the end of the file:
     // only the server can say it sent it all.
     if item.rec.lock().segments[idx].is_open() {
+        // An encrypted server may wait for our side of the goodbye before it says so.
+        use tokio::io::AsyncWriteExt;
+        let _ = tokio::time::timeout(Duration::from_secs(5), data.shutdown()).await;
+        drop(data);
         tokio::select! {
             r = control.transfer_done() => r.context("connection closed early")?,
             _ = token.cancelled() => bail!("cancelled"),

@@ -326,7 +326,7 @@ fn parse_xml(text: &str) -> Result<Node> {
         let mut n = Node { name: String::from_utf8_lossy(e.local_name().as_ref()).into_owned(), ..Default::default() };
         for a in e.attributes().flatten() {
             let key = String::from_utf8_lossy(a.key.local_name().as_ref()).into_owned();
-            if let Ok(v) = a.unescape_value() {
+            if let Ok(v) = a.normalized_value(quick_xml::XmlVersion::Implicit1_0) {
                 n.attrs.push((key, v.into_owned()));
             }
         }
@@ -348,8 +348,17 @@ fn parse_xml(text: &str) -> Result<Node> {
                 }
             }
             X::Text(t) => {
-                if let Ok(s) = t.unescape() {
+                if let Ok(s) = t.decode() {
                     stack.last_mut().unwrap().text.push_str(&s);
+                }
+            }
+            // "&amp;" and "&#38;" come on their own, between the pieces of text around them.
+            X::GeneralRef(r) => {
+                let text = &mut stack.last_mut().unwrap().text;
+                if let Ok(Some(c)) = r.resolve_char_ref() {
+                    text.push(c);
+                } else if let Some(s) = r.decode().ok().and_then(|name| quick_xml::escape::resolve_predefined_entity(&name)) {
+                    text.push_str(s);
                 }
             }
             X::Eof => break,

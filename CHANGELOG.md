@@ -1,6 +1,35 @@
 # Changelog
 
-## Unreleased
+## 0.6.3 (2026-12-30)
+
+The Android app and the browser extension are unchanged: this release carries the 0.6.2 APK and extension 0.1.18.
+
+### New
+- Task groups: links added together can stay together. The New download dialog has "Keep as one group" (on for two or more links) with a name. In the list a group is one row, with one stretch of its bar per file; open it and its files hang on a branch of the trail. Pause, resume or retry only the failed files from the group's row, or ungroup it from its menu.
+- Bring your downloads over from a browser: Settings → General finds the download list of Chrome, Edge, Brave, Vivaldi, Opera, Opera GX, Chromium and Firefox. Only that list is read, from a temporary copy that is deleted right after. Finished files still on the PC arrive as finished; cancelled and blocked downloads are left unticked.
+- The welcome card on a first run has a fourth step, Bring your downloads, which opens those imports.
+- Settings → Appearance → Graphics: choose what draws the window (Automatic, DirectX 12 or Vulkan). Holding Shift at start-up goes back to Automatic.
+- A finished download's row offers Show in folder beside Open when you point at it.
+- Encrypted FTP (FTPS): `ftps://` and `ftpes://` links download like `ftp://` ones, with the server's certificate checked and no falling back to plain FTP.
+
+### Changed
+- A failed download's row button is a retry arrow, so it no longer looks like a paused one.
+- The starfield behind the wordmark and on About draws on every refresh of the screen. It uses more of the processor while it runs; on battery it stays at 60 frames a second.
+- Changing the theme or accent now runs the wordmark's stripe along the foot of the top bar (in a dialog, a station runs its header stripe), instead of sending rings out from the pointer.
+- The browser integration indicator in the status bar is shorter: "Browser" beside its dot. The port and the extension's state are on hover.
+- A quieter status bar: the speed is faint while nothing downloads, retrying and failed downloads share one place, and there is one speed limit chip (queue limits on hover).
+
+### Fixed
+- Right-clicking one of a row's buttons, at the end of the row, opens the row's menu instead of doing nothing.
+- Right-clicking on the edge of an open menu no longer moves the highlight to the row behind it while the menu stays on another file.
+- The starfield no longer stutters on screens faster than 60 Hz.
+- The download list's scroll bar no longer resizes the window when you reach for it.
+- A video stream's manifest made to be slow to read can no longer tie up the app (updated the XML reader, RUSTSEC-2026-0194, and the JSON library).
+- The countdown before sleep or shutdown is silent when alert sounds are off, and during quiet hours.
+- Installers from earlier updates no longer stay in the Temp folder.
+- Making the window shorter no longer jumps a list you haven't scrolled to the bottom.
+- Dialogs no longer look soft for a moment after opening and then snap sharp.
+- A long error in the status bar no longer runs over the speed in a small window.
 
 ## 0.6.2 (2026-12-30)
 

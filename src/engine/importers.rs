@@ -3,6 +3,7 @@
 //! only web and FTP links are taken, names are cleaned, options that run programs or send
 //! cookies are ignored, and nothing is ever written where the file says.
 
+use super::browsers;
 use super::*;
 use std::collections::HashSet;
 use std::path::{Component, Path, Prefix};
@@ -28,6 +29,10 @@ pub struct ImportEntry {
     pub unfinished: bool,
     /// The link is already on Downtrail's list.
     pub listed: bool,
+    /// The list says it finished, but the file isn't there any more.
+    pub gone: bool,
+    /// Cancelled, or blocked as dangerous, where it came from.
+    pub stopped: bool,
 }
 
 /// Why a line was left out.
@@ -74,7 +79,7 @@ impl ImportList {
 fn supported(link: &str) -> Option<&str> {
     let link = link.trim();
     let url = url::Url::parse(link).ok()?;
-    (matches!(url.scheme(), "http" | "https" | "ftp" | "ftps") && url.host_str().is_some_and(|h| !h.is_empty())).then_some(link)
+    (matches!(url.scheme(), "http" | "https" | "ftp" | "ftps" | "ftpes") &&url.host_str().is_some_and(|h| !h.is_empty())).then_some(link)
 }
 
 /// Only a full path on a drive of this PC: a network path would be contacted just by being
@@ -256,6 +261,39 @@ fn parse_gopeed(bytes: &[u8]) -> Option<ImportList> {
     Some(list)
 }
 
+/// What a browser remembers, given newest first, as a list with the oldest first.
+fn from_browser(found: Vec<browsers::BrowserDownload>) -> ImportList {
+    let mut list = ImportList::default();
+    let mut seen = HashSet::new();
+    let mut sizes = std::collections::HashMap::new();
+    for (at, d) in found.into_iter().enumerate() {
+        let path = Path::new(&d.target);
+        let mut entry = ImportEntry {
+            name: clean_name(&d.target),
+            dir: path.parent().and_then(|p| local_dir(&p.to_string_lossy())),
+            unfinished: !d.complete,
+            stopped: d.stopped,
+            ..Default::default()
+        };
+        if supported(&d.page).is_some() {
+            header(&mut entry, "Referer", &util::without_password(&d.page));
+        }
+        // Newest first: the size that goes with a repeated link is the one that was kept.
+        sizes.entry(d.url.trim().to_string()).or_insert(d.size);
+        take(&mut list, &mut seen, at + 1, entry, &d.url, true);
+    }
+    list.entries.reverse();
+    // A file of another size has been replaced since: not the download any more.
+    for e in &mut list.entries {
+        let size = sizes.get(&e.url).copied().unwrap_or(0);
+        if !e.unfinished {
+            e.done = finished_file(e).filter(|p| size == 0 || std::fs::metadata(p).is_ok_and(|m| m.len() == size));
+            e.gone = e.done.is_none();
+        }
+    }
+    list
+}
+
 /// Reads the text of a list. Looks at nothing outside it.
 pub fn parse_list(text: &str) -> ImportList {
     if let Some(list) = parse_json(text) {
@@ -403,6 +441,16 @@ impl Engine {
         Ok(list)
     }
 
+    /// Reads the download list of one browser profile.
+    pub fn read_browser(&self, source: &browsers::BrowserSource) -> Result<ImportList> {
+        let mut list = from_browser(browsers::read(source)?);
+        let known = self.known_links();
+        for e in &mut list.entries {
+            e.listed = known.contains(&util::without_password(&e.url));
+        }
+        Ok(list)
+    }
+
     fn known_links(&self) -> HashSet<String> {
         self.0.items.read().iter().map(|i| util::without_password(&i.rec.lock().url)).collect()
     }
@@ -492,6 +540,7 @@ impl Engine {
                     watch: false,
                     watch_checked: 0,
                     newer: None,
+                    group: None,
                 };
                 items.push(Item::new(rec));
                 added += 1;
@@ -623,6 +672,36 @@ mod tests {
         assert_eq!(list.entries[1].name, None);
         assert_eq!(list.entries[2].name.as_deref(), Some("_NUL"));
         assert!(list.entries.iter().all(|e| e.dir.is_none() && e.headers.is_empty()));
+    }
+
+    #[test]
+    fn a_browsers_finished_and_vanished_downloads_are_told_apart() {
+        let dir = folder("browser");
+        std::fs::write(dir.join("there.bin"), b"12345678").unwrap();
+        std::fs::write(dir.join("replaced.bin"), b"other").unwrap();
+        let one = |url: &str, name: &str, complete| browsers::BrowserDownload {
+            url: url.into(),
+            target: dir.join(name).display().to_string(),
+            complete,
+            stopped: url.ends_with("/half"),
+            // An older copy of the same link had another size.
+            size: if name == "older-copy.bin" { 99 } else { 8 },
+            page: "http://user:secret@a/page".into(),
+        };
+        let list = from_browser(vec![
+            one("http://a/there", "there.bin", true),
+            one("http://a/gone", "gone.bin", true),
+            one("http://a/replaced", "replaced.bin", true),
+            one("http://a/half", "half.bin", false),
+            one("blob:http://a/1234", "x.bin", true),
+            one("http://a/there", "older-copy.bin", true),
+        ]);
+        let got: Vec<_> = list.entries.iter().map(|e| (e.url.rsplit('/').next().unwrap(), e.done.is_some(), e.gone, e.unfinished)).collect();
+        assert_eq!(got, [("half", false, false, true), ("replaced", false, true, false), ("gone", false, true, false), ("there", true, false, false)]);
+        assert_eq!(list.skipped.len(), 2);
+        assert_eq!(list.entries.iter().map(|e| e.stopped).collect::<Vec<_>>(), [true, false, false, false]);
+        assert!(!list.entries[0].headers[0].1.contains("secret"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

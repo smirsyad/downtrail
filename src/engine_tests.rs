@@ -2045,6 +2045,13 @@ fn walk(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
 /// A small FTP server: anonymous login, SIZE, REST (unless `no_rest`), EPSV/PASV, RETR of
 /// `/files/data.bin`. Each data transfer streams from the REST offset.
 async fn serve_ftp(data: Arc<Vec<u8>>, no_rest: bool) -> u16 {
+    serve_ftp_as(data, no_rest, crate::ftp::Security::Plain, None).await
+}
+
+/// `serve_ftp`, speaking FTPS the way `security` says, with `tls` as its certificate. Without
+/// one it refuses AUTH TLS, like a server that has no encryption.
+async fn serve_ftp_as(data: Arc<Vec<u8>>, no_rest: bool, security: crate::ftp::Security, tls: Option<tokio_rustls::TlsAcceptor>) -> u16 {
+    use crate::ftp::{Security, Stream};
     use tokio::io::{AsyncBufReadExt, BufReader};
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
@@ -2052,21 +2059,45 @@ async fn serve_ftp(data: Arc<Vec<u8>>, no_rest: bool) -> u16 {
         loop {
             let Ok((s, _)) = l.accept().await else { return };
             let data = data.clone();
+            let tls = tls.clone();
             tokio::spawn(async move {
-                let (r, mut w) = s.into_split();
-                let mut r = BufReader::new(r);
-                let _ = w.write_all(b"220 test server\r\n").await;
+                let mut s: Stream = Box::new(s);
+                if security == Security::Implicit {
+                    let Ok(t) = tls.as_ref().unwrap().accept(s).await else { return };
+                    s = Box::new(t);
+                }
+                let mut io = BufReader::new(s);
+                let _ = io.write_all(b"220 test server\r\n").await;
+                let _ = io.flush().await;
                 let mut offset = 0u64;
                 let mut pasv: Option<TcpListener> = None;
+                let mut private = false;
                 let mut line = String::new();
                 loop {
                     line.clear();
-                    if r.read_line(&mut line).await.unwrap_or(0) == 0 {
+                    if io.read_line(&mut line).await.unwrap_or(0) == 0 {
                         return;
                     }
                     let cmd = line.trim_end().to_string();
                     let (verb, arg) = cmd.split_once(' ').unwrap_or((cmd.as_str(), ""));
                     let reply = match verb.to_uppercase().as_str() {
+                        "AUTH" if security == Security::Explicit => match &tls {
+                            Some(tls) => {
+                                let _ = io.write_all(b"234 go ahead\r\n").await;
+                                let _ = io.flush().await;
+                                let Ok(t) = tls.accept(io.into_inner()).await else { return };
+                                io = BufReader::new(Box::new(t) as Stream);
+                                continue;
+                            }
+                            None => "502 no encryption here".to_string(),
+                        },
+                        // A password over a connection that should be encrypted by now.
+                        "PASS" if security != Security::Plain && tls.is_none() => return,
+                        "PBSZ" => "200 ok".to_string(),
+                        "PROT" => {
+                            private = arg == "P";
+                            "200 ok".to_string()
+                        }
                         "USER" => "331 password please".to_string(),
                         "PASS" => "230-welcome\r\n230 logged in".to_string(),
                         "TYPE" => "200 binary".to_string(),
@@ -2086,15 +2117,23 @@ async fn serve_ftp(data: Arc<Vec<u8>>, no_rest: bool) -> u16 {
                         }
                         "RETR" => {
                             let Some(pl) = pasv.take() else { return };
-                            let _ = w.write_all(b"150 sending\r\n").await;
-                            let Ok((mut d, _)) = pl.accept().await else { return };
+                            let _ = io.write_all(b"150 sending\r\n").await;
+                            let _ = io.flush().await;
+                            let Ok((d, _)) = pl.accept().await else { return };
+                            let mut d: Stream = Box::new(d);
+                            if private {
+                                let Ok(t) = tls.as_ref().unwrap().accept(d).await else { return };
+                                d = Box::new(t);
+                            }
                             let start = offset as usize;
                             offset = 0;
                             // Gives up half-way, and says so only on the control connection.
                             if arg == "/files/cut.bin" {
                                 let _ = d.write_all(&data[..data.len() / 2]).await;
+                                let _ = d.flush().await;
                                 drop(d);
-                                let _ = w.write_all(b"426 transfer aborted\r\n").await;
+                                let _ = io.write_all(b"426 transfer aborted\r\n").await;
+                                let _ = io.flush().await;
                                 continue;
                             }
                             for c in data[start.min(data.len())..].chunks(16 * 1024) {
@@ -2102,16 +2141,19 @@ async fn serve_ftp(data: Arc<Vec<u8>>, no_rest: bool) -> u16 {
                                     break;
                                 }
                             }
+                            // Dropped without TLS's goodbye, as many real servers do.
+                            let _ = d.flush().await;
                             drop(d);
                             "226 done".to_string()
                         }
                         "QUIT" => {
-                            let _ = w.write_all(b"221 bye\r\n").await;
+                            let _ = io.write_all(b"221 bye\r\n").await;
+                            let _ = io.flush().await;
                             return;
                         }
                         _ => "502 not implemented".to_string(),
                     };
-                    if w.write_all(format!("{reply}\r\n").as_bytes()).await.is_err() {
+                    if io.write_all(format!("{reply}\r\n").as_bytes()).await.is_err() || io.flush().await.is_err() {
                         return;
                     }
                 }
@@ -2134,6 +2176,58 @@ fn ftp_download_with_several_connections_is_byte_exact() {
     let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
     assert!(rec.total_size == Some(data.len() as u64));
     assert_eq!(std::fs::read(rec.path()).unwrap(), *data);
+}
+
+/// A server certificate for 127.0.0.1, and itself, to trust or not.
+fn ftps_certificate() -> (tokio_rustls::TlsAcceptor, tokio_rustls::rustls::pki_types::CertificateDer<'static>) {
+    use tokio_rustls::rustls::{self, pki_types::PrivateKeyDer};
+    let made = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
+    let cert = made.cert.der().clone();
+    let key = PrivateKeyDer::try_from(made.signing_key.serialize_der()).unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.clone()], key)
+        .unwrap();
+    (tokio_rustls::TlsAcceptor::from(Arc::new(config)), cert)
+}
+
+#[test]
+fn ftps_downloads_both_ways_are_byte_exact() {
+    use crate::ftp::Security;
+    let e = env("ftps");
+    let data = Arc::new(pattern(5 * 1024 * 1024 + 123));
+    let (tls, cert) = ftps_certificate();
+    crate::ftp::TEST_ROOTS.lock().push(cert);
+    for (scheme, security, name) in [("ftpes", Security::Explicit, "explicit"), ("ftps", Security::Implicit, "implicit")] {
+        let port = e.rt.block_on(serve_ftp_as(data.clone(), false, security, Some(tls.clone())));
+        let url = format!("{scheme}://127.0.0.1:{port}/files/data.bin");
+        let info = e.rt.block_on(probe(e.engine.0.part_client(), &url, &Vec::new())).unwrap();
+        assert_eq!((info.size, info.resumable), (Some(data.len() as u64), true), "{name}");
+        let id = add_to(&e, url, None);
+        e.engine.start(id);
+        let rec = wait(&e, id, 30, |i| i.rec.lock().status == Status::Completed);
+        assert_eq!(std::fs::read(rec.path()).unwrap(), *data, "{name}");
+    }
+}
+
+#[test]
+fn ftps_refuses_an_unknown_certificate_and_never_falls_back_to_plain() {
+    use crate::ftp::Security;
+    let e = env("ftps_refused");
+    let data = Arc::new(pattern(1000));
+    // Signed by nobody the app knows.
+    let (tls, _) = ftps_certificate();
+    let port = e.rt.block_on(serve_ftp_as(data.clone(), false, Security::Explicit, Some(tls)));
+    let u = crate::ftp::parse(&format!("ftpes://127.0.0.1:{port}/files/data.bin")).unwrap();
+    let error = format!("{:#}", e.rt.block_on(crate::ftp::probe(&u)).unwrap_err());
+    assert!(error.contains("secure connection"), "{error}");
+    // No encryption on offer: nothing is sent after the refusal (the server would hang up on PASS).
+    let port = e.rt.block_on(serve_ftp_as(data, false, Security::Explicit, None));
+    let u = crate::ftp::parse(&format!("ftpes://127.0.0.1:{port}/files/data.bin")).unwrap();
+    let error = format!("{:#}", e.rt.block_on(crate::ftp::probe(&u)).unwrap_err());
+    assert!(error.contains("502"), "{error}");
 }
 
 #[test]
@@ -3415,6 +3509,21 @@ fn dash_periods_are_joined_or_refused_never_cut() {
 }
 
 #[test]
+fn dash_links_keep_their_ampersands() {
+    let base = url::Url::parse("http://x/v.mpd").unwrap();
+    let outer = "<MPD mediaPresentationDuration=\"PT4S\"><Period><AdaptationSet mimeType=\"video/mp4\">\
+        <Representation id=\"v\" bandwidth=\"1\" height=\"360\"><SegmentTemplate media=\"s$Number$.m4s?a=1&amp;b=2\" duration=\"4\"/>\
+        </Representation></AdaptationSet></Period></MPD>";
+    let dash = streams::parse_mpd(outer, &base).unwrap();
+    assert_eq!(dash.reps[0].media.pieces[0].url, "http://x/s1.m4s?a=1&b=2");
+    let file = "<MPD mediaPresentationDuration=\"PT4S\"><Period><AdaptationSet mimeType=\"video/mp4\">\
+        <Representation id=\"v\" bandwidth=\"1\" height=\"360\"><BaseURL>v.mp4?k=1&amp;t=2&#38;u=3&#x26;e=4</BaseURL>\
+        </Representation></AdaptationSet></Period></MPD>";
+    let dash = streams::parse_mpd(file, &base).unwrap();
+    assert_eq!(dash.reps[0].media.pieces[0].url, "http://x/v.mp4?k=1&t=2&u=3&e=4");
+}
+
+#[test]
 fn a_stop_after_midnight_belongs_to_the_day_before() {
     let mut s = crate::model::Schedule { enabled: true, start_h: 22, stop_enabled: true, stop_h: 6, ..Default::default() };
     s.days = [true, false, false, false, false, false, false]; // Monday only
@@ -3915,6 +4024,40 @@ fn phone_post(path: &str, token: &str, body: serde_json::Value) -> String {
 fn paired_token(e: &Env, port: u16, tls: &tokio_rustls::TlsConnector) -> String {
     let (code, _) = pairing_code(e);
     phone_ask(e, port, tls, phone_pair(&code)).1["token"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_group_is_kept_with_its_downloads_and_can_be_undone() {
+    let e = env("task_group");
+    let add = |name: &str| {
+        e.engine.add(AddOptions {
+            after: 0,
+            checksum: None,
+            checksum_source: None,
+            find_checksum: false,
+            overwrite: false,
+            url: format!("http://127.0.0.1:9/{name}"),
+            file_name: None,
+            save_dir: e.dir.clone(),
+            connections: 1,
+            queue_id: None,
+            start: false,
+            size_hint: None,
+            resumable_hint: false,
+            headers: Vec::new(),
+        })
+    };
+    let ids = [add("a.bin"), add("b.bin")];
+    let groups = |engine: &Engine| engine.items().iter().map(|i| i.rec.lock().group.clone()).collect::<Vec<_>>();
+    e.engine.set_group(&ids, Some("Photos"));
+    let tag = Some(crate::model::GroupTag { id: ids[0], name: "Photos".into() });
+    assert_eq!(groups(&e.engine), [tag.clone(), tag.clone()]);
+    // It is saved with the downloads.
+    e.engine.shutdown();
+    let again = Engine::with_data_file(e.rt.handle().clone(), e.dir.join("state.json"));
+    assert_eq!(groups(&again), [tag.clone(), tag]);
+    e.engine.set_group(&ids, None);
+    assert_eq!(groups(&e.engine), [None, None]);
 }
 
 #[test]

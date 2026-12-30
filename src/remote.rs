@@ -577,7 +577,7 @@ impl Engine {
         }
         let url = body["url"].as_str().unwrap_or("").trim().to_string();
         // The parsed scheme is lower case, whatever was typed ("HTTPS://").
-        let web = url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "ftp"));
+        let web = url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "ftp" | "ftps" | "ftpes"));
         if !web || url.len() > MAX_LINK || url.chars().any(|c| c.is_control() || c == ' ') {
             return Err(("400 Bad Request", "not a link this can download"));
         }

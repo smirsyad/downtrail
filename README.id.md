@@ -9,24 +9,24 @@
 
 ## Unduh
 
-Downtrail 0.6.2 untuk Windows 10 dan 11. Tombol di bawah untuk PC x64; untuk ARM64 tersedia [installer](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-setup-arm64.exe) dan [zip portabel](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-windows-arm64.zip). Versi ARM64 belum diuji pada perangkat keras ARM.
+Downtrail 0.6.3 untuk Windows 10 dan 11. Tombol di bawah untuk PC x64; untuk ARM64 tersedia [installer](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.3-setup-arm64.exe) dan [zip portabel](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.3-windows-arm64.zip). Versi ARM64 belum diuji pada perangkat keras ARM.
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-setup-x64.exe">Penginstal</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.3-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.3-setup-x64.exe">Penginstal</a></b><br>
       <sub>8,7 MB. Menambahkan Downtrail ke menu Start dan Kirim ke. Memperbarui diri lewat Pengaturan → Tentang.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-windows-x64.zip">Zip portabel</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.3-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.3-windows-x64.zip">Zip portabel</a></b><br>
       <sub>9,8 MB. Tanpa pemasangan: ekstrak lalu jalankan Downtrail.exe. Untuk flashdisk, tambahkan file kosong bernama <code>portable</code> di sebelahnya.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Add-on Firefox</a></b><br>
-      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/downtrail-extension-chrome-0.1.18.zip">zip ekstensi</a> (<a href="#pasang-tanpa-paket">cara memasang</a>).</sub>
+      <sub>Dari Firefox Add-ons. Untuk Chrome, Edge, dan peramban Chromium lainnya, ambil <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.18.zip">zip ekstensi</a> (<a href="#pasang-tanpa-paket">cara memasang</a>).</sub>
     </td>
   </tr>
 </table>
@@ -58,7 +58,7 @@ scoop install downtrail
 - **Menemukan PC lagi.** Jika router memberi PC alamat baru, aplikasi menemukannya kembali tanpa perlu dipasangkan ulang. Ubin Setelan Cepat menjeda PC selama satu jam.
 - **Tetap di rumah.** Dipasangkan lewat kode QR, terenkripsi, di jaringan Anda sendiri. Tanpa akun dan tanpa server. Di PC, sebuah ponsel bisa diatur hanya untuk memantau.
 
-<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-android.apk"><b>Unduh APK Android</b></a> (1,8 MB, Android 8 atau lebih baru) · <a href="#android-app">Siapkan dalam tiga langkah</a></p>
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.2-android.apk"><b>Unduh APK Android</b></a> (1,8 MB, Android 8 atau lebih baru) · <a href="#android-app">Siapkan dalam tiga langkah</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -72,8 +72,8 @@ scoop install downtrail
 - **Antrean dan penjadwal.** Antrean sebanyak yang Anda mau dengan jam masing-masing, batas kecepatan per antrean atau per unduhan, batas untuk jam tertentu, dan waktu mulai untuk satu unduhan.
 - **Memeriksa hasil unduhan.** Menemukan checksum yang dipublikasikan situs dan memverifikasi berkas. Pemindaian Microsoft Defender opsional, serta Mark of the Web agar SmartScreen tetap memeriksanya.
 - **Terbaca sekilas.** Garis di sisi daftar menunjukkan apa yang sedang dilakukan tiap unduhan: memeriksa atau mengekstrak, menunggu untuk mencoba lagi, menghitung mundur ke waktu mulai, atau berjalan di luar tampilan. Yang selesai menampilkan lama waktu dan kecepatan rata-rata. Suara singkat memberi tahu apa yang terjadi: unduhan atau antrean selesai, ada yang gagal, ada berkas yang tidak aman; semuanya bisa dimatikan.
-- **Membawa daftar Anda.** Impor dari berkas sesi aria2 atau Motrix, berkas ekspor IDM, basis data Gopeed, JSON yang disalin dari AB Download Manager, atau berkas teks berisi tautan. Anda memilih yang ditambahkan, dan semuanya masuk dalam keadaan dijeda.
-- **Sesuai kebutuhan Anda.** Aturan penyortiran menaruh berkas ke folder menurut namanya, unduhan dapat lewat proxy HTTP atau SOCKS5, dan riwayat membantu menemukan serta mengunduh lagi yang sudah dihapus.
+- **Membawa daftar Anda.** Impor dari berkas sesi aria2 atau Motrix, berkas ekspor IDM, basis data Gopeed, JSON yang disalin dari AB Download Manager, berkas teks berisi tautan, atau daftar unduhan peramban Anda. Anda memilih yang ditambahkan; yang sudah selesai masuk sebagai selesai, sisanya dijeda.
+- **Sesuai kebutuhan Anda.** Aturan penyortiran menaruh berkas ke folder menurut namanya, unduhan dapat lewat proxy HTTP atau SOCKS5, dan riwayat membantu menemukan serta mengunduh lagi yang sudah dihapus. Tautan yang ditambahkan bersamaan bisa disatukan sebagai grup bernama dalam satu baris, dan tautan `ftps://` bekerja seperti `ftp://`, tetapi terenkripsi.
 - **Tidak kehilangan jejak.** Pencarian menemukan unduhan lewat judul halaman asalnya, dan dapat membuka halaman itu lagi. Berkas rilis GitHub bisa dipantau, dengan pemberitahuan saat versi baru terbit.
 - **Kendali dari ponsel.** Downtrail untuk Android menampilkan unduhan di PC secara langsung, menjeda dan melanjutkannya, serta mengirim tautan ke PC lewat jaringan Anda sendiri.
 
@@ -137,7 +137,7 @@ Semua fitur tercantum di [Fitur](docs/features.id.md).
 
 Downtrail untuk Android menampilkan dan mengendalikan unduhan di PC Anda. Aplikasi ini tidak mengunduh apa pun ke ponsel.
 
-1. Unduh [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-android.apk) di ponsel lalu buka. Android akan meminta izin untuk memasang dari peramban Anda. Memerlukan Android 8 atau lebih baru.
+1. Unduh [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/Downtrail-0.6.2-android.apk) di ponsel lalu buka. Android akan meminta izin untuk memasang dari peramban Anda. Memerlukan Android 8 atau lebih baru.
 2. Di PC, nyalakan **Pengaturan → Integrasi browser → Kendalikan dari ponsel** lalu pilih **Pasangkan ponsel**. Jika Windows Firewall bertanya, izinkan Downtrail di jaringan privat.
 3. Di aplikasi, pindai kode QR. Ponsel harus berada di jaringan yang sama dengan PC.
 
@@ -156,7 +156,7 @@ Folder [extension/](extension) berisi ekstensi Manifest V3 untuk Chrome, Edge, B
 **Chrome / Edge / Brave**
 1. Buka `chrome://extensions` (atau `edge://extensions`).
 2. Aktifkan **Mode pengembang**.
-3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/downtrail-extension-chrome-0.1.18.zip) dari rilis, atau pakai folder `extension` dari repositori.
+3. Klik **Muat yang belum dikemas** lalu pilih foldernya: ekstrak dulu [zip ekstensi](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.18.zip) dari rilis, atau pakai folder `extension` dari repositori.
 4. Sematkan ikon Downtrail di bilah alat.
 
 **Firefox**

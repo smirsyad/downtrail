@@ -170,9 +170,19 @@ impl Segment {
     }
 }
 
+/// Downloads added together and kept as one row in the list. The id is the lowest download id
+/// of those it was made from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupTag {
+    pub id: u64,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DownloadRecord {
     pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<GroupTag>,
     pub url: String,
     pub file_name: String,
     pub save_dir: PathBuf,
@@ -897,6 +907,8 @@ pub struct Settings {
     pub attention_sound: bool,
     /// How loud both are: 0 low, 1 middle, 2 high.
     pub sound_level: u8,
+    /// What draws the window (`GRAPHICS_*`). Read once, when the app starts.
+    pub graphics: u8,
     /// Which of those alerts stay silent (`ALERT_*` bits).
     pub quiet_alerts: u8,
     /// Both sounds came on by default in 0.6.2, for people updating too: false in a file saved
@@ -1034,6 +1046,11 @@ pub const MAX_LIMIT_WINDOWS: usize = 4;
 
 /// The alerts that can each be silenced, in the order Settings lists them.
 pub const ALERT_FAILED: u8 = 1;
+
+/// What draws the window: the app's own pick, or one forced by the user.
+pub const GRAPHICS_AUTO: u8 = 0;
+pub const GRAPHICS_DX12: u8 = 1;
+pub const GRAPHICS_VULKAN: u8 = 2;
 pub const ALERT_THREAT: u8 = 2;
 pub const ALERT_CHECKSUM: u8 = 4;
 pub const ALERT_DISK: u8 = 8;
@@ -1159,6 +1176,7 @@ impl Default for Settings {
             finish_sound: true,
             attention_sound: true,
             sound_level: 1,
+            graphics: GRAPHICS_AUTO,
             quiet_alerts: 0,
             sounds_introduced: true,
             last_version: String::new(),

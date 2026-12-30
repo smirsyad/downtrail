@@ -71,6 +71,13 @@ pub fn sync_after_done() {
     });
 }
 
+/// Whether alerts may be heard now: the alert sounds are on and it isn't quiet hours.
+static MAY_SOUND: std::sync::OnceLock<Box<dyn Fn() -> bool + Send + Sync>> = std::sync::OnceLock::new();
+
+pub fn set_may_sound(f: impl Fn() -> bool + Send + Sync + 'static) {
+    let _ = MAY_SOUND.set(Box::new(f));
+}
+
 /// Called with every transfer status: starts the 30-second countdown when the last download
 /// finishes. The countdown cancels if the choice changes or a download starts again.
 fn after_done_tick(active: usize) {
@@ -91,11 +98,14 @@ fn after_done_tick(active: usize) {
         3 => tr("power.hibernate_soon"),
         _ => tr("power.sleep_soon"),
     };
-    // Stays up for the whole countdown, with a sound: there is something to cancel.
-    if crate::popup::available() {
+    // Stays up for the whole countdown, with a sound (unless alerts are off): there is
+    // something to cancel.
+    let sound = MAY_SOUND.get().is_none_or(|may| may());
+    if sound && crate::popup::available() {
         crate::sound::for_event(crate::sound::Tone::Failed);
     }
-    crate::notify::own_sound(false);
+    // Where Windows shows it instead, its own sound plays, or none.
+    crate::notify::own_sound(!sound);
     crate::notify::show_lasting(crate::notify::Kind::Info, title.into(), tr("power.cancel_hint").into(), 30.0);
     std::thread::spawn(move || {
         for _ in 0..30 {

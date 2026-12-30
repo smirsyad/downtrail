@@ -80,7 +80,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>, cwd: &Path) -> Result<Cli
 /// A link given on its own, in any case ("HTTPS://" as some programs write it).
 fn is_link(arg: &str) -> bool {
     let lower = arg.to_ascii_lowercase();
-    ["http://", "https://", "ftp://"].iter().any(|scheme| lower.starts_with(scheme))
+    ["http://", "https://", "ftp://", "ftps://", "ftpes://"].iter().any(|scheme| lower.starts_with(scheme))
 }
 
 /// Kept beside the download list. The running app only takes `CliAdd` from a request that

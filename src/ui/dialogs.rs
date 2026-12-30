@@ -40,7 +40,10 @@ fn sign_header(ui: &mut Ui, pal: &Palette, id: Id, icon: widgets::Icon, title: &
     let band = Rect::from_min_size(rect.min, vec2(width, HEAD_H));
     let p = ui.painter();
     p.rect_filled(band, egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }, SIGN_BAND);
-    p.rect_filled(Rect::from_min_max(pos2(rect.left(), band.bottom()), rect.max), 0.0, super::theme::on_sign(pal).accent);
+    let stripe = Rect::from_min_max(pos2(rect.left(), band.bottom()), rect.max);
+    p.rect_filled(stripe, 0.0, super::theme::on_sign(pal).accent);
+    ui.ctx().data_mut(|d| d.insert_temp(Id::new("line_route"), (stripe, true)));
+    let p = ui.painter();
     widgets::paint_icon(p, pos2(band.left() + 24.0, band.center().y), 18.0, icon, Color32::WHITE);
     p.vline(band.left() + 48.0, band.y_range(), Stroke::new(2.0f32, SIGN_RULE));
     let title_w = (width - 48.0 - 49.0 - 30.0).max(40.0);
@@ -80,7 +83,9 @@ pub fn modal(
     ctx.data_mut(|d| {
         d.get_temp_mut_or_insert_with(id.with("t"), || 0.0f32);
     });
-    let t = anim::bool_anim(ctx, id.with("t"), open, 13.0);
+    // Timed, not an exponential approach: that spent its last third of a second a fraction of a
+    // pixel off, text soft, and then snapped sharp.
+    let t = anim::timed_toggle(ctx, id.with("t"), open, 0.2);
     let origin_id = id.with("origin");
     if !open && t <= 0.003 {
         ctx.data_mut(|d| d.remove::<Option<egui::Pos2>>(origin_id));
@@ -143,10 +148,9 @@ pub fn modal(
         Some(o) if anim::enabled() => (0.55 + 0.45 * ease, (o - rect.center()) * (1.0 - ease)),
         _ => (0.93 + 0.07 * ease, egui::Vec2::ZERO),
     };
-    ctx.set_transform_layer(
-        area.response.layer_id,
-        TSTransform::new(rect.center().to_vec2() * (1.0 - s) + shift, s),
-    );
+    // Open, it is exactly where it was laid out: nothing left over from the arithmetic.
+    let transform = if t >= 1.0 { TSTransform::IDENTITY } else { TSTransform::new(rect.center().to_vec2() * (1.0 - s) + shift, s) };
+    ctx.set_transform_layer(area.response.layer_id, transform);
     // Centring can leave the dialog on a half pixel, where boxes and text round different ways
     // and a label ends up a pixel off its box. Move its anchor so it is laid out on whole pixels.
     let ppp = ctx.pixels_per_point();
@@ -231,7 +235,7 @@ fn group(ui: &mut Ui, pal: &Palette, text: &str) {
 const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
 const FIREFOX_ADDON_URL: &str = "https://addons.mozilla.org/firefox/addon/downtrail/";
 /// The newest browser extension that goes with this release (bump it with extension/manifest.json).
-const LATEST_EXTENSION: &str = "0.1.17";
+const LATEST_EXTENSION: &str = "0.1.18";
 
 /// Whether version `a` ("0.1.8") is older than `b` ("0.1.9"), compared number by number.
 fn version_older(a: &str, b: &str) -> bool {
@@ -599,6 +603,8 @@ pub struct AddRequest {
     pub media: Option<MediaPick>,
     /// The title of the page the links were on (empty: not known).
     pub page_title: String,
+    /// Several links kept as one group, with this name.
+    pub group: Option<String>,
 }
 
 /// What was picked for a stream (HLS or DASH) or a video-site page.
@@ -662,6 +668,9 @@ pub struct AddDialog {
     /// The user emptied the filled-in checksum: don't fill or look again.
     checksum_cleared: bool,
     overwrite: bool,
+    /// Several links become one group in the list, under this name (empty: the suggested one).
+    group_on: bool,
+    group_name: String,
     /// Several links from a page: the checksum it showed for each (link → hash).
     page_checksums: std::collections::HashMap<String, String>,
     page_title: String,
@@ -893,6 +902,8 @@ impl AddDialog {
             titles: std::collections::HashMap::new(),
             want_video_settings: false,
             want_more_videos: false,
+            group_on: true,
+            group_name: String::new(),
             urls: text,
         }
     }
@@ -1152,6 +1163,24 @@ impl AddDialog {
         }
     }
 
+    /// What a group of these links is called unless the user says otherwise: the page they
+    /// were on, the archive they come out of, or what their file names share.
+    fn suggested_group(&self, urls: &[String]) -> String {
+        if !self.page_title.trim().is_empty() {
+            return self.page_title.trim().chars().take(80).collect();
+        }
+        if !self.zip_jobs.is_empty() {
+            return util::filename_from_url(&self.zip_url).unwrap_or_default();
+        }
+        let names: Vec<String> = urls
+            .iter()
+            .filter_map(|u| self.titles.get(u).map(|(t, _)| t.clone()).or_else(|| util::filename_from_url(u)))
+            .map(|n| n.rsplit_once('.').map_or(n.clone(), |(stem, _)| stem.to_string()))
+            .collect();
+        let host = urls.first().and_then(|u| reqwest::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+        super::groups::suggest_name(&names, &host)
+    }
+
     /// The file name for a video: its title, ending in the type it will most likely have.
     fn video_file_name(title: &str, choice: StreamChoice) -> String {
         let ext = if choice == StreamChoice::AudioOnly { "m4a" } else { "mp4" };
@@ -1190,7 +1219,12 @@ impl AddDialog {
             _ if urls.len() > 1 => self.template_names(urls),
             _ => Vec::new(),
         };
+        let group = (urls.len() > 1 && self.group_on).then(|| match self.group_name.trim() {
+            "" => self.suggested_group(urls),
+            name => name.to_string(),
+        });
         AddResult::Add(AddRequest {
+            group,
             dir_picked: self.dir_picked,
             start_at,
             silent: false,
@@ -1664,6 +1698,21 @@ if link(ui, pal, tr("add.rule_off")).clicked() {
                     }
                 });
             }
+            // Several links can stay together in the list.
+            let many = urls.len() > 1;
+            let mut on = self.group_on;
+            let suggested = many.then(|| self.suggested_group(&urls)).unwrap_or_default();
+            widgets::reveal(ui, Id::new("add_group"), many, |ui| {
+                ui.add_space(8.0);
+                toggle_row(ui, pal, tr("add.group"), tr("add.group_sub"), &mut on);
+                widgets::reveal(ui, Id::new("add_group_name"), on, |ui| {
+                    ui.add_space(4.0);
+                    let lbl = ui.label(RichText::new(tr("add.group_name")).size(12.0).color(pal.text_dim));
+                    let field = input(&mut self.group_name).hint_text(widgets::hint(pal, &suggested));
+                    widgets::named(ui.add(field), tr("add.group_name")).labelled_by(lbl.id);
+                });
+            });
+            self.group_on = on;
             ui.add_space(6.0);
 
             // The rest folds away: what finishing does, the checksum, connections, and when it starts.
@@ -2506,7 +2555,17 @@ impl ListPick {
                     let e = &entries[i];
                     let link = crate::util::without_password(&e.url);
                     let name = e.name.clone().or_else(|| crate::util::filename_from_url(&e.url)).unwrap_or_else(|| link.clone());
-                    let note = if e.listed { tr("set.list_listed") } else if e.done.is_some() { tr("set.list_finished") } else { "" };
+                    let note = if e.listed {
+                        tr("set.list_listed")
+                    } else if e.done.is_some() {
+                        tr("set.list_finished")
+                    } else if e.stopped {
+                        tr("set.list_stopped")
+                    } else if e.gone {
+                        tr("set.list_gone")
+                    } else {
+                        ""
+                    };
                     ui.allocate_ui_with_layout(vec2(ui.available_width(), ROW), Layout::left_to_right(Align::Center), |ui| {
                         ui.add_enabled_ui(!e.listed, |ui| {
                             let said = if note.is_empty() { name.clone() } else { format!("{name}, {note}") };
@@ -2562,6 +2621,7 @@ impl ListPick {
                     done = Some(engine.add_list(&take));
                 }
                 if widgets::button(ui, pal, tr("set.list_all"), Kind::Secondary, true).clicked() {
+                    // Also the ones whose file is gone, which start unticked.
                     for (c, e) in self.chosen.iter_mut().zip(&self.list.entries) {
                         *c = !e.listed;
                     }
@@ -2592,6 +2652,10 @@ pub struct SettingsDialog {
     import_ask: Option<std::path::PathBuf>,
     /// Another program's list, being looked over.
     list_pick: Option<ListPick>,
+    /// The browsers that have a download list, looked for when first shown.
+    browsers: Option<Vec<crate::engine::BrowserSource>>,
+    /// A browser's list being read; filled in by the thread that reads it.
+    reading: Option<Arc<Mutex<Option<anyhow::Result<crate::engine::ImportList>>>>>,
     /// What came of the last such list.
     list_msg: Option<String>,
     /// Passwords typed in the Rules tab, per rule, until saved to Credential Manager.
@@ -2623,6 +2687,15 @@ impl SettingsDialog {
         self
     }
 
+    /// Opens on General, scrolled to "From another download manager" (the first-run card).
+    pub fn at_import(mut self) -> Self {
+        if let Some(entry) = settings_find::INDEX.iter().find(|e| e.title == "set.group_import") {
+            self.tab = entry.tab;
+            self.find.show_section(entry);
+        }
+        self
+    }
+
     /// Opens with the release notes (About) already unfolded, loading into `slot`.
     pub fn with_changelog(mut self, slot: Arc<Mutex<ReleasesState>>) -> Self {
         self.changelog = Some(slot);
@@ -2630,7 +2703,7 @@ impl SettingsDialog {
     }
 
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, import_ask: None, list_pick: None, list_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, folding: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, import_ask: None, list_pick: None, browsers: None, reading: None, list_msg: None,rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, folding: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
     }
 
     /// Returns true when the dialog asks to close.
@@ -3319,6 +3392,39 @@ impl SettingsDialog {
                 self.read_list(engine, &path);
             }
         }
+        // A long history takes a while, so it is read away from the window's own thread.
+        if let Some(read) = self.reading.as_ref().and_then(|slot| slot.lock().take()) {
+            self.reading = None;
+            self.show_list(read);
+        }
+        let idle = self.reading.is_none();
+        let browsers = self.browsers.get_or_insert_with(crate::engine::browser_sources);
+        let mut picked = None;
+        if !browsers.is_empty() {
+            ui.add_space(6.0);
+            ui.label(RichText::new(tr("set.import_browser")).size(12.0).color(pal.text_faint));
+            ui.horizontal_wrapped(|ui| {
+                for source in browsers.iter() {
+                    if widgets::button(ui, pal, &source.label, Kind::Secondary, idle).clicked() {
+                        picked = Some(source.clone());
+                    }
+                }
+            });
+        }
+        if let Some(source) = picked {
+            self.list_msg = None;
+            self.list_pick = None;
+            let slot = Arc::new(Mutex::new(None));
+            self.reading = Some(slot.clone());
+            let (engine, ctx) = (engine.clone(), ui.ctx().clone());
+            std::thread::spawn(move || {
+                *slot.lock() = Some(engine.read_browser(&source));
+                ctx.request_repaint();
+            });
+        }
+        if self.reading.is_some() {
+            ui.label(RichText::new(tr("set.list_reading")).size(12.0).color(pal.text_faint));
+        }
         let open = self.list_pick.as_ref().is_some_and(|p| p.open);
         if let Some(pick) = self.list_pick.as_mut() {
             let mut added = None;
@@ -3347,13 +3453,17 @@ impl SettingsDialog {
     /// Reads a chosen list and opens its preview, or says why there is none.
     pub fn read_list(&mut self, engine: &Engine, path: &std::path::Path) {
         self.list_msg = None;
-        match engine.read_list(path) {
+        self.show_list(engine.read_list(path));
+    }
+
+    fn show_list(&mut self, read: anyhow::Result<crate::engine::ImportList>) {
+        match read {
             Ok(list) if list.entries.is_empty() && list.skipped_count == 0 => {
                 self.list_pick = None;
                 self.list_msg = Some(tr("set.list_empty").to_string());
             }
             Ok(list) => {
-                let chosen = list.entries.iter().map(|e| !e.listed).collect();
+                let chosen = list.entries.iter().map(|e| !e.listed && !e.gone && !e.stopped).collect();
                 self.list_pick = Some(ListPick { list, chosen, open: true, show_skipped: false, bring: None });
             }
             Err(e) => {
@@ -3679,6 +3789,22 @@ impl SettingsDialog {
             ui.horizontal(|ui| {
                 widgets::named_slider(ui, pal, &mut self.s.anim_speed,0.25..=2.5, tr("set.anim_speed"), |s| s, |d| d.suffix("×").fixed_decimals(2).speed(0.01))
             })
+        });
+        group(ui, pal, tr("set.group_graphics"));
+        field_label(ui, pal, tr("set.graphics"));
+        // In the order of the `GRAPHICS_*` values.
+        let labels = [tr("set.graphics_auto"), "DirectX 12", "Vulkan"];
+        let mut idx = usize::from(self.s.graphics.min(GRAPHICS_VULKAN));
+        if widgets::segmented(ui, pal, Id::new("graphics_choice"), &labels, &mut idx, ui.available_width()) {
+            self.s.graphics = idx as u8;
+        }
+        ui.add_space(4.0);
+        if let Some(now) = super::DRAWN_WITH.get() {
+            help(ui, pal, &trf("set.graphics_now", &[("name", now)]));
+        }
+        help(ui, pal, tr("set.graphics_restart"));
+        widgets::reveal(ui, Id::new("graphics_warning"), self.s.graphics != GRAPHICS_AUTO, |ui| {
+            ui.label(RichText::new(tr("set.graphics_warn")).size(12.0).color(pal.warning));
         });
     }
 

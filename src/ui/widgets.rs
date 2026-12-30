@@ -890,7 +890,14 @@ pub fn warp_stars(ctx: &Context, p: &Painter, field: Rect, vp: Pos2, tint: Color
     clip.extend(draws.into_iter().map(|(_, s)| s));
     *stars = keep;
     if !stars.is_empty() {
-        anim::request_live_frame(ctx);
+        // Every refresh of the display, not the 60 a second of progress figures: on a 144 Hz
+        // screen those stay up for two refreshes and three by turns, and the streaks stutter.
+        // Out of focus this is 30 a second, as before, and on battery it stays at 60.
+        if crate::win32::on_battery() {
+            anim::request_live_frame(ctx);
+        } else {
+            anim::request_frame(ctx);
+        }
     }
 }
 
@@ -2405,6 +2412,10 @@ pub enum Icon {
     CatOther,
     /// A warning triangle.
     Warn,
+    // A task group's menu: the row's own arrow, shut and open, and taking the group apart.
+    ChevronRight,
+    ChevronDown,
+    Ungroup,
 }
 
 /// Draws `icon` centred on `c` inside a `size`-pixel box.
@@ -2736,6 +2747,20 @@ pub fn paint_icon_anim(p: &Painter, c: Pos2, size: f32, icon: Icon, col: Color32
             p.add(Shape::closed_line(vec![g(12.0, 3.0), g(22.0, 20.0), g(2.0, 20.0)], line));
             p.line_segment([g(12.0, 9.0 - k), g(12.0, 14.0 - k)], line);
             p.rect_filled(Rect::from_min_max(g(11.0, 16.0), g(13.0, 18.0)), 0.0, col);
+        }
+        Icon::ChevronRight => {
+            let d = 1.0 * k;
+            p.add(Shape::line(vec![g(9.0 + d, 5.0), g(16.0 + d, 12.0), g(9.0 + d, 19.0)], line));
+        }
+        Icon::ChevronDown => {
+            let d = 1.0 * k;
+            p.add(Shape::line(vec![g(5.0, 9.0 + d), g(12.0, 16.0 + d), g(19.0, 9.0 + d)], line));
+        }
+        Icon::Ungroup => {
+            // Two squares that were one stack, set apart; they part a little further.
+            let d = 1.0 * k;
+            p.rect_stroke(Rect::from_min_max(g(3.0 - d, 3.0 - d), g(11.0 - d, 11.0 - d)), 0.0, line, StrokeKind::Middle);
+            p.rect_stroke(Rect::from_min_max(g(13.0 + d, 13.0 + d), g(21.0 + d, 21.0 + d)), 0.0, line, StrokeKind::Middle);
         }
         Icon::ClearList => {
             // The list's lines; the cross turns a quarter, landing on itself.

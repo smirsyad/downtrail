@@ -179,7 +179,7 @@ profiling 1.0.18 - MIT OR Apache-2.0  https://github.com/aclysma/profiling
 pxfm 0.1.30 - BSD-3-Clause OR Apache-2.0  https://github.com/awxkee/pxfm
 qrcode 0.15.0 - MIT OR Apache-2.0  https://github.com/kennytm/qrcode-rust
 quick-error 2.0.1 - MIT/Apache-2.0  http://github.com/tailhook/quick-error
-quick-xml 0.37.5 - MIT  https://github.com/tafia/quick-xml
+quick-xml 0.41.0 - MIT  https://github.com/tafia/quick-xml
 quinn 0.11.12 - MIT OR Apache-2.0  https://github.com/quinn-rs/quinn
 quinn-proto 0.11.19 - MIT OR Apache-2.0  https://github.com/quinn-rs/quinn
 quinn-udp 0.5.16 - MIT OR Apache-2.0  https://github.com/quinn-rs/quinn
@@ -206,7 +206,7 @@ scopeguard 1.2.0 - MIT OR Apache-2.0  https://github.com/bluss/scopeguard
 serde 1.0.229 - MIT OR Apache-2.0  https://github.com/serde-rs/serde
 serde_core 1.0.229 - MIT OR Apache-2.0  https://github.com/serde-rs/serde
 serde_derive 1.0.229 - MIT OR Apache-2.0  https://github.com/serde-rs/serde
-serde_json 1.0.154 - MIT OR Apache-2.0  https://github.com/serde-rs/json
+serde_json 1.0.157 - MIT OR Apache-2.0  https://github.com/serde-rs/json
 serde_urlencoded 0.7.1 - MIT/Apache-2.0  https://github.com/nox/serde_urlencoded
 sevenz-rust2 0.27.0 - Apache-2.0  https://github.com/hasenbanck/sevenz-rust
 sha1 0.11.0 - MIT OR Apache-2.0  https://github.com/RustCrypto/hashes
@@ -1038,7 +1038,7 @@ Used by:
   serde 1.0.229 (LICENSE-APACHE)
   serde_core 1.0.229 (LICENSE-APACHE)
   serde_derive 1.0.229 (LICENSE-APACHE)
-  serde_json 1.0.154 (LICENSE-APACHE)
+  serde_json 1.0.157 (LICENSE-APACHE)
   serde_urlencoded 0.7.1 (LICENSE-APACHE)
   syn 2.0.119 (LICENSE-APACHE)
   syn 3.0.10 (LICENSE-APACHE)
@@ -1257,7 +1257,7 @@ Used by:
   serde 1.0.229 (LICENSE-MIT)
   serde_core 1.0.229 (LICENSE-MIT)
   serde_derive 1.0.229 (LICENSE-MIT)
-  serde_json 1.0.154 (LICENSE-MIT)
+  serde_json 1.0.157 (LICENSE-MIT)
   smol_str 0.2.2 (LICENSE-MIT)
   syn 2.0.119 (LICENSE-MIT)
   syn 3.0.10 (LICENSE-MIT)
@@ -10021,7 +10021,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------------
 Used by:
-  quick-xml 0.37.5 (LICENSE-MIT.md)
+  quick-xml 0.41.0 (LICENSE-MIT.md)
 ------------------------------------------------------------------------------
 
 The MIT License (MIT)

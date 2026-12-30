@@ -123,6 +123,9 @@ together, so there the line only leads on to the speed.
 - The row says the numbers. The details panel adds only what the row doesn't, on a neutral
   card: no repeat of the row's mark, time or icon.
 - The marks in the sidebar are the same ones.
+- A task group's mark is an interchange (a ring with a dot, in the state's colour). Open, a
+  branch leaves the line there in an S curve, carries smaller marks for its files and ends in a
+  buffer stop. A closed group's bar has one stretch per file, as wide as that file is large.
 
 ## Motion and its purpose
 
@@ -150,8 +153,9 @@ Each of these has a reason. Anything new needs one too, and stops when Reduce mo
 | Scroll arrow bobs | Says there's more below |
 | Green ring from the logo when everything finished | Tells you it's done without a notification |
 | "New best" chip: one light sweep | Marks a record speed when it happens |
-| Rings of the new accent from the click (theme or accent change) | Connects the choice to the whole window changing colour |
+| Line change (theme or accent): the wordmark's stripe runs along the foot of the top bar, a station at its head, and its tail follows it in. In a dialog the station travels the header stripe instead | Shows the new colour arriving, in the app's own line language |
 | Play and pause morph; icons react a little to hover | The control's state changes in place |
+| A group opens like a drawer: its files slide out from under its row while the branch draws down with the buffer stop on its tip; the list scrolls along if the files would be out of sight | Shows where the files come from and where they go back to |
 
 Not used: bounce or overshoot on things that just appear, motion stacked for its own sake
 (fade + slide + scale + bounce together), and motion while idle (the empty list's arrow is the one

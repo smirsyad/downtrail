@@ -48,6 +48,10 @@ impl App {
             p.vline(brand.right(), bar.y_range(), Stroke::new(1.0f32, pal.border));
             p.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0f32, pal.border));
             p.rect_filled(Rect::from_min_max(pos2(brand.left(), brand.bottom() - 3.0), brand.max), 0.0, sign.accent);
+            // A theme change runs the stripe on from here (`line_change_overlay`), unless a dialog,
+            // drawn later, puts its own stripe in this place.
+            let onward = Rect::from_min_max(pos2(brand.right(), brand.bottom() - 3.0), pos2(bar.right(), brand.bottom()));
+            ctx.data_mut(|d| d.insert_temp(Id::new("line_route"), (onward, false)));
             let active = cache.any_running;
             // About's logo (in Settings) moves with this one.
             ctx.data_mut(|d| d.insert_temp(Id::new("downloading"), active));
@@ -346,8 +350,8 @@ impl App {
             }
         }
         // In the Completed view: clear it (files stay; Undo on the notification).
-        if self.filter == Filter::Completed && !cache.visible.is_empty() {
-            let tip = trf("tb.clear_tip", &[("n", &cache.visible.len())]);
+        if self.filter == Filter::Completed && !cache.visible_ids.is_empty() {
+            let tip = trf("tb.clear_tip", &[("n", &cache.visible_ids.len())]);
             if icon_button(ui, pal, Id::new("tb_clear"), Icon::ClearList, &tip, true, false).clicked() {
                 self.actions.push(Action::Remove(cache.visible_ids.to_vec()));
             }
@@ -385,7 +389,7 @@ impl App {
             Filter::View(_) => cache.counts.all,
         };
         let count = (!self.search.trim().is_empty())
-            .then(|| painter.layout_no_wrap(trf("search.count", &[("n", &cache.visible.len()), ("total", &total)]), FontId::proportional(11.5), pal.text_faint));
+            .then(|| painter.layout_no_wrap(trf("search.count", &[("n", &cache.visible_ids.len()), ("total", &total)]), FontId::proportional(11.5), pal.text_faint));
         let count_w = count.as_ref().map_or(0.0, |g| g.size().x + 8.0);
         let (left, right) = (rect.left() + 32.0, rect.right() - 30.0 - count_w);
         let edit_rect = Rect::from_min_max(
@@ -732,10 +736,14 @@ impl App {
                     let ext = if self.engine.extension_seen() { tr("sb.ext_seen") } else { tr("sb.ext_not_seen") };
                     trf("sb.int_tip", &[("port", &p), ("ext", &ext)])
                 }
-                IntegrationState::Failed(_) => tr("sb.int_retry_tip").to_string(),
+                // In full here, as the bar may have to cut it short.
+                IntegrationState::Failed(e) => format!("{e}\n{}", tr("sb.int_retry_tip")),
                 _ => tr("sb.int_settings_tip").to_string(),
             };
-            let g = galley(text, pal.text_dim);
+            // A long error stops short of the figures on the left.
+            let mut job = egui::text::LayoutJob::simple_singleline(text, font.clone(), pal.text_dim);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() * 0.45);
+            let g = painter.layout_job(job);
             let w = if narrow { 8.0 } else { g.size().x + 13.0 };
             let r = Rect::from_min_max(pos2(rx - w, top), pos2(rx, top + text_h));
             if hit(ui, "int", r, &tip).clicked() {
@@ -792,32 +800,32 @@ impl App {
             rx = r.left() - 18.0;
             right_start = r.left();
         }
-        // Failed downloads waiting for their automatic retry (click: the unfinished ones).
-        let retry_text = (cache.counts.retrying > 0).then(|| trf("sb.retrying", &[("n", &cache.counts.retrying)]));
-        if let Some((text, a)) = self.sb_fade(&ctx, "retry", retry_text) {
-            let g = galley(text, fade(pal.warning, a));
-            let x0 = anim::smooth(&ctx, Id::new("sb_x_retry"), rx - g.size().x, 14.0);
-            let r = Rect::from_min_size(pos2(x0, top), g.size());
-            if r.left() > rect.left() + 360.0 {
-                if hit(ui, "retry", r, tr("sb.retrying_tip")).clicked() {
-                    self.filter = Filter::Unfinished;
-                }
-                painter.galley(r.min, g, pal.warning);
-                rx = r.left() - 18.0;
-                right_start = r.left();
-            }
-        }
-        // Failed downloads: one click tries them all again.
-        let failed_text = (cache.counts.failed > 0).then(|| trf("sb.retry_failed", &[("n", &cache.counts.failed)]));
+        // Failures, as one piece: those waiting for their automatic retry, and those that need
+        // the click that tries them all again. With only the first kind, a click lists them.
+        let (retrying, failed) = (cache.counts.retrying, cache.counts.failed);
+        let parts: Vec<String> = [
+            (retrying > 0).then(|| trf("sb.retrying", &[("n", &retrying)])),
+            (failed > 0).then(|| trf("sb.retry_failed", &[("n", &failed)])),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let failed_text = (!parts.is_empty()).then(|| parts.join(" · "));
         if let Some((text, a)) = self.sb_fade(&ctx, "failed", failed_text) {
-            let g = galley(text, fade(pal.danger, a));
+            let col = if failed > 0 { pal.danger } else { pal.warning };
+            let g = galley(text, fade(col, a));
             let x0 = anim::smooth(&ctx, Id::new("sb_x_failed"), rx - g.size().x, 14.0);
             let r = Rect::from_min_size(pos2(x0, top), g.size());
             if r.left() > rect.left() + 360.0 {
-                if hit(ui, "failed", r, tr("sb.retry_failed_tip")).clicked() {
-                    self.engine.retry_failed();
+                let tip = if failed > 0 { tr("sb.retry_failed_tip") } else { tr("sb.retrying_tip") };
+                if hit(ui, "failed", r, tip).clicked() {
+                    if failed > 0 {
+                        self.engine.retry_failed();
+                    } else {
+                        self.filter = Filter::Unfinished;
+                    }
                 }
-                painter.galley(r.min, g, pal.danger);
+                painter.galley(r.min, g, col);
                 rx = r.left() - 18.0;
                 right_start = r.left();
             }
@@ -909,7 +917,9 @@ impl App {
         let mut x = trail_x - 4.5;
         // Speed (click: speed limit menu).
         let shown = anim::smooth_live(&ctx, Id::new("total_speed"), cache.total_speed as f32, 4.0);
-        let speed = galley(util::format_speed(shown as f64), pal.text);
+        // Faint while nothing runs: "0 B/s" isn't news.
+        let speed_col = lerp_color(pal.text_faint, pal.text, lit);
+        let speed = galley(util::format_speed(shown as f64), speed_col);
         // Live pacing: the width changes with the digits for as long as downloads run, and a
         // transition-paced animation here kept the whole window at the display's refresh rate.
         let speed_w = anim::smooth_live(&ctx, Id::new("sb_speed_w"), speed.size().x, 12.0);
@@ -924,7 +934,7 @@ impl App {
         let ax = x + 4.5;
         painter.line_segment([pos2(ax, mid - 5.0), pos2(ax, mid + 3.5)], stroke);
         painter.add(egui::Shape::line(vec![pos2(ax - 3.5, mid), pos2(ax, mid + 3.8), pos2(ax + 3.5, mid)], stroke));
-        painter.galley(pos2(x + 18.0, top), speed, pal.text);
+        painter.galley(pos2(x + 18.0, top), speed, speed_col);
         x += 18.0 + speed_w;
         // A new best total speed (held for 2 s, above 1 MB/s): "New best" glints by the speed.
         let total = cache.total_speed;
@@ -969,9 +979,17 @@ impl App {
             x += w * a;
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
-        // The limit, when one is on (click: the same menu).
+        // Queues with their own limit, while some of their downloads run.
+        let limited: Vec<String> = self
+            .queues
+            .iter()
+            .filter(|q| q.speed_limit_kbps > 0 && cache.rows.iter().any(|r| r.running && r.rec.queue_id == Some(q.id)))
+            .map(|q| trf("sb.queue_limit", &[("name", &q.display_name()), ("speed", &util::format_speed(q.speed_limit_kbps as f64 * 1024.0))]))
+            .collect();
+        // One limit chip. The limit for everything, when on, is what it says (click: the same
+        // menu), with the queues' own on hover; without it, the queues' (click: the queues).
         // The timed limit, while it applies and is the lower one, says until when.
-        let limit_text = match self.engine.timed_limit_now() {
+        let global_text = match self.engine.timed_limit_now() {
             Some((kbps, h, m)) => Some(trf(
                 "sb.limit_until",
                 &[("speed", &util::format_speed(kbps as f64 * 1024.0)), ("time", &format!("{h:02}:{m:02}"))],
@@ -979,40 +997,35 @@ impl App {
             None => (s.speed_limit_enabled && s.speed_limit_kbps > 0)
                 .then(|| trf("sb.limit", &[("speed", &util::format_speed(s.speed_limit_kbps as f64 * 1024.0))])),
         };
+        let global = global_text.is_some();
+        let limit_text = global_text.or_else(|| match limited.as_slice() {
+            [] => None,
+            [one] => Some(one.clone()),
+            many => Some(trf("sb.queue_limits", &[("n", &many.len())])),
+        });
+        let mut tip = tr(if global { "sb.speed_tip" } else { "sb.queue_limit_tip" }).to_string();
+        // The queues' limits in full, unless the chip already says the only one.
+        if global || limited.len() > 1 {
+            for line in &limited {
+                tip.push('\n');
+                tip.push_str(line);
+            }
+        }
         if let Some((text, a)) = self.sb_fade(&ctx, "limit", limit_text) {
             x += 10.0 * a;
             let g = galley(text, fade(pal.accent_text, a));
             let r = Rect::from_min_size(pos2(x, top), g.size());
-            if hit(ui, "limit", r, tr("sb.speed_tip")).clicked() {
-                ui.memory_mut(|m| m.toggle_popup(popup_id));
+            if hit(ui, "limit", r, &tip).clicked() {
+                if global {
+                    ui.memory_mut(|m| m.toggle_popup(popup_id));
+                } else {
+                    self.actions.push(Action::OpenQueues);
+                }
             }
             painter.rect_filled(r.expand2(vec2(6.0, 3.0)), widgets::RADIUS, fade(pal.accent_soft, a));
             let w = g.size().x;
             painter.galley(r.min, g, pal.accent_text);
             // The counts after it slide over as it fades in or out.
-            x += w * a;
-        }
-        // A queue's own limit, while some of its downloads run: "Night downloads: 512 KB/s".
-        let limited: Vec<&crate::model::Queue> = self
-            .queues
-            .iter()
-            .filter(|q| q.speed_limit_kbps > 0 && cache.rows.iter().any(|r| r.running && r.rec.queue_id == Some(q.id)))
-            .collect();
-        let queue_text = match limited.as_slice() {
-            [] => None,
-            [q] => Some(trf("sb.queue_limit", &[("name", &q.display_name()), ("speed", &util::format_speed(q.speed_limit_kbps as f64 * 1024.0))])),
-            many => Some(trf("sb.queue_limits", &[("n", &many.len())])),
-        };
-        if let Some((text, a)) = self.sb_fade(&ctx, "qlimit", queue_text) {
-            x += 10.0 * a;
-            let g = galley(text, fade(pal.accent_text, a));
-            let r = Rect::from_min_size(pos2(x, top), g.size());
-            if hit(ui, "qlimit", r, tr("sb.queue_limit_tip")).clicked() {
-                self.actions.push(Action::OpenQueues);
-            }
-            painter.rect_filled(r.expand2(vec2(6.0, 3.0)), widgets::RADIUS, fade(pal.accent_soft, a));
-            let w = g.size().x;
-            painter.galley(r.min, g, pal.accent_text);
             x += w * a;
         }
         #[allow(deprecated)]

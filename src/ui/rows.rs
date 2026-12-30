@@ -8,6 +8,7 @@
 
 use super::anim::lerp_color;
 use super::app::{Filter, SortKey};
+use super::groups::{group_key, key_group, Line, Set};
 use super::theme::Palette;
 use crate::engine::{Engine, Item};
 use crate::i18n::tr;
@@ -110,9 +111,9 @@ impl RowData {
     }
 
     /// Everything that affects filtering, counts or a non-live sort order.
-    fn structural_key(&self) -> (u8, bool, bool, Option<u64>, Option<u64>, u64) {
+    fn structural_key(&self) -> (u8, bool, bool, Option<u64>, Option<u64>, u64, Option<u64>) {
         let tags = self.rec.tags.iter().fold(0u64, |h, t| h.rotate_left(7) ^ crate::model::tag_id(t));
-        (self.status_rank(), self.is_active(), self.running, self.rec.queue_id, self.rec.total_size, tags)
+        (self.status_rank(), self.is_active(), self.running, self.rec.queue_id, self.rec.total_size, tags, self.rec.group.as_ref().map(|g| g.id))
     }
 
     pub fn progress(&self) -> Option<f32> {
@@ -291,15 +292,21 @@ pub(crate) struct RowCache {
     pub counts: Counts,
     pub total_speed: f64,
     pub any_running: bool,
-    view_key: Option<(u64, Filter, String, SortKey, bool, u8, i32, crate::model::SmartFilter, Vec<u64>)>,
+    view_key: Option<(u64, Filter, String, SortKey, bool, u8, i32, crate::model::SmartFilter, Vec<u64>, Vec<u64>)>,
     view_live_rev: u64,
     view_live_at: f64,
-    pub visible: Vec<usize>,
+    /// The list's lines, top to bottom.
+    pub lines: Vec<Line>,
+    /// What each line is selected and scrolled to by: a download's id, or a group's key.
+    pub line_keys: Vec<u64>,
+    /// The groups among those lines.
+    pub sets: Vec<Set>,
+    /// Every download the lines stand for, a shut group's files among them, in order.
     pub visible_ids: Vec<u64>,
-    /// Places in `visible` of the running downloads, so finding those out of view doesn't walk
+    /// Places in `lines` of the running downloads, so finding those out of view doesn't walk
     /// the whole list every frame.
     pub visible_running: Vec<usize>,
-    /// While sorted by date added: each visible row's date group, and how many rows each group
+    /// While sorted by date added: each line's date group, and how many downloads each group
     /// has (folded groups included).
     pub groups: Option<Groups>,
 }
@@ -420,7 +427,7 @@ impl RowCache {
 
     /// Whether the list shows anything for the trail to run through.
     pub fn has_trail(&self) -> bool {
-        !self.visible.is_empty() || self.groups.as_ref().is_some_and(|g| g.counts.iter().any(|c| *c > 0))
+        !self.lines.is_empty() || self.groups.as_ref().is_some_and(|g| g.counts.iter().any(|c| *c > 0))
     }
 
     /// The rows of running downloads.
@@ -582,19 +589,50 @@ impl RowCache {
         true
     }
 
-    /// Recomputes the filtered, sorted view only when its inputs changed. Live sort keys
-    /// (progress, speed) re-sort at most four times a second so rows don't jitter.
-    #[allow(clippy::too_many_arguments)]
     /// Every finished download, whatever the view shows.
     pub fn finished_ids(&self) -> Vec<u64> {
         self.rows.iter().filter(|r| r.rec.status == Status::Completed).map(|r| r.id).collect()
     }
 
-    pub fn update_view(&mut self, filter: Filter, search: &str, smart: &crate::model::SmartFilter, sort: (SortKey, bool), collapsed: u8, queues: &[Queue], now: f64) {
+    /// The downloads a line stands for: its own, or all of a group's.
+    pub fn line_ids(&self, k: usize) -> Vec<u64> {
+        match self.lines[k] {
+            Line::Row(i) | Line::File(i, _) => vec![self.rows[i].id],
+            Line::Head(s) => self.sets[s].rows.iter().map(|&i| self.rows[i].id).collect(),
+        }
+    }
+
+    /// The line with this key, or else the one that stands for this download (a shut group's
+    /// row, for a file inside it).
+    pub fn line_of(&self, key: u64) -> Option<usize> {
+        self.line_keys.iter().position(|k| *k == key).or_else(|| {
+            let i = *self.index.get(&key)?;
+            self.lines.iter().position(|l| matches!(l, Line::Head(s) if self.sets[*s].rows.contains(&i)))
+        })
+    }
+
+    /// The group (as shown) a download or group key belongs to.
+    pub fn set_of(&self, key: u64) -> Option<&Set> {
+        match key_group(key) {
+            Some(g) => self.sets.iter().find(|s| s.id == g),
+            None => {
+                let i = *self.index.get(&key)?;
+                self.sets.iter().find(|s| s.rows.contains(&i))
+            }
+        }
+    }
+
+    /// Recomputes the filtered, sorted view only when its inputs changed. Live sort keys
+    /// (progress, speed) re-sort at most four times a second so rows don't jitter.
+    /// `expanded` are the groups that show their files: open, or still closing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_view(&mut self, filter: Filter, search: &str, smart: &crate::model::SmartFilter, sort: (SortKey, bool), collapsed: u8, expanded: &HashSet<u64>, queues: &[Queue], now: f64) {
         use chrono::Datelike;
         let today = chrono::Local::now().date_naive();
         let scheduled: Vec<u64> = queues.iter().filter(|q| q.schedule.enabled && !q.active).map(|q| q.id).collect();
-        let key = (self.rev, filter, search.trim().to_lowercase(), sort.0, sort.1, collapsed, today.num_days_from_ce(), smart.clone(), scheduled.clone());
+        let mut open: Vec<u64> = expanded.iter().copied().collect();
+        open.sort_unstable();
+        let key = (self.rev, filter, search.trim().to_lowercase(), sort.0, sort.1, collapsed, today.num_days_from_ce(), smart.clone(), scheduled.clone(), open);
         let now_unix = crate::util::now_unix();
         let today_start = today.and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).single()).map_or(now_unix - 86_400, |d| d.timestamp());
         let live_sort = matches!(sort.0, SortKey::Progress | SortKey::Speed);
@@ -604,40 +642,54 @@ impl RowCache {
         }
         let q = &key.2;
         let rows = &self.rows;
-        let mut visible: Vec<usize> = (0..rows.len())
-            .filter(|&i| {
-                let r = &rows[i];
-                matches_filter(filter, r)
-                    && (!smart.is_active() || smart.matches(r.rec.total_size, r.rec.added_at, &r.host.to_lowercase(), now_unix, today_start))
-                    && (q.is_empty()
-                        || r.lower_name.contains(q.as_str())
-                        || r.lower_url.contains(q.as_str())
-                        || r.lower_page.contains(q.as_str())
-                        // Tags too; "#work" looks for the tag only.
-                        || r.rec.tags.iter().any(|t| {
-                            let t = t.to_lowercase();
-                            match q.strip_prefix('#') {
-                                Some(tq) => t.starts_with(tq),
-                                None => t.contains(q.as_str()),
-                            }
-                        }))
-            })
-            .collect();
+        let matching = (0..rows.len()).filter(|&i| {
+            let r = &rows[i];
+            matches_filter(filter, r)
+                && (!smart.is_active() || smart.matches(r.rec.total_size, r.rec.added_at, &r.host.to_lowercase(), now_unix, today_start))
+                && (q.is_empty()
+                    || r.lower_name.contains(q.as_str())
+                    || r.lower_url.contains(q.as_str())
+                    || r.lower_page.contains(q.as_str())
+                    || r.rec.group.as_ref().is_some_and(|g| g.name.to_lowercase().contains(q.as_str()))
+                    // Tags too; "#work" looks for the tag only.
+                    || r.rec.tags.iter().any(|t| {
+                        let t = t.to_lowercase();
+                        match q.strip_prefix('#') {
+                            Some(tq) => t.starts_with(tq),
+                            None => t.contains(q.as_str()),
+                        }
+                    }))
+        });
+        // What gets sorted: a download, or the files of a group together.
+        let mut entries: Vec<Vec<usize>> = Vec::new();
+        let mut of_group: HashMap<u64, usize> = HashMap::new();
+        for i in matching {
+            match rows[i].rec.group.as_ref() {
+                Some(g) => match of_group.get(&g.id) {
+                    Some(&e) => entries[e].push(i),
+                    None => {
+                        of_group.insert(g.id, entries.len());
+                        entries.push(vec![i]);
+                    }
+                },
+                None => entries.push(vec![i]),
+            }
+        }
         let (sort_key, asc) = sort;
-        visible.sort_by(|&a, &b| {
-            let (a, b) = (&rows[a], &rows[b]);
+        let mut sorted: Vec<Entry> = entries.into_iter().map(|members| Entry::new(rows, members, &scheduled, today)).collect();
+        sorted.sort_by(|a, b| {
             let o = match sort_key {
-                SortKey::Name => a.lower_name.cmp(&b.lower_name),
-                SortKey::Size => a.rec.total_size.cmp(&b.rec.total_size),
-                SortKey::Progress => a.progress().partial_cmp(&b.progress()).unwrap_or(Ordering::Equal),
+                SortKey::Name => a.name.cmp(&b.name),
+                SortKey::Size => a.size.cmp(&b.size),
+                SortKey::Progress => a.progress.partial_cmp(&b.progress).unwrap_or(Ordering::Equal),
                 SortKey::Speed => a.speed.partial_cmp(&b.speed).unwrap_or(Ordering::Equal),
-                SortKey::Status => a.status_rank().cmp(&b.status_rank()),
-                SortKey::Added => group_place(group_of(b, &scheduled, today))
-                    .cmp(&group_place(group_of(a, &scheduled, today)))
+                SortKey::Status => a.rank.cmp(&b.rank),
+                SortKey::Added => group_place(b.date)
+                    .cmp(&group_place(a.date))
                     // "Up next" reads in the order its queue starts them, the next one on top.
-                    .then_with(|| match group_of(a, &scheduled, today) {
-                        GROUP_NEXT => b.rec.queue_key().cmp(&a.rec.queue_key()),
-                        _ => a.rec.added_at.cmp(&b.rec.added_at),
+                    .then_with(|| match a.date {
+                        GROUP_NEXT => b.queue_key.cmp(&a.queue_key),
+                        _ => a.added.cmp(&b.added),
                     }),
             }
             .then(a.id.cmp(&b.id));
@@ -648,30 +700,120 @@ impl RowCache {
             }
         });
         // Sorted by date added: headers for Today, Yesterday… and folded groups left out.
-        self.groups = (sort_key == SortKey::Added).then(|| {
-            let mut g = Groups::default();
-            let of: Vec<u8> = visible.iter().map(|&i| group_of(&rows[i], &scheduled, today)).collect();
-            for &x in &of {
-                g.counts[x as usize] += 1;
-            }
-            let mut kept = Vec::with_capacity(visible.len());
-            for (k, &i) in visible.iter().enumerate() {
-                if collapsed & (1 << of[k]) == 0 {
-                    kept.push(i);
-                    g.of_visible.push(of[k]);
-                } else if rows[i].running {
-                    g.hidden_running.get_or_insert(rows[i].id);
+        let mut dates = (sort_key == SortKey::Added).then(Groups::default);
+        let (mut lines, mut line_keys, mut sets, mut visible_ids) = (Vec::new(), Vec::new(), Vec::<Set>::new(), Vec::new());
+        let mut visible_running = Vec::new();
+        for e in sorted {
+            if let Some(g) = dates.as_mut() {
+                g.counts[e.date as usize] += e.rows.len();
+                if collapsed & (1 << e.date) != 0 {
+                    if let Some(&i) = e.rows.iter().find(|&&i| rows[i].running) {
+                        g.hidden_running.get_or_insert(rows[i].id);
+                    }
+                    continue;
                 }
             }
-            visible = kept;
-            g
-        });
-        self.visible_ids = visible.iter().map(|&i| rows[i].id).collect();
-        self.visible_running = visible.iter().enumerate().filter(|(_, &i)| rows[i].running).map(|(k, _)| k).collect();
-        self.visible = visible;
+            visible_ids.extend(e.rows.iter().map(|&i| rows[i].id));
+            let before = lines.len();
+            // One file of a group on its own is an ordinary row.
+            match rows[e.rows[0]].rec.group.as_ref().filter(|_| e.rows.len() > 1) {
+                Some(group) => {
+                    let s = sets.len();
+                    if e.rows.iter().any(|&i| rows[i].running) {
+                        visible_running.push(lines.len());
+                    }
+                    lines.push(Line::Head(s));
+                    line_keys.push(group_key(group.id));
+                    if expanded.contains(&group.id) {
+                        for &i in &e.rows {
+                            if rows[i].running {
+                                visible_running.push(lines.len());
+                            }
+                            lines.push(Line::File(i, s));
+                            line_keys.push(rows[i].id);
+                        }
+                    }
+                    sets.push(Set { id: group.id, name: group.name.clone(), rows: e.rows });
+                }
+                None => {
+                    let i = e.rows[0];
+                    if rows[i].running {
+                        visible_running.push(lines.len());
+                    }
+                    lines.push(Line::Row(i));
+                    line_keys.push(rows[i].id);
+                }
+            }
+            if let Some(g) = dates.as_mut() {
+                g.of_visible.extend(std::iter::repeat_n(e.date, lines.len() - before));
+            }
+        }
+        self.groups = dates;
+        self.lines = lines;
+        self.line_keys = line_keys;
+        self.sets = sets;
+        self.visible_ids = visible_ids;
+        self.visible_running = visible_running;
         self.view_key = Some(key);
         self.view_live_rev = self.live_rev;
         self.view_live_at = now;
+    }
+}
+
+/// A download, or a group's files, with what it is sorted by.
+struct Entry {
+    /// Oldest first.
+    rows: Vec<usize>,
+    name: String,
+    size: Option<u64>,
+    progress: Option<f32>,
+    speed: f64,
+    rank: u8,
+    /// Its date group.
+    date: u8,
+    added: i64,
+    queue_key: i64,
+    id: u64,
+}
+
+impl Entry {
+    fn new(rows: &[RowData], mut members: Vec<usize>, scheduled: &[u64], today: chrono::NaiveDate) -> Self {
+        members.sort_by_key(|&i| rows[i].id);
+        let first = &rows[members[0]];
+        if members.len() == 1 {
+            return Entry {
+                name: first.lower_name.clone(),
+                size: first.rec.total_size,
+                progress: first.progress(),
+                speed: first.speed,
+                rank: first.status_rank(),
+                date: group_of(first, scheduled, today),
+                added: first.rec.added_at,
+                queue_key: first.rec.queue_key(),
+                id: first.id,
+                rows: members,
+            };
+        }
+        let summary = super::groups::Summary::of(members.iter().map(|&i| &rows[i]));
+        let dates = members.iter().map(|&i| group_of(&rows[i], scheduled, today));
+        // Under "Now" if anything in it is, else "Up next", else by when it was added.
+        let date = dates.min_by_key(|&d| match d {
+            GROUP_NOW => 0,
+            GROUP_NEXT => 1,
+            d => 2 + d,
+        });
+        Entry {
+            name: first.rec.group.as_ref().map(|g| g.name.to_lowercase()).unwrap_or_default(),
+            size: summary.sized.then_some(summary.size),
+            progress: summary.progress(),
+            speed: summary.speed,
+            rank: members.iter().map(|&i| rows[i].status_rank()).min().unwrap_or(0),
+            date: date.unwrap_or(0),
+            added: summary.added,
+            queue_key: members.iter().map(|&i| rows[i].rec.queue_key()).min().unwrap_or(0),
+            id: first.id,
+            rows: members,
+        }
     }
 }
 

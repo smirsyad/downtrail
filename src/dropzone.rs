@@ -62,7 +62,7 @@ pub fn links_in(text: &str) -> Vec<String> {
         // Brackets/quotes around a link, and the sentence's punctuation after it.
         let t = trim_end_of_link(token.trim_start_matches(|c: char| matches!(c, '(' | '[' | '{' | '\'' | '`')));
         let lower = t.to_ascii_lowercase();
-        if (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("ftp://"))
+        if (lower.starts_with("http://") || lower.starts_with("https://") || crate::ftp::is_ftp(&lower))
             && t.len() > 8
             && !out.iter().any(|l| l == t)
         {

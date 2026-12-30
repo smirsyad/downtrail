@@ -4,6 +4,8 @@ mod details;
 mod detent;
 mod dialogs;
 mod expect;
+mod grouprow;
+mod groups;
 mod icons;
 mod list;
 mod rows;
@@ -19,6 +21,9 @@ mod trail;
 pub mod widgets;
 
 pub use app::App;
+
+/// What is drawing the window in this run, as Settings names it.
+pub(crate) static DRAWN_WITH: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
 pub(crate) use dialogs::quick_options;
 
 /// A file or folder picker owned by the main window: it opens over the app and stays above it.
