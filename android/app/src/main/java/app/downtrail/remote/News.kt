@@ -34,6 +34,12 @@ data class News(val pc: String, val items: List<NewsItem>) {
     }
 }
 
+const val NEWS_CHANNEL = "news"
+const val PROBLEM_CHANNEL = "problems"
+
+/** Failures have their own channel, so they can be heard when finished downloads are muted. */
+fun channelFor(items: List<NewsItem>): String = if (items.any { it.failed }) PROBLEM_CHANNEL else NEWS_CHANNEL
+
 /** Seconds to wait before trying the PC again: doubling from 2 seconds up to 5 minutes, so
  * a PC that is off for the night costs the phone little. */
 fun retryAfter(failures: Int): Long = minOf(2L shl failures.coerceIn(0, 8), 300L)

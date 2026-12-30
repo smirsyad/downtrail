@@ -843,7 +843,7 @@ pub(crate) async fn serve(engine: Engine, addr: SocketAddr, cancel: Cancellation
         Some(Err(e)) => return fail(e),
         None => return,
     };
-    let listener = match TcpListener::bind(addr).await {
+    let listener = match bind_freed(addr).await {
         Ok(l) => l,
         Err(e) => return fail(e.to_string()),
     };
@@ -884,6 +884,18 @@ pub(crate) async fn serve(engine: Engine, addr: SocketAddr, cancel: Cancellation
             }
         });
     }
+}
+
+/// Binds `addr`, waiting up to a second while it is in use: on a restart the listener before
+/// this one may not have closed yet.
+async fn bind_freed(addr: SocketAddr) -> std::io::Result<TcpListener> {
+    for _ in 0..20 {
+        match TcpListener::bind(addr).await {
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => tokio::time::sleep(Duration::from_millis(50)).await,
+            other => return other,
+        }
+    }
+    TcpListener::bind(addr).await
 }
 
 /// One of the connections an address may hold at once; given back when dropped.
@@ -1176,6 +1188,18 @@ mod tests {
         for ip in ["8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
             assert!(!local_peer(ip.parse().unwrap()), "{ip}");
         }
+    }
+
+    #[test]
+    fn a_port_still_closing_is_waited_for() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let old = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = old.local_addr().unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(old);
+        });
+        assert!(rt.block_on(bind_freed(addr)).is_ok());
     }
 
     #[test]

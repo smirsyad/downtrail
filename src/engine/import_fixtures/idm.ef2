@@ -1,0 +1,13 @@
+<
+http://127.0.0.1:18765/sample-one.zip
+referer: http://127.0.0.1:18765/
+User-Agent: Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko
+>
+<
+http://127.0.0.1:18765/sample-two.mp4?token=abc123&x=1
+User-Agent: Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko
+>
+<
+http://127.0.0.1:18765/sample-three.pdf
+User-Agent: Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko
+>

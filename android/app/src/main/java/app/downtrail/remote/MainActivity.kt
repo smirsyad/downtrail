@@ -115,6 +115,8 @@ class MainActivity : ComponentActivity() {
                     onShare = model::share,
                     onForget = model::forget,
                     onTheme = model::theme,
+                    onTick = model::tick,
+                    onDrop = model::dropKept,
                     onPermissions = ::openPermissions,
                     notify = notify,
                     onNotify = ::chooseNotify,

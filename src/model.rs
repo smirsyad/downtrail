@@ -893,6 +893,16 @@ pub struct Settings {
     pub celebrate: bool,
     /// A short sound when a download or a queue finishes.
     pub finish_sound: bool,
+    /// Another when something needs a look: a failure, a threat, a full disk and the like.
+    pub attention_sound: bool,
+    /// How loud both are: 0 low, 1 middle, 2 high.
+    pub sound_level: u8,
+    /// Which of those alerts stay silent (`ALERT_*` bits).
+    pub quiet_alerts: u8,
+    /// Both sounds came on by default in 0.6.2, for people updating too: false in a file saved
+    /// before, which turns them on once (`turn_sounds_on_once`).
+    #[serde(default)]
+    pub sounds_introduced: bool,
     /// The version that ran last, to say "updated to ..." once after an update (empty before
     /// this was kept: an existing install then counts as updated too).
     pub last_version: String,
@@ -1022,7 +1032,27 @@ impl TimedLimit {
 /// The most windows a speed timetable holds.
 pub const MAX_LIMIT_WINDOWS: usize = 4;
 
+/// The alerts that can each be silenced, in the order Settings lists them.
+pub const ALERT_FAILED: u8 = 1;
+pub const ALERT_THREAT: u8 = 2;
+pub const ALERT_CHECKSUM: u8 = 4;
+pub const ALERT_DISK: u8 = 8;
+pub const ALERT_LIMIT: u8 = 16;
+pub const ALERT_PHONE: u8 = 32;
+
 impl Settings {
+    /// Turns both sounds on for someone updating from a version without them.
+    pub fn turn_sounds_on_once(&mut self) {
+        if !self.sounds_introduced {
+            (self.finish_sound, self.attention_sound, self.sounds_introduced) = (true, true, true);
+        }
+    }
+
+    /// Whether this kind of alert (`ALERT_*`) makes the attention sound.
+    pub fn alerts(&self, alert: u8) -> bool {
+        self.attention_sound && self.quiet_alerts & alert == 0
+    }
+
     /// Whether `minute` of the day falls in the quiet hours.
     pub fn quiet_at(&self, minute: u16) -> bool {
         let (from, to) = (self.quiet_from, self.quiet_to);
@@ -1126,7 +1156,11 @@ impl Default for Settings {
             collapsed_groups: 0,
             best_speed: 0.0,
             celebrate: false,
-            finish_sound: false,
+            finish_sound: true,
+            attention_sound: true,
+            sound_level: 1,
+            quiet_alerts: 0,
+            sounds_introduced: true,
             last_version: String::new(),
             auto_resume: true,
             retry_failed: true,

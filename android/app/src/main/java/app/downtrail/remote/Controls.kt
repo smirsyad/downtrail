@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -137,7 +141,7 @@ fun Press(
     val ink = if (quiet) p.text else Color.White
     val stripe = if (quiet) p.accentText else Color.White
     Row(
-        modifier.height(48.dp).alpha(if (enabled) 1f else 0.45f).clip(corner)
+        modifier.heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.45f).clip(corner)
             .background(if (quiet) p.surface else p.accent)
             .then(if (quiet) Modifier.border(2.dp, p.border, corner) else Modifier)
             .clickable(touch, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
@@ -154,9 +158,10 @@ fun Press(
             Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) { icon() }
             Box(Modifier.width(1.dp).height(24.dp).background(ink.copy(alpha = 0.35f)))
         }
+        // Large text takes a second line, and the plate grows.
         Text(
-            text, Modifier.padding(horizontal = if (icon != null) 14.dp else 10.dp), color = ink,
-            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            text, Modifier.weight(1f, fill = false).padding(horizontal = if (icon != null) 14.dp else 10.dp, vertical = 4.dp), color = ink,
+            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
     }
 }
@@ -173,6 +178,11 @@ private fun DrawScope.check(colour: Color, c: Offset, k: Float = 1f) {
 @Composable
 fun StopChoice(options: List<String>, chosen: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
+    // Side by side, large words would break in their middle: stacked, they have the width.
+    if (largeText()) {
+        Box(modifier) { StopList(options, chosen, onChoose) }
+        return
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val each = maxWidth / options.size
         val at = animateDpAsState(each * chosen + each / 2 - 11.dp, tween(240), label = "stop")
@@ -197,7 +207,7 @@ fun StopChoice(options: List<String>, chosen: Int, onChoose: (Int) -> Unit, modi
             drawCircle(p.accentText, 10.dp.toPx(), c, style = Stroke(2.dp.toPx()))
             check(p.text, c)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 26.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 26.dp).selectableGroup()) {
             options.forEachIndexed { i, name ->
                 val on = i == chosen
                 Text(
@@ -217,12 +227,12 @@ fun StopChoice(options: List<String>, chosen: Int, onChoose: (Int) -> Unit, modi
 @Composable
 fun StopList(options: List<String>, chosen: Int, onChoose: (Int) -> Unit) {
     val p = LocalPalette.current
-    Column {
+    Column(Modifier.selectableGroup()) {
         options.forEachIndexed { i, name ->
             val on = i == chosen
             Row(
                 Modifier.fillMaxWidth().clip(corner).selectable(on, role = Role.RadioButton) { onChoose(i) }
-                    .rail(p.rail, 11.dp, from = i > 0, to = i < options.lastIndex).height(44.dp),
+                    .rail(p.rail, 11.dp, from = i > 0, to = i < options.lastIndex).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val fill = animateFloatAsState(if (on) 1f else 0f, tween(220), label = "fill")
@@ -250,7 +260,8 @@ fun LineSwitch(label: String, note: String, on: Boolean, offWord: String, onWord
             Text(label, color = p.text, fontSize = 15.sp)
             Text(note, color = p.faint, fontSize = 13.sp)
         }
-        Text(if (on) onWord else offWord, Modifier.padding(end = 8.dp), color = p.dim, fontSize = 12.sp)
+        // A screen reader says on or off itself; the word would make it say so twice.
+        Text(if (on) onWord else offWord, Modifier.padding(end = 8.dp).clearAndSetSemantics {}, color = p.dim, fontSize = 12.sp)
         val t = animateFloatAsState(if (on) 1f else 0f, tween(200), label = "switch")
         Canvas(Modifier.size(44.dp, 22.dp)) {
             val v = t.value
@@ -384,11 +395,23 @@ fun RetryIcon(colour: Color) = Canvas(Modifier.size(18.dp)) {
     drawLine(colour, Offset(19 * u, 10 * u), Offset(13 * u, 10 * u), w, StrokeCap.Square)
 }
 
-/** A row of a name and what it is. */
+/** Whether the phone's text size is large enough that things side by side get too narrow. */
+@Composable
+fun largeText() = LocalDensity.current.fontScale > 1.3f
+
+/** A row of a name and what it is, read out as one. */
 @Composable
 fun Info(label: Int, value: String) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    val one = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 4.dp)
+    if (largeText()) {
+        Column(one) {
+            Text(stringResource(label), color = p.dim, fontSize = 13.sp)
+            Text(value, color = p.text, fontSize = 13.sp)
+        }
+        return
+    }
+    Row(one, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(stringResource(label), color = p.dim, fontSize = 13.sp)
         Text(value, Modifier.weight(1f).padding(start = 16.dp), color = p.text, fontSize = 13.sp, textAlign = TextAlign.End)
     }

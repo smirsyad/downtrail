@@ -166,6 +166,76 @@ class ProtocolTest {
     }
 
     @Test
+    fun aFullPcIsNotABadCode() {
+        val full = Refused(409, "too many phones are paired")
+        assertEquals(R.string.too_many_phones, pairRefusal(full))
+        assertEquals(true, codeStillGood(full))
+        val wrong = Refused(403, "that code doesn't work")
+        assertEquals(R.string.code_refused, pairRefusal(wrong))
+        assertEquals(false, codeStillGood(wrong))
+    }
+
+    @Test
+    fun aTapNeverShortensAPauseItHadNotShown() {
+        assertEquals(60, tapMinutes(false, null))
+        assertNull(tapMinutes(false, 1798030800L))
+        assertEquals(0, tapMinutes(true, 1798030800L))
+        assertEquals(60, tapMinutes(true, null))
+    }
+
+    @Test
+    fun failuresHaveTheirOwnChannel() {
+        val done = NewsItem("d:1:5", 1, "a.zip", false, null)
+        val failed = NewsItem("f:2:5", 2, "b.zip", true, "gone")
+        assertEquals(NEWS_CHANNEL, channelFor(listOf(done)))
+        assertEquals(PROBLEM_CHANNEL, channelFor(listOf(failed)))
+        assertEquals(PROBLEM_CHANNEL, channelFor(listOf(done, failed)))
+    }
+
+    @Test
+    fun everyLanguageHasEveryStringWithTheSamePlaces() {
+        fun strings(folder: String) = Regex("""<string name="(\w+)"( translatable="false")?>(.*?)</string>""")
+            .findAll(File("src/main/res/$folder/strings.xml").readText())
+            .filter { it.groupValues[2].isEmpty() }
+            .associate { it.groupValues[1] to Regex("""%\d\$[sd]""").findAll(it.groupValues[3]).map { m -> m.value }.sorted().toList() }
+        val english = strings("values")
+        assert(english.size > 100)
+        for (folder in listOf("values-de", "values-es", "values-fr", "values-in", "values-ja", "values-pt-rBR", "values-zh-rCN")) {
+            assertEquals(folder, english, strings(folder))
+        }
+    }
+
+    @Test
+    fun whatWaitsIsSentOnce() {
+        var list = listOf<Waiting>()
+        for (w in listOf(Waiting("http://a/1"), Waiting("http://a/2", 3, true), Waiting("http://a/1", later = true))) list = keepFor(list, w)
+        assertEquals(listOf("http://a/2", "http://a/1"), list.map { it.url })
+        // Kept across a restart.
+        assertEquals(list, readWaiting(writeWaiting(list)))
+        assertEquals(emptyList<Waiting>(), readWaiting(null))
+        assertEquals(emptyList<Waiting>(), readWaiting("not json"))
+
+        val sent = mutableListOf<Waiting>()
+        fun send(answer: (Waiting) -> Unit) = sendWaiting({ list }, { gone -> list = list - gone }) { answer(it); sent.add(it) }
+        // Away again: nothing is lost.
+        assertEquals(0, send { throw java.io.IOException() })
+        assertEquals(2, list.size)
+        // Busy for now: kept. Its queue gone: sent to the usual one.
+        assertEquals(1, send { if (it.queue != null) throw Refused(404, "no such queue") else if (it.url.endsWith("1")) throw Refused(429, "wait") })
+        assertEquals(listOf("http://a/1"), list.map { it.url })
+        // Already on the PC's list: done with, not sent again.
+        assertEquals(0, send { throw Refused(409, "already in the list") })
+        assertEquals(emptyList<Waiting>(), list)
+        assertEquals(listOf(Waiting("http://a/2", null, true)), sent)
+    }
+
+    @Test
+    fun aFlingDoesNotBuzz() {
+        val gap = TickGap(70)
+        assertEquals(listOf(true, false, false, true, false, true), listOf(0L, 10, 69, 70, 100, 200).map(gap::due))
+    }
+
+    @Test
     fun aPhoneThatMayOnlyWatchIsTold() {
         assertEquals(false, Snapshot.parse(fixture("list.json")).watchOnly)
         val watching = JSONObject(fixture("list.json")).put("watch_only", true).toString()

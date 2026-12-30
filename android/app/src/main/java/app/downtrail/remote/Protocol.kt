@@ -157,6 +157,17 @@ fun firstLink(text: String): String? {
     return link
 }
 
+/** Keeps scroll ticks apart, so a fling is a patter and not a buzz. */
+class TickGap(private val millis: Long = 70) {
+    private var last: Long? = null
+
+    fun due(now: Long): Boolean {
+        if (last?.let { now - it < millis } == true) return false
+        last = now
+        return true
+    }
+}
+
 /** The order of a group's rows. What waits reads as on the PC: the next to start on top. */
 fun inOrder(rows: List<Download>, waiting: Boolean): List<Download> =
     if (waiting) rows.sortedWith(compareBy({ it.next ?: Long.MAX_VALUE }, { it.starts ?: Long.MAX_VALUE }, { it.added }))

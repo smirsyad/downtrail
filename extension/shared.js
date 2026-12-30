@@ -274,6 +274,19 @@ const BR = {
     return /^[a-z0-9]{1,5}$/.test(ext) && /[a-z]/.test(ext) && !BR.PAGE_EXTS.has(ext);
   },
 
+  /**
+   * A link typed in text, without the sentence's punctuation after it. A closing bracket stays
+   * when the link opened it: "setup_(x64).exe". (The app does the same in dropzone.rs.)
+   */
+  trimLink(link) {
+    const opens = { ")": "(", "]": "[", "}": "{" };
+    const count = (c) => link.split(c).length - 1;
+    for (let c; (c = link.slice(-1)); link = link.slice(0, -1)) {
+      if (opens[c] ? count(opens[c]) >= count(c) : !",;'`.!?:".includes(c)) break;
+    }
+    return link;
+  },
+
   /** An address the app can download: web or FTP. */
   isLink(url) {
     return /^(https?|ftp):\/\//i.test(url || "");

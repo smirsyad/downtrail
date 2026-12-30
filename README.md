@@ -10,24 +10,24 @@
 
 ## Download
 
-Downtrail 0.6.1 for Windows 10 and 11. The buttons below are for x64 PCs; for ARM64 there is an [installer](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-arm64.exe) and a [portable zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-arm64.zip). The ARM64 builds have not been tested on ARM hardware.
+Downtrail 0.6.2 for Windows 10 and 11. The buttons below are for x64 PCs; for ARM64 there is an [installer](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-setup-arm64.exe) and a [portable zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-windows-arm64.zip). The ARM64 builds have not been tested on ARM hardware.
 
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-setup-x64.exe">Installer</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-setup-x64.exe"><img src="assets/readme/installer.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-setup-x64.exe">Installer</a></b><br>
       <sub>8.7 MB. Adds Downtrail to the Start menu and Send to. Updates itself from Settings → About.</sub>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
-      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-windows-x64.zip">Portable zip</a></b><br>
+      <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-windows-x64.zip"><img src="assets/readme/portable.svg" width="64" alt=""></a><br>
+      <b><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-windows-x64.zip">Portable zip</a></b><br>
       <sub>9.8 MB. No setup: unzip and run Downtrail.exe. For a USB stick, add an empty file named <code>portable</code> next to it.</sub>
     </td>
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox add-on</a></b><br>
-      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
+      <sub>From Firefox Add-ons. For Chrome, Edge and other Chromium browsers, get the <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/downtrail-extension-chrome-0.1.18.zip">extension zip</a> (<a href="#install-unpacked">how to install</a>).</sub>
     </td>
   </tr>
 </table>
@@ -59,7 +59,7 @@ scoop install downtrail
 - **Finds its way back.** If your router gives the PC a new address, the app finds it again without pairing again. A Quick Settings tile pauses the PC for an hour.
 - **Stays at home.** Paired by QR code, encrypted, on your own network. No account and no server. On the PC you can set a phone to watch only.
 
-<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk"><b>Get the Android APK</b></a> (1.8 MB, Android 8 or newer) · <a href="#android-app">Set it up in three steps</a></p>
+<p align="center"><a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-android.apk"><b>Get the Android APK</b></a> (1.8 MB, Android 8 or newer) · <a href="#android-app">Set it up in three steps</a></p>
 
 <p><img src="assets/readme/route.svg" width="100%" alt=""></p>
 
@@ -72,8 +72,9 @@ scoop install downtrail
 - **Browser extension.** Chrome, Edge and Firefox send downloads with the page's cookies, list the videos and streams a page plays, and send the links in selected text.
 - **Queues and scheduler.** Any number of queues with their own times, speed limits per queue or per download, a limit for set hours, and a start time for a single download.
 - **Checks what it saves.** Finds the checksum a site publishes and verifies the file. Optional Microsoft Defender scan, and the Mark of the Web so SmartScreen still checks it.
-- **Read at a glance.** The line down the list shows what each download is doing: checking or unpacking, waiting to retry, counting down to its start, or running out of view. Finished ones show the time taken and average speed, with an optional sound.
+- **Read at a glance.** The line down the list shows what each download is doing: checking or unpacking, waiting to retry, counting down to its start, or running out of view. Finished ones show the time taken and average speed. Short sounds tell you what happened: a download or a queue finished, one failed, a file looks unsafe; they can be turned off.
 - **Fits your setup.** Sorting rules send files to folders by name, downloads can go through an HTTP or SOCKS5 proxy, and a history lets you find and fetch again what you removed.
+- **Brings your list with you.** Import from an aria2 or Motrix session file, an IDM export file, Gopeed's database, AB Download Manager's copied JSON or a text file of links. You pick what to add, and it arrives paused.
 - **Keeps track.** Search finds a download by the title of the page you got it from, and can reopen that page. GitHub release files can be watched, with a message when a new version is out.
 - **Phone remote.** Downtrail for Android shows the PC's downloads live, pauses and resumes them, and sends links to the PC over your own network.
 
@@ -135,7 +136,7 @@ Every feature is listed in [Features](docs/features.md).
 
 Downtrail for Android shows and controls the downloads on your PC. It does not download anything to the phone.
 
-1. Get the [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/Downtrail-0.6.1-android.apk) on the phone and open it. Android asks you to allow installing from your browser. It needs Android 8 or newer.
+1. Get the [APK](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/Downtrail-0.6.2-android.apk) on the phone and open it. Android asks you to allow installing from your browser. It needs Android 8 or newer.
 2. On the PC, turn on **Settings → Integration → Control from your phone** and choose **Pair a phone**. If Windows Firewall asks, allow Downtrail on private networks.
 3. In the app, scan the QR code. Keep the phone on the same network as the PC.
 
@@ -152,7 +153,7 @@ The [extension/](extension) folder holds a Manifest V3 extension for Chrome, Edg
 **Chrome / Edge / Brave**
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.1/downtrail-extension-chrome-0.1.17.zip) from the release first, or use the repository's `extension` folder.
+3. Click **Load unpacked** and choose the folder: unzip the [extension zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.2/downtrail-extension-chrome-0.1.18.zip) from the release first, or use the repository's `extension` folder.
 4. Pin the Downtrail icon to the toolbar.
 
 **Firefox**

@@ -1,5 +1,42 @@
 # Changelog
 
+## Unreleased
+
+## 0.6.2 (2026-12-30)
+
+### New
+- Sounds that say what happened: a queue finished, a download failed, a file that is unsafe (virus or wrong checksum), a full disk or the data limit, and a phone just paired. Each alert can be switched off.
+- Three volume levels for the sounds, and buttons to hear them.
+- Bring your list from another download manager: an aria2 or Motrix session file, an IDM export file, Gopeed's database, downloads copied as JSON from AB Download Manager, or a text file of links (Settings → General). Downloads arrive paused.
+- Windows contrast themes: when one is on, Downtrail uses its colours.
+
+### Changed
+- Sounds are now on, also after updating and if you had turned the finish sound off. Turn them off under Settings → General.
+- A new finish sound.
+- The in-app updater downloads a copy of the installer under its own name (`-update-`), so GitHub counts updates apart from new downloads. The app sends nothing extra.
+
+### Fixed
+- On a PC where the first graphics renderer fails, opening Downtrail again no longer starts a second copy.
+- Copied links aren't offered during quiet hours.
+- Phone control no longer fails with "address in use" after a change to the browser integration settings.
+- Extension: a link typed in selected text keeps the brackets that belong to it.
+
+### Android app
+
+#### New
+- The app and its notifications are in the same eight languages as the desktop: English, German, Spanish, French, Indonesian, Japanese, Brazilian Portuguese and Simplified Chinese. It follows the phone's language.
+- A faint tick as the download list scrolls, one per download. It follows the phone's touch vibration setting and can be turned off in Settings.
+- Failed downloads have their own notification channel, so they can be heard with finished ones muted.
+- A link shared while the PC is away is kept on the phone and sent when the PC answers. It can be removed before then.
+
+#### Changed
+- Large text: buttons, the header and rows grow to fit, and side-by-side choices stack.
+- Better with screen readers: headings, on and off states, the state of a download and the queue a button belongs to are read out.
+
+#### Fixed
+- Pairing when the PC has too many phones says so, instead of calling the code used up.
+- The Quick Settings tile no longer shortens a pause it hadn't shown yet.
+
 ## 0.6.1 (2026-12-29)
 
 ### New

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Downtrail</string>
+    <string name="app_name" translatable="false">Downtrail</string>
     <string name="step_open">On your PC, open Settings, then Integration.</string>
     <string name="step_on">Turn on \"Control from your phone\".</string>
     <string name="step_scan">Press \"Pair a phone\" and scan the code.</string>
@@ -10,6 +10,7 @@
     <string name="pairing">Pairing…</string>
     <string name="bad_code">That isn\'t a Downtrail pairing code.</string>
     <string name="code_refused">That code no longer works. Make a new one on the PC.</string>
+    <string name="too_many_phones">The PC has too many paired phones. Unpair one there, then scan again.</string>
     <string name="unreachable">Couldn\'t reach the PC. Check that both are on the same Wi-Fi, and that Windows Firewall allows Downtrail.</string>
     <string name="unpaired">This phone was unpaired on the PC.</string>
     <string name="connected">%1$s, connected</string>
@@ -88,7 +89,15 @@
     <string name="notify_on">On</string>
     <string name="notify_refused">Notifications are blocked. Allow them in the phone\'s settings for Downtrail.</string>
     <string name="channel_watching">Watching your PC</string>
-    <string name="channel_news">Finished and failed downloads</string>
+    <string name="channel_news">Finished downloads</string>
+    <string name="channel_problems">Failed downloads</string>
+    <string name="keep_for_pc">Send when the PC answers</string>
+    <string name="kept">Kept. It goes when the PC answers.</string>
+    <string name="kept_sent">What was waiting went to the PC</string>
+    <string name="kept_title">Waiting for the PC</string>
+    <string name="kept_drop">Don\'t send %1$s</string>
+    <string name="tick_title">Tick while scrolling</string>
+    <string name="tick_note">A faint tap for each download that passes. Follows the phone\'s touch vibration setting.</string>
     <string name="watching">Watching %1$s for finished downloads</string>
     <string name="done_on">Finished on %1$s</string>
     <string name="failed_on">Failed on %1$s: %2$s</string>

@@ -86,15 +86,18 @@ class NotifyService : Service() {
             var heard = false
             try {
                 // The PC writes something every 30 seconds; a phone asleep may hear it late.
-                pc.follow("/news", 100_000) { text ->
-                    failures = 0
+                pc.follow("/news", 100_000, onHeard = {
+                    // Links kept for the PC go as soon as it answers, with the app closed too.
+                    if (!heard) scope.launch { Outbox.send(this@NotifyService, pc) }
                     heard = true
+                }) { text ->
+                    failures = 0
                     runCatching { News.parse(text) }.getOrNull()?.let(::tell)
                 }
             } catch (e: Refused) {
                 // Unpaired, or a PC too old to have /news: trying again won't help.
                 if (e.status == 401 || e.status == 404) {
-                    if (e.status == 404) show(3, notice(NEWS, getString(R.string.pc_too_old), null).build())
+                    if (e.status == 404) show(3, notice(NEWS_CHANNEL, getString(R.string.pc_too_old), null).build())
                     want(this, false)
                     stopSelf()
                     return
@@ -120,13 +123,13 @@ class NotifyService : Service() {
         if (fresh.size > 3) {
             val failed = fresh.count { it.failed }
             val text = getString(R.string.many_news, fresh.size - failed, failed)
-            show(2, notice(NEWS, text, news.pc).build())
+            show(2, notice(channelFor(fresh), text, news.pc).build())
         } else {
             // A phone that may only watch has no Retry to offer.
             val may = Store(this).lastList()?.first?.watchOnly != true
             for (item in fresh) {
                 val text = if (item.failed) getString(R.string.failed_on, news.pc, item.error) else getString(R.string.done_on, news.pc)
-                val note = notice(NEWS, item.name, text).setContentIntent(open(this, item.id))
+                val note = notice(channelFor(listOf(item)), item.name, text).setContentIntent(open(this, item.id))
                 if (item.failed && may) note.addAction(RetryReceiver.action(this, item.id, item.name))
                 show(noticeId(item.id), note.build())
             }
@@ -155,8 +158,6 @@ class NotifyService : Service() {
 
     companion object {
         private const val WATCHING = "watching"
-        const val NEWS = "news"
-
         /** Where one download's notification sits. */
         fun noticeId(download: Long) = 100 + download.toInt()
 
@@ -181,7 +182,10 @@ class NotifyService : Service() {
                 NotificationChannel(WATCHING, context.getString(R.string.channel_watching), NotificationManager.IMPORTANCE_MIN),
             )
             manager.createNotificationChannel(
-                NotificationChannel(NEWS, context.getString(R.string.channel_news), NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(NEWS_CHANNEL, context.getString(R.string.channel_news), NotificationManager.IMPORTANCE_DEFAULT),
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(PROBLEM_CHANNEL, context.getString(R.string.channel_problems), NotificationManager.IMPORTANCE_DEFAULT),
             )
         }
 
@@ -214,7 +218,7 @@ class RetryReceiver : BroadcastReceiver() {
                 manager.cancel(NotifyService.noticeId(id))
             } catch (e: IOException) {
                 val why = if (e is Refused) why(e) else R.string.unreachable
-                val note = Notification.Builder(context, NotifyService.NEWS)
+                val note = Notification.Builder(context, PROBLEM_CHANNEL)
                     .setSmallIcon(R.drawable.ic_notify)
                     .setContentTitle(name)
                     .setContentText(context.getString(why))

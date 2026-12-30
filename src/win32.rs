@@ -133,6 +133,7 @@ mod imp {
     extern "system" {
         fn CreateMutexW(attrs: *const core::ffi::c_void, initial_owner: i32, name: *const u16) -> isize;
         fn GetLastError() -> u32;
+        fn CloseHandle(handle: isize) -> i32;
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -148,10 +149,35 @@ mod imp {
     /// Returns false when Downtrail is already running for this user. Two copies would download
     /// the same items and overwrite each other's saved state, so the second one must not start.
     pub fn claim_single_instance() -> bool {
+        // The handle is kept open for the life of the process on purpose.
+        claim(MUTEX_NAME).is_some()
+    }
+
+    /// The mutex's handle when this is its only owner. A refused claim leaves no handle
+    /// behind, which would itself keep the mutex alive and make trying again pointless.
+    fn claim(name: &str) -> Option<isize> {
         unsafe {
-            let handle = CreateMutexW(std::ptr::null(), 0, wide(MUTEX_NAME).as_ptr());
-            // The handle is kept open for the life of the process on purpose.
-            !(handle != 0 && GetLastError() == ERROR_ALREADY_EXISTS)
+            let handle = CreateMutexW(std::ptr::null(), 0, wide(name).as_ptr());
+            if handle != 0 && GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return None;
+            }
+            Some(handle)
+        }
+    }
+
+    #[cfg(test)]
+    mod single_instance_tests {
+        use super::{claim, CloseHandle};
+
+        #[test]
+        fn a_refused_claim_can_be_made_again_once_the_owner_has_gone() {
+            let name = format!("Downtrail.test.{}", std::process::id());
+            let first = claim(&name).expect("nobody else has it");
+            assert!(claim(&name).is_none());
+            unsafe { CloseHandle(first) };
+            let again = claim(&name).expect("free again");
+            unsafe { CloseHandle(again) };
         }
     }
 
@@ -1533,6 +1559,46 @@ mod imp {
         unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &mut on as *mut i32 as *mut _, 0) != 0 && on == 0 }
     }
 
+    /// The colours of the Windows contrast theme that is on, if one is (Settings > Accessibility
+    /// > Contrast themes). `[window, window text, hyperlink, highlight, highlighted text]`.
+    pub fn contrast_colors() -> Option<[[u8; 3]; 5]> {
+        #[repr(C)]
+        struct HighContrast {
+            size: u32,
+            flags: u32,
+            scheme: *mut u16,
+        }
+        const SPI_GETHIGHCONTRAST: u32 = 0x42;
+        const HCF_HIGHCONTRASTON: u32 = 1;
+        #[link(name = "user32")]
+        extern "system" {
+            fn SystemParametersInfoW(action: u32, param: u32, out: *mut core::ffi::c_void, win_ini: u32) -> i32;
+            fn GetSysColor(index: i32) -> u32;
+        }
+        // Debug builds can try a theme's colours without changing the desktop's.
+        #[cfg(debug_assertions)]
+        if let Ok(list) = std::env::var("BYTERUSH_CONTRAST") {
+            let c: Vec<[u8; 3]> = list
+                .split(',')
+                .filter_map(|h| u32::from_str_radix(h.trim(), 16).ok())
+                .map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8])
+                .collect();
+            return c.try_into().ok();
+        }
+        let size = std::mem::size_of::<HighContrast>() as u32;
+        let mut hc = HighContrast { size, flags: 0, scheme: std::ptr::null_mut() };
+        let read = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, &mut hc as *mut HighContrast as *mut _, 0) };
+        if read == 0 || hc.flags & HCF_HIGHCONTRASTON == 0 {
+            return None;
+        }
+        // COLOR_WINDOW, COLOR_WINDOWTEXT, COLOR_HOTLIGHT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT.
+        // A COLORREF is 0x00BBGGRR.
+        Some([5, 8, 26, 13, 14].map(|i| {
+            let v = unsafe { GetSysColor(i) };
+            [v as u8, (v >> 8) as u8, (v >> 16) as u8]
+        }))
+    }
+
     /// Keeps Windows from sleeping on its own (the display may still turn off), or lets it again.
     /// A power request, so `powercfg /requests` names Downtrail, and Windows drops it when the app exits.
     pub fn keep_awake(on: bool) {
@@ -1798,6 +1864,9 @@ mod imp {
     pub fn set_taskbar_badge(_n: usize) {}
     pub fn animations_off() -> bool {
         false
+    }
+    pub fn contrast_colors() -> Option<[[u8; 3]; 5]> {
+        None
     }
     pub fn keep_awake(_on: bool) {}
     pub fn on_battery() -> bool {

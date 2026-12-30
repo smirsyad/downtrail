@@ -93,8 +93,9 @@ fn after_done_tick(active: usize) {
     };
     // Stays up for the whole countdown, with a sound: there is something to cancel.
     if crate::popup::available() {
-        crate::sound::chime_for_event();
+        crate::sound::for_event(crate::sound::Tone::Failed);
     }
+    crate::notify::own_sound(false);
     crate::notify::show_lasting(crate::notify::Kind::Info, title.into(), tr("power.cancel_hint").into(), 30.0);
     std::thread::spawn(move || {
         for _ in 0..30 {

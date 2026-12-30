@@ -231,7 +231,7 @@ fn group(ui: &mut Ui, pal: &Palette, text: &str) {
 const REPO_URL: &str = "https://github.com/smirsyad/downtrail";
 const FIREFOX_ADDON_URL: &str = "https://addons.mozilla.org/firefox/addon/downtrail/";
 /// The newest browser extension that goes with this release (bump it with extension/manifest.json).
-const LATEST_EXTENSION: &str = "0.1.16";
+const LATEST_EXTENSION: &str = "0.1.17";
 
 /// Whether version `a` ("0.1.8") is older than `b` ("0.1.9"), compared number by number.
 fn version_older(a: &str, b: &str) -> bool {
@@ -2480,6 +2480,104 @@ fn day_line(ui: &mut Ui, pal: &Palette, s: &Settings) {
     widgets::a11y_label(ui, rect, Id::new("timed_day_line"), said.join(", "));
 }
 
+/// The preview of another download manager's list.
+struct ListPick {
+    list: crate::engine::ImportList,
+    chosen: Vec<bool>,
+    open: bool,
+    show_skipped: bool,
+    /// Scrolled into view until this time.
+    bring: Option<f64>,
+}
+
+impl ListPick {
+    /// Returns how many were added once it is done with, by adding or cancelling.
+    fn show(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) -> Option<usize> {
+        use crate::engine::SkipReason;
+        const ROW: f32 = 40.0;
+        let mut done = None;
+        let entries = &self.list.entries;
+        if !entries.is_empty() {
+            ui.label(RichText::new(trf("set.list_found", &[("n", &entries.len())])).color(pal.text));
+            ui.add_space(6.0);
+            let chosen = &mut self.chosen;
+            ScrollArea::vertical().id_salt("list_rows").max_height(ROW * 6.0).auto_shrink([false, true]).show_rows(ui, ROW, entries.len(), |ui, range| {
+                for i in range {
+                    let e = &entries[i];
+                    let link = crate::util::without_password(&e.url);
+                    let name = e.name.clone().or_else(|| crate::util::filename_from_url(&e.url)).unwrap_or_else(|| link.clone());
+                    let note = if e.listed { tr("set.list_listed") } else if e.done.is_some() { tr("set.list_finished") } else { "" };
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(), ROW), Layout::left_to_right(Align::Center), |ui| {
+                        ui.add_enabled_ui(!e.listed, |ui| {
+                            let said = if note.is_empty() { name.clone() } else { format!("{name}, {note}") };
+                            // Only the rows in view exist: bringing the focused one to the
+                            // middle keeps the next there for Tab to reach.
+                            let r = widgets::checkbox(ui, pal, &mut chosen[i], false, &said, "");
+                            if r.gained_focus() {
+                                r.scroll_to_me(Some(Align::Center));
+                            }
+                        });
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.add(egui::Label::new(RichText::new(&name).color(if e.listed { pal.text_dim } else { pal.text })).truncate());
+                            let under = if note.is_empty() { link.clone() } else { format!("{note} · {link}") };
+                            ui.add(egui::Label::new(RichText::new(under).size(11.0).color(pal.text_faint)).truncate());
+                        });
+                    });
+                }
+            });
+        }
+        if self.list.over_limit > 0 {
+            ui.label(RichText::new(trf("set.list_over", &[("n", &self.list.over_limit)])).size(12.0).color(pal.text_dim));
+        }
+        if self.list.skipped_count > 0 {
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(trf("set.list_skipped", &[("n", &self.list.skipped_count)])).size(12.0).color(pal.text_dim));
+                if !self.show_skipped && widgets::button(ui, pal, tr("set.list_show"), Kind::Secondary, true).clicked() {
+                    self.show_skipped = true;
+                }
+            });
+            let skipped = &self.list.skipped;
+            widgets::reveal(ui, Id::new("list_skipped"), self.show_skipped, |ui| {
+                ScrollArea::vertical().id_salt("list_left_out").max_height(100.0).auto_shrink([false, true]).show(ui, |ui| {
+                    for s in skipped {
+                        let why = tr(match s.reason {
+                            SkipReason::NotALink => "set.list_not_link",
+                            SkipReason::Unsupported => "set.list_unsupported",
+                            SkipReason::Repeated => "set.list_repeated",
+                        });
+                        ui.label(RichText::new(trf("set.list_line", &[("line", &s.line), ("why", &why)])).size(12.0).color(pal.text_dim));
+                        ui.add(egui::Label::new(RichText::new(&s.text).size(11.0).color(pal.text_faint)).truncate());
+                    }
+                });
+            });
+        }
+        ui.add_space(10.0);
+        let picked = self.chosen.iter().filter(|c| **c).count();
+        ui.horizontal_wrapped(|ui| {
+            if !self.list.entries.is_empty() {
+                if widgets::button(ui, pal, &trf("set.list_add", &[("n", &picked)]), Kind::Primary, picked > 0).clicked() {
+                    let take: Vec<_> = self.list.entries.iter().zip(&self.chosen).filter(|(_, c)| **c).map(|(e, _)| e.clone()).collect();
+                    done = Some(engine.add_list(&take));
+                }
+                if widgets::button(ui, pal, tr("set.list_all"), Kind::Secondary, true).clicked() {
+                    for (c, e) in self.chosen.iter_mut().zip(&self.list.entries) {
+                        *c = !e.listed;
+                    }
+                }
+                if widgets::button(ui, pal, tr("set.list_none"), Kind::Secondary, true).clicked() {
+                    self.chosen.iter_mut().for_each(|c| *c = false);
+                }
+            }
+            if widgets::button(ui, pal, tr("vid.confirm_cancel"), Kind::Secondary, true).clicked() {
+                done = Some(0);
+            }
+        });
+        done
+    }
+}
+
 pub struct SettingsDialog {
     pub open: bool,
     pub visible: bool,
@@ -2492,6 +2590,10 @@ pub struct SettingsDialog {
     backup_msg: Option<String>,
     /// A file picked for import that would change what Downtrail runs, waiting for the answer.
     import_ask: Option<std::path::PathBuf>,
+    /// Another program's list, being looked over.
+    list_pick: Option<ListPick>,
+    /// What came of the last such list.
+    list_msg: Option<String>,
     /// Passwords typed in the Rules tab, per rule, until saved to Credential Manager.
     rule_pw: Vec<String>,
     /// Which rules have a saved password (checked when the tab opens).
@@ -2528,7 +2630,7 @@ impl SettingsDialog {
     }
 
     pub fn new(s: Settings) -> Self {
-        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, import_ask: None,rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, folding: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
+        Self { open: true, visible: true, dir_text: s.download_dir.display().to_string(), s, tab: 0, changelog: None, backup_msg: None, import_ask: None, list_pick: None, list_msg: None, rule_pw: Vec::new(), rule_saved: Vec::new(), rule_removing: None, folding: None, video_confirm: false, video_loaded: false, find: Default::default(), proxy_pw: String::new(), proxy_saved: None, want_history: false }
     }
 
     /// Returns true when the dialog asks to close.
@@ -3118,6 +3220,8 @@ impl SettingsDialog {
         ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.notify_failed"), tr("set.notify_failed_sub"), &mut self.s.notify_failed);
         ui.add_space(6.0);
+        self.sound_rows(ui, pal);
+        ui.add_space(6.0);
         toggle_row(ui, pal, tr("set.quiet"), tr("set.quiet_sub"), &mut self.s.quiet_hours);
         widgets::reveal(ui, egui::Id::new("quiet_times"), self.s.quiet_hours, |ui| {
             for (label, minutes) in [(tr("set.quiet_from"), &mut self.s.quiet_from), (tr("set.quiet_to"), &mut self.s.quiet_to)] {
@@ -3198,6 +3302,65 @@ impl SettingsDialog {
         if let Some(msg) = &self.backup_msg {
             ui.label(RichText::new(msg).size(12.0).color(pal.text_dim));
         }
+
+        self.list_rows(ui, pal, engine);
+    }
+
+    /// Another download manager's list: pick a file, see what is in it, choose what to take.
+    fn list_rows(&mut self, ui: &mut Ui, pal: &Palette, engine: &Engine) {
+        group(ui, pal, tr("set.group_import"));
+        ui.label(RichText::new(tr("set.import_list_sub")).size(12.0).color(pal.text_faint));
+        if widgets::button(ui, pal, tr("set.import_list"), Kind::Secondary, true).clicked() {
+            let file = super::file_dialog()
+                .add_filter("aria2, IDM, Gopeed, AB, links", &["ef2", "txt", "session", "aria2", "list", "db", "json"])
+                .add_filter("*", &["*"])
+                .pick_file();
+            if let Some(path) = file {
+                self.read_list(engine, &path);
+            }
+        }
+        let open = self.list_pick.as_ref().is_some_and(|p| p.open);
+        if let Some(pick) = self.list_pick.as_mut() {
+            let mut added = None;
+            widgets::reveal(ui, Id::new("list_pick"), open, |ui| {
+                ui.add_space(8.0);
+                let panel = Frame::default().fill(pal.input).corner_radius(widgets::RADIUS).inner_margin(Margin::same(12)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    added = pick.show(ui, pal, engine);
+                });
+                // It opens at the foot of the page: brought into view while it unfolds.
+                let now = ui.input(|i| i.time);
+                if now < *pick.bring.get_or_insert(now + 0.4) {
+                    panel.response.scroll_to_me(None);
+                }
+            });
+            if let Some(n) = added {
+                pick.open = false;
+                self.list_msg = (n > 0).then(|| trf("set.list_added", &[("n", &n)]));
+            }
+        }
+        if let Some(msg) = &self.list_msg {
+            ui.label(RichText::new(msg).size(12.0).color(pal.text_dim));
+        }
+    }
+
+    /// Reads a chosen list and opens its preview, or says why there is none.
+    pub fn read_list(&mut self, engine: &Engine, path: &std::path::Path) {
+        self.list_msg = None;
+        match engine.read_list(path) {
+            Ok(list) if list.entries.is_empty() && list.skipped_count == 0 => {
+                self.list_pick = None;
+                self.list_msg = Some(tr("set.list_empty").to_string());
+            }
+            Ok(list) => {
+                let chosen = list.entries.iter().map(|e| !e.listed).collect();
+                self.list_pick = Some(ListPick { list, chosen, open: true, show_skipped: false, bring: None });
+            }
+            Err(e) => {
+                self.list_pick = None;
+                self.list_msg = Some(trf("set.backup_failed", &[("error", &format!("{e:#}"))]));
+            }
+        }
     }
 
     fn run_import(&mut self, engine: &Engine, path: &std::path::Path, programs: bool) {
@@ -3210,6 +3373,60 @@ impl SettingsDialog {
             }
             Err(e) => trf("set.backup_failed", &[("error", &format!("{e:#}"))]),
         });
+    }
+
+    /// The finish sounds and the alert sounds, how loud, and a way to hear them.
+    fn sound_rows(&mut self, ui: &mut Ui, pal: &Palette) {
+        use crate::model::*;
+        use crate::sound::{play, set_level, Tone};
+        let was = (self.s.finish_sound, self.s.attention_sound);
+        toggle_row(ui, pal, tr("set.finish_sound"), tr("set.finish_sound_sub"), &mut self.s.finish_sound);
+        ui.add_space(6.0);
+        toggle_row(ui, pal, tr("set.alert_sound"), tr("set.alert_sound_sub"), &mut self.s.attention_sound);
+        // Turning one on lets you hear it.
+        let turned_on = [(Tone::Finish, self.s.finish_sound && !was.0), (Tone::Failed, self.s.attention_sound && !was.1)];
+        let mut hear = turned_on.into_iter().find(|t| t.1).map(|t| t.0);
+        widgets::reveal(ui, Id::new("alert_kinds"), self.s.attention_sound, |ui| {
+            for (bit, key, tone) in [
+                (ALERT_FAILED, "set.alert_failed", Tone::Failed),
+                (ALERT_THREAT, "set.alert_threat", Tone::Unsafe),
+                (ALERT_CHECKSUM, "set.alert_checksum", Tone::Unsafe),
+                (ALERT_DISK, "set.alert_disk", Tone::Limit),
+                (ALERT_LIMIT, "set.alert_limit", Tone::Limit),
+                (ALERT_PHONE, "set.alert_phone", Tone::Phone),
+            ] {
+                let mut on = self.s.quiet_alerts & bit == 0;
+                if widgets::checkbox(ui, pal, &mut on, false, tr(key), tr(key)).changed() {
+                    self.s.quiet_alerts ^= bit;
+                    if on {
+                        hear = Some(tone);
+                    }
+                }
+            }
+        });
+        widgets::reveal(ui, Id::new("sound_level"), self.s.finish_sound || self.s.attention_sound, |ui| {
+            ui.add_space(4.0);
+            field_label(ui, pal, tr("set.sound_level"));
+            let labels = [tr("set.level_low"), tr("set.level_mid"), tr("set.level_high")];
+            let mut idx = usize::from(self.s.sound_level.min(2));
+            if widgets::segmented(ui, pal, Id::new("sound_level_choice"), &labels, &mut idx, ui.available_width()) {
+                self.s.sound_level = idx as u8;
+                hear = Some(if self.s.finish_sound { Tone::Finish } else { Tone::Failed });
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if widgets::button(ui, pal, tr("set.play_finish"), Kind::Secondary, true).clicked() {
+                    hear = Some(Tone::Finish);
+                }
+                if widgets::button(ui, pal, tr("set.play_alert"), Kind::Secondary, true).clicked() {
+                    hear = Some(Tone::Failed);
+                }
+            });
+        });
+        if let Some(tone) = hear {
+            set_level(self.s.sound_level);
+            play(tone);
+        }
     }
 
     fn network(&mut self, ui: &mut Ui, pal: &Palette) {
@@ -3362,6 +3579,9 @@ impl SettingsDialog {
 
     fn appearance(&mut self, ui: &mut Ui, pal: &Palette) {
         group_title(ui, pal, tr("set.group_colors"));
+        if crate::win32::contrast_colors().is_some() {
+            help(ui, pal, tr("set.contrast_on"));
+        }
         field_label(ui, pal, tr("set.theme"));
         let system_dark = ui.ctx().system_theme().is_none_or(|t| t == egui::Theme::Dark);
         let accent = theme::accent_color(self.s.accent, theme::is_dark(self.s.theme, system_dark));
@@ -3445,13 +3665,6 @@ impl SettingsDialog {
         });
         group(ui, pal, tr("set.group_motion"));
         toggle_row(ui, pal, tr("set.celebrate"), tr("set.celebrate_sub"), &mut self.s.celebrate);
-        ui.add_space(6.0);
-        let was = self.s.finish_sound;
-        toggle_row(ui, pal, tr("set.finish_sound"), tr("set.finish_sound_sub"), &mut self.s.finish_sound);
-        // Turning it on lets you hear it.
-        if self.s.finish_sound && !was {
-            crate::sound::play_finish();
-        }
         ui.add_space(6.0);
         // Windows' own "Animation effects" switch wins: shown on, and changed there.
         let os_off = anim::os_motion_off(ui.ctx());

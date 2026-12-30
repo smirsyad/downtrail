@@ -63,6 +63,16 @@ function loadShared() {
     assert(!BR.isExcluded("https://other.com/a.zip", s));
   });
 
+  await check("links typed in a selection keep their own brackets", () => {
+    const { BR } = loadShared();
+    for (const [typed, link] of [
+      ["https://a.org/setup_(x64).exe", "https://a.org/setup_(x64).exe"],
+      ["https://a.org/it's.zip',", "https://a.org/it's.zip"],
+      ["https://a.org/a.zip).", "https://a.org/a.zip"],
+      ["https://a.org/f?x[0]=1]", "https://a.org/f?x[0]=1"],
+    ]) assert.strictEqual(BR.trimLink(typed), link);
+  });
+
   await check("private-window downloads stay in the browser", () => {
     const { BR } = loadShared();
     assert(BR.shouldCapture({ url: "https://other.com/a.zip" }, BR.DEFAULTS));

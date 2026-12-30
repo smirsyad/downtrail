@@ -24,6 +24,18 @@ mod imp {
         Some(dir.join("notification-icon.png"))
     }
 
+    /// Downtrail plays a sound of its own for what is being shown.
+    static OWN_SOUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Set before showing a notification: Windows' own are silent while ours is on.
+    pub fn own_sound(on: bool) {
+        OWN_SOUND.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn windows_sound() -> Option<tauri_winrt_notification::Sound> {
+        (!OWN_SOUND.load(std::sync::atomic::Ordering::Relaxed)).then_some(tauri_winrt_notification::Sound::Default)
+    }
+
     /// Registers the app ID (name + icon) and adopts it for this process. Call before the
     /// window is created so the taskbar button uses the same identity.
     pub fn init() {
@@ -67,11 +79,13 @@ mod imp {
             crate::popup::show(crate::popup::Popup { kind: Kind::Error, title, detail: body, buttons, on_click: Box::new(move || super::select(id)), life: None, group: None });
             return;
         }
+        let sound = windows_sound();
         std::thread::spawn(move || {
             use tauri_winrt_notification::Toast;
             let shown = Toast::new(APP_ID)
                 .title(&title)
                 .text1(&body)
+                .sound(sound)
                 .add_button(&button, "retry")
                 .on_activated(move |action| {
                     match action.as_deref() {
@@ -122,9 +136,10 @@ mod imp {
             return;
         }
         // The Windows notification.
+        let sound = windows_sound();
         std::thread::spawn(move || {
-            use tauri_winrt_notification::{Sound, Toast};
-            let mut toast = Toast::new(APP_ID).title(&title).text1(&body).sound(Some(Sound::Default));
+            use tauri_winrt_notification::Toast;
+            let mut toast = Toast::new(APP_ID).title(&title).text1(&body).sound(sound);
             let path = file.as_ref().map(|f| f.path.clone());
             let id = file.as_ref().map(|f| f.id);
             if let Some(f) = &file {
@@ -232,6 +247,7 @@ pub fn show_offer(_title: String, _body: String, _button: String, _links: String
 #[cfg(not(windows))]
 mod imp {
     pub fn init() {}
+    pub fn own_sound(_on: bool) {}
     pub fn show(_kind: super::Kind, _title: String, _body: String) {}
     pub fn show_with(_kind: super::Kind, _title: String, _body: String, _file: Option<super::FileButtons>) {}
     pub fn show_failed(_title: String, _body: String, _button: String, _id: u64, _retry: impl Fn() + Send + Sync + 'static) {}

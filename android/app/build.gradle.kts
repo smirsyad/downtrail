@@ -15,8 +15,8 @@ android {
         applicationId = "app.downtrail.remote"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.6.1"
+        versionCode = 3
+        versionName = "0.6.2"
     }
     // One debug key however the build is started (script or editor), so a phone takes the
     // next APK as an update.

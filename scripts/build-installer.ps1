@@ -49,6 +49,10 @@ if (-not $iscc) { throw 'Inno Setup not found. Install it with: winget install J
 $display = if ($Label) { "$version-$Label" } else { $version }
 & $iscc /Q "/DAppVersion=$display" "/DFileVersion=$version" "/DArch=$Arch" "/DExePath=$($exe.FullName)" installer\downtrail.iss
 if ($LASTEXITCODE) { throw 'installer build failed' }
+# The same installer under a second name, for the in-app updater only, so that GitHub counts its
+# downloads apart. Release it next to the setup file and list both in SHA256SUMS.
+$update = "dist\Downtrail-$display-update-$Arch.exe"
+Copy-Item -LiteralPath "dist\Downtrail-$display-setup-$Arch.exe" -Destination $update -Force
 
 # The portable zip, written entry by entry: Compress-Archive in Windows PowerShell 5.1 stores
 # backslashes in the paths.
@@ -65,4 +69,4 @@ try {
 } finally {
     $zip.Dispose()
 }
-Get-Item "dist\Downtrail-$display-setup-$Arch.exe", $zipPath | Select-Object Name, Length
+Get-Item "dist\Downtrail-$display-setup-$Arch.exe", $update, $zipPath | Select-Object Name, Length

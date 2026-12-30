@@ -299,6 +299,54 @@ impl Palette {
         .with_on_accent(Color32::WHITE)
     }
 
+    /// The palette of a Windows contrast theme: its own background, text, link and highlight
+    /// colours in place of the app's theme and accent. See `win32::contrast_colors` for the order.
+    pub fn from_contrast(colors: [[u8; 3]; 5]) -> Self {
+        let [window, text, link, highlight, highlight_text] = colors.map(|[r, g, b]| Color32::from_rgb(r, g, b));
+        let dark = luminance(text) > luminance(window);
+        let row_hover = lerp_color(window, text, 0.12);
+        let row_sel = lerp_color(window, highlight, 0.3);
+        let track = lerp_color(window, text, 0.2);
+        // Windows has no status colours: the usual hues, moved until they read on these.
+        let status = |c: u32| {
+            let mut x = ensure_contrast(rgb(c), &[window, row_hover, row_sel], 4.5, dark);
+            for _ in 0..4 {
+                let tinted = [window, row_hover, row_sel].map(|r| lerp_color(r, x, 0.15));
+                x = ensure_contrast(x, &tinted, 4.5, dark);
+            }
+            x
+        };
+        let bar = |c: u32| ensure_contrast(rgb(c), &[track, window, row_hover, row_sel], 3.0, dark);
+        let (success, warning, danger) = if dark { (0x22C55E, 0xEAB308, 0xEF4444) } else { (0x2E7D58, 0x9A7418, 0xB4453D) };
+        Self {
+            bg: window,
+            sidebar: window,
+            surface: window,
+            surface2: window,
+            input: window,
+            border: text,
+            text,
+            text_dim: text,
+            text_faint: text,
+            accent: link,
+            accent_base: highlight,
+            accent_text: link,
+            accent_fill: highlight,
+            accent_soft: window,
+            on_accent: highlight_text,
+            success: status(success),
+            warning: status(warning),
+            danger: status(danger),
+            success_bar: bar(success),
+            warning_bar: bar(warning),
+            danger_bar: bar(danger),
+            row_hover,
+            row_sel,
+            track,
+            shadow: Color32::TRANSPARENT,
+        }
+    }
+
     /// Sets the text colour on accent fills, and deepens (or, under dark text, lightens) the
     /// fill until that text reads at 4.5:1, including on hover.
     pub fn with_on_accent(mut self, on: Color32) -> Self {
@@ -467,6 +515,42 @@ mod contrast_tests {
                 }
             }
         }
+    }
+
+    /// The four contrast themes Windows 11 comes with.
+    #[test]
+    fn windows_contrast_themes_are_readable() {
+        let themes: [(&str, [u32; 5]); 4] = [
+            ("Aquatic", [0x202020, 0xFFFFFF, 0x75E9FC, 0x8EE3F0, 0x263B50]),
+            ("Desert", [0xFFFAEF, 0x3D3D3D, 0x1C5E75, 0x903909, 0xFFF5E3]),
+            ("Dusk", [0x2D3236, 0xFFFFFF, 0x70EBDE, 0xA1BFDE, 0x212D3B]),
+            ("Night sky", [0x000000, 0xFFFFFF, 0x8080FF, 0xD6B4FD, 0x2B2B2B]),
+        ];
+        let mut fails = Vec::new();
+        for (name, colors) in themes {
+            let p = Palette::from_contrast(colors.map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]));
+            let mut check = |what: String, c: Color32, bg: Color32, min: f32| {
+                let r = contrast(c, bg);
+                if r < min - 0.01 {
+                    fails.push(format!("{name}: {what} {r:.2}:1 < {min}"));
+                }
+            };
+            for (rn, row) in [("bg", p.bg), ("row_hover", p.row_hover), ("row_sel", p.row_sel)] {
+                check(format!("text on {rn}"), p.text, row, 4.5);
+                for (cn, c) in [("success", p.success), ("warning", p.warning), ("danger", p.danger)] {
+                    check(format!("{cn} pill on {rn}"), c, lerp_color(row, c, 0.15), 4.5);
+                }
+            }
+            check("link on bg".into(), p.accent_text, p.bg, 4.5);
+            check("accent line on track".into(), p.accent, p.track, 3.0);
+            check("button label".into(), p.on_accent, p.accent_fill, 4.5);
+            check("hovered button label".into(), p.on_accent, p.accent_fill_hover(), 4.5);
+            check("text on track".into(), p.text_faint, p.track, 4.5);
+            for (cn, c) in [("success_bar", p.success_bar), ("warning_bar", p.warning_bar), ("danger_bar", p.danger_bar)] {
+                check(format!("{cn} on track"), c, p.track, 3.0);
+            }
+        }
+        assert!(fails.is_empty(), "{}", fails.join("\n"));
     }
 
     /// Text on rows (hovered, selected), in status pills, accent-coloured text, and labels on

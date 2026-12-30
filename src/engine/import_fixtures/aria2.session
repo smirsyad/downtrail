@@ -1,0 +1,29 @@
+http://127.0.0.1:18766/small.txt	
+ gid=a250395b47e45e41
+ dir=C:/Downloads/aria2
+ allow-overwrite=true
+ force-save=true
+http://127.0.0.1:18766/big-one.bin	
+ gid=e6fdada6b65cf81d
+ dir=C:/Downloads/aria2
+ out=Renamed file.bin
+ referer=http://127.0.0.1:18766/page.html
+ allow-overwrite=true
+ force-save=true
+ user-agent=TestAgent/1.0
+http://127.0.0.1:18766/big-two.zip	http://127.0.0.1:18766/mirror/big-two.zip	
+ gid=22e4c547e8d312b0
+ dir=C:/Downloads/aria2/out dir
+ allow-overwrite=true
+ force-save=true
+ header=Cookie: a=b
+http://127.0.0.1:18766/caf%C3%A9%20menu.pdf?x=1&y=2	
+ gid=2ca182b39b5b481a
+ dir=C:/Downloads/aria2
+ allow-overwrite=true
+ force-save=true
+ftp://127.0.0.1:18767/pub/file.iso	
+ gid=6bdf4086f73a587e
+ dir=C:/Downloads/aria2
+ allow-overwrite=true
+ force-save=true

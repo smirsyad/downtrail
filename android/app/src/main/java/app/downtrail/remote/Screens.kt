@@ -1,6 +1,9 @@
 package app.downtrail.remote
 
+import android.os.Build
+import android.os.SystemClock
 import android.text.format.DateFormat
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -25,6 +28,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +50,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -59,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -68,6 +81,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -78,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /** A moment the PC named, in seconds, as the phone writes the time of day. */
@@ -130,6 +145,8 @@ fun App(
     onQueue: (Long, Boolean) -> Unit,
     onPause: (Int) -> Unit,
     onOpened: () -> Unit,
+    onTick: (Boolean) -> Unit,
+    onDrop: (String) -> Unit,
 ) {
     val p = LocalPalette.current
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -152,7 +169,7 @@ fun App(
                 transitionSpec = { fadeIn(tween(350, 100)) togetherWith fadeOut(tween(150)) }, label = "paired",
             ) { unpaired ->
                 if (unpaired) Pairing(state.pairing, allowed.camera && !settings, onAllow, onFound)
-                else Downloads(state, onOpen = { open = it }, onAdd = { onShare("") }, onResume = { onPause(0) })
+                else Downloads(state, onOpen = { open = it }, onAdd = { onShare("") }, onResume = { onPause(0) }, onDrop = onDrop)
             }
         }
         AnimatedVisibility(
@@ -160,7 +177,7 @@ fun App(
             enter = slideInHorizontally(tween(280)) { it } + fadeIn(tween(200)),
             exit = slideOutHorizontally(tween(240)) { it } + fadeOut(tween(240)),
         ) {
-            SettingsScreen(state, allowed, { settings = false }, onTheme, onPermissions, notify, onNotify) {
+            SettingsScreen(state, allowed, { settings = false }, onTheme, onTick, onPermissions, notify, onNotify) {
                 settings = false
                 onForget()
             }
@@ -216,7 +233,9 @@ private fun ColumnScope.Queues(list: Snapshot, live: Boolean, onQueue: (Long, Bo
                 Text(q.name, color = p.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(if (q.running) R.string.queue_running else R.string.queue_stopped), color = p.dim, fontSize = 12.sp)
             }
-            Press(stringResource(if (q.running) R.string.queue_stop else R.string.queue_start), Modifier.width(96.dp), enabled = may, quiet = true) {
+            // Read out with its queue's name, or one "Start" sounds like the next.
+            val action = stringResource(if (q.running) R.string.queue_stop else R.string.queue_start)
+            Press(action, Modifier.widthIn(min = 96.dp, max = 160.dp).semantics { contentDescription = "$action, ${q.name}" }, enabled = may, quiet = true) {
                 onQueue(q.id, !q.running)
             }
         }
@@ -242,7 +261,8 @@ private fun Message(message: Int?, onShown: () -> Unit, modifier: Modifier) {
     ) {
         Text(
             stringResource(last),
-            Modifier.fillMaxWidth().background(p.surface, corner).border(2.dp, p.border, corner).padding(16.dp),
+            Modifier.fillMaxWidth().background(p.surface, corner).border(2.dp, p.border, corner).padding(16.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
             color = p.text, fontSize = 14.sp,
         )
     }
@@ -254,9 +274,10 @@ private fun Header(state: UiState, onSettings: () -> Unit, onControls: () -> Uni
     val list = state.list
     val active = if (state.live) list?.downloads?.count { it.state == "downloading" } ?: 0 else 0
     Column(Modifier.fillMaxWidth().background(p.header).statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(64.dp)) {
+        // Taller only for large text.
+        Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Streaks(Modifier.matchParentSize(), if (state.live) list?.speed ?: 0 else 0, active, 32.dp, Color(0xFF74A9D0))
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(64.dp), contentAlignment = Alignment.Center) { Logo(32.dp, active > 0) }
                 Box(Modifier.width(1.dp).height(64.dp).background(Color(0xFF333A46)))
                 Column(Modifier.padding(start = 12.dp).weight(1f)) {
@@ -275,7 +296,10 @@ private fun Header(state: UiState, onSettings: () -> Unit, onControls: () -> Uni
                         else -> stringResource(R.string.away, state.pc)
                     }
                     Crossfade(line, animationSpec = tween(350), label = "status") {
-                        Text(it, color = Color(0xFFAAB2BF), fontSize = 12.sp, fontFamily = Overpass, maxLines = 1)
+                        Text(
+                            it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Color(0xFFAAB2BF), fontSize = 12.sp,
+                            fontFamily = Overpass, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 if (state.pc != null && list != null) IconTap(stringResource(R.string.queues_title), onControls) { QueuesIcon(Color.White) }
@@ -309,7 +333,7 @@ private fun Pairing(busy: Boolean, camera: Boolean, onAllow: () -> Unit, onFound
 }
 
 @Composable
-private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit, onResume: () -> Unit) {
+private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit, onResume: () -> Unit, onDrop: (String) -> Unit) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val list = state.list
@@ -352,7 +376,27 @@ private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit,
                 if (list?.watchOnly == false) Press(stringResource(R.string.resume), icon = { PlayIcon(Color.White) }, onClick = onResume)
             }
         }
+        AnimatedVisibility(state.waiting.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            // Kept while the card leaves.
+            var last by remember { mutableStateOf(state.waiting) }
+            if (state.waiting.isNotEmpty()) last = state.waiting
+            Column(
+                Modifier.fillMaxWidth().rail(p.rail, RAIL).padding(start = TEXT, top = 12.dp, end = 16.dp, bottom = 4.dp)
+                    .background(p.surface, corner).padding(start = 14.dp, top = 10.dp, bottom = 6.dp)
+                    // Many of them scroll here, so the list below keeps its room.
+                    .heightIn(max = 180.dp).verticalScroll(rememberScrollState()).animateContentSize(),
+            ) {
+                Text(stringResource(R.string.kept_title), color = p.text, fontWeight = FontWeight.SemiBold)
+                last.forEach { link ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(link.url, Modifier.weight(1f), color = p.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                        IconTap(stringResource(R.string.kept_drop, link.url), { onDrop(link.url) }) { CloseIcon(p.text) }
+                    }
+                }
+            }
+        }
         val scroll = rememberLazyListState()
+        if (state.tick) Ticks(scroll)
         // The line doesn't stop at the last row: it runs on to the speed.
         val onward = Modifier.drawBehind {
             val last = scroll.layoutInfo.visibleItemsInfo.lastOrNull() ?: return@drawBehind
@@ -382,7 +426,7 @@ private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit,
                             .padding(start = TEXT, end = 12.dp, top = 14.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(title), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(title), Modifier.semantics { heading() }, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Box(Modifier.padding(start = 10.dp).weight(1f).height(2.dp).background(p.border))
                     }
                 }
@@ -409,6 +453,23 @@ private fun Downloads(state: UiState, onOpen: (Long) -> Unit, onAdd: () -> Unit,
             }
             if (list?.watchOnly == true) Text(stringResource(R.string.watching_only), color = p.dim, fontSize = 13.sp)
             else Press(stringResource(R.string.add), icon = { PlusIcon(Color.White) }, onClick = onAdd)
+        }
+    }
+}
+
+/**
+ * The faintest tap the phone has, each time another row reaches the top. Only while the list
+ * is being scrolled, not when rows come and go. Android leaves it out if touch vibration is off.
+ */
+@Composable
+private fun Ticks(scroll: LazyListState) {
+    val view = LocalView.current
+    LaunchedEffect(scroll, view) {
+        val gap = TickGap()
+        val kind = if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+        else HapticFeedbackConstants.CLOCK_TICK
+        snapshotFlow { scroll.firstVisibleItemIndex }.drop(1).collect {
+            if (scroll.isScrollInProgress && gap.due(SystemClock.uptimeMillis())) view.performHapticFeedback(kind)
         }
     }
 }
@@ -469,8 +530,13 @@ private fun DownloadRow(d: Download, live: Boolean, ahead: Boolean, modifier: Mo
         }
         finishing = false
     }
+    // What the drawings show and the words don't: the state and how far it is.
+    val spoken = if (running || d.state == "failed") {
+        listOfNotNull(stateName(d.state), d.progress?.takeIf { running }?.let { "${(it * 100).toInt()}%" }).joinToString(", ")
+    } else null
     Row(
-        modifier.fillMaxWidth().clickable { onOpen(d.id) }.rail(p.rail, RAIL, dashed = ahead)
+        modifier.fillMaxWidth().clickable { onOpen(d.id) }.semantics { if (spoken != null) stateDescription = spoken }
+            .rail(p.rail, RAIL, dashed = ahead)
             .padding(start = RAIL - 14.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
     ) {
         // Away, the drawings fade and the words stay readable.
@@ -531,7 +597,7 @@ private fun Sheet(
                 Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) { pictogram() }
                 Box(Modifier.width(1.dp).height(56.dp).background(Color(0xFF333A46)))
                 Text(
-                    title, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), color = Color.White,
+                    title, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() }, color = Color.White,
                     fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Box(Modifier.padding(end = 4.dp)) { IconTap(stringResource(R.string.close), close) { CloseIcon(Color.White) } }
@@ -547,7 +613,10 @@ private fun Sheet(
             var last by remember { mutableIntStateOf(R.string.failed_command) }
             if (message != null) last = message
             AnimatedVisibility(message != null) {
-                Text(stringResource(last), Modifier.padding(top = 12.dp), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(last), Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }
@@ -640,9 +709,9 @@ fun AddForm(shared: String, state: UiState, onAdd: (String, Long?, Boolean) -> U
         }
     }
     Spacer(Modifier.height(18.dp))
-    val ready = state.live && !state.sending && !watchOnly && firstLink(link) != null
+    val ready = !state.sending && !watchOnly && firstLink(link) != null
     Press(
-        stringResource(if (state.sending) R.string.sending else R.string.download_on_pc), Modifier.fillMaxWidth(),
+        stringResource(if (state.sending) R.string.sending else if (state.live) R.string.download_on_pc else R.string.keep_for_pc), Modifier.fillMaxWidth(),
         enabled = ready, icon = { DownIcon(Color.White) },
     ) {
         onAdd(firstLink(link)!!, queues.getOrNull(chosen)?.id.takeIf { later }, later)

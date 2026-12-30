@@ -9,6 +9,7 @@ use super::toasts::{ToastAction, ToastKind, Toasts};
 use crate::engine::{AddOptions, Engine, Event, StateTrouble};
 use crate::i18n::{self, tr, trf, Language};
 use crate::model::*;
+use crate::sound::Tone;
 use crate::util;
 use egui::{pos2, vec2, Color32, Context, Frame, Id, Key, LayerId, Margin, Order, Rect, Stroke, ViewportCommand};
 use std::collections::{HashMap, HashSet};
@@ -410,7 +411,11 @@ impl App {
         // Clipboard watcher (opt-in): offers to download links to files copied in other apps.
         {
             let engine = engine.clone();
-            crate::win32::on_clipboard_change(move || crate::dropzone::clipboard_changed(engine.settings().clipboard_watch));
+            crate::win32::on_clipboard_change(move || {
+                let s = engine.settings();
+                // Quiet hours hold the offer back too.
+                crate::dropzone::clipboard_changed(s.clipboard_watch && !s.quiet_now());
+            });
             let ctx = cc.egui_ctx.clone();
             crate::notify::set_offer_wake(move || ctx.request_repaint());
         }
@@ -571,7 +576,11 @@ impl App {
     fn palette(&mut self, ctx: &Context) -> Palette {
         let system_dark = ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark);
         let accent = theme::accent_color(self.settings.accent, theme::is_dark(self.settings.theme, system_dark));
-        let target = Palette::for_theme(self.settings.theme, accent, system_dark).with_on_accent(theme::on_accent_for(self.settings.accent, accent));
+        // A Windows contrast theme takes the place of the app's theme and accent.
+        let target = match crate::win32::contrast_colors() {
+            Some(colors) => Palette::from_contrast(colors),
+            None => Palette::for_theme(self.settings.theme, accent, system_dark).with_on_accent(theme::on_accent_for(self.settings.accent, accent)),
+        };
         let cur = match self.pal {
             Some(prev) if anim::enabled() && prev != target => {
                 let dt = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.05);
@@ -787,14 +796,21 @@ impl App {
         let quiet = self.settings.quiet_now();
         let desktop = self.settings.desktop_notify && !in_front && !quiet;
         let events = self.engine.drain_events();
-        // Once for everything that finished together. A Windows notification brings its own
-        // sound, so this one stays quiet then.
-        // Downtrail's own popup is silent, so the chime plays with it.
-        let silent_desktop = !desktop || !self.settings.notify_finished || crate::popup::available();
-        if self.settings.finish_sound && !quiet && silent_desktop && events.iter().any(|e| matches!(e, Event::Completed { .. } | Event::QueueFinished(..))) {
-            crate::sound::chime_for_event();
+        // One sound for everything that happened together: the one that matters most.
+        crate::sound::set_level(self.settings.sound_level);
+        if !quiet {
+            let worst = events.iter().filter_map(|e| sound_for(e, &self.settings)).reduce(|a, b| if b > a { b } else { a });
+            if let Some(tone) = worst {
+                crate::sound::for_event(tone);
+            }
         }
         for e in events {
+            // Where Windows has to show the notification, it stays silent if ours is on.
+            let ours = match e {
+                Event::Completed { .. } | Event::QueueFinished(..) => self.settings.finish_sound,
+                _ => self.settings.attention_sound,
+            };
+            crate::notify::own_sound(ours);
             match e {
                 Event::Completed { id, name, path } => {
                     // What the user asked for when it finishes.
@@ -2897,6 +2913,55 @@ impl App {
 
 /// Runs the user's after-download command, with {file}, {folder} and {name} filled in (quoted).
 /// Only when Settings allow it; detached, so a slow command doesn't hold anything up.
+/// The sound an event makes, if any, by the user's switches.
+fn sound_for(e: &Event, s: &Settings) -> Option<Tone> {
+    let (alert, tone) = match e {
+        Event::Completed { .. } => return s.finish_sound.then_some(Tone::Finish),
+        Event::QueueFinished(..) => return s.finish_sound.then_some(Tone::Queue),
+        // One that will be tried again by itself isn't a problem yet.
+        Event::Failed { retry_minutes: None, .. } => (ALERT_FAILED, Tone::Failed),
+        Event::Scanned { result: crate::engine::ScanResult::Threat, .. } => (ALERT_THREAT, Tone::Unsafe),
+        Event::ChecksumChecked { ok: false, .. } => (ALERT_CHECKSUM, Tone::Unsafe),
+        Event::DiskFull { .. } => (ALERT_DISK, Tone::Limit),
+        Event::DataLimit { percent } if *percent >= 100 => (ALERT_LIMIT, Tone::Limit),
+        Event::PhonePaired { .. } => (ALERT_PHONE, Tone::Phone),
+        _ => return None,
+    };
+    s.alerts(alert).then_some(tone)
+}
+
+#[cfg(test)]
+mod sound_tests {
+    use super::*;
+
+    #[test]
+    fn each_alert_sounds_by_its_own_switch() {
+        let failed = |retry_minutes| Event::Failed { id: 1, name: "a".into(), error: "x".into(), retry_minutes };
+        let mut s = Settings::default();
+        assert_eq!(sound_for(&failed(None), &s), Some(Tone::Failed));
+        assert_eq!(sound_for(&failed(Some(5)), &s), None);
+        assert_eq!(sound_for(&Event::DataLimit { percent: 80 }, &s), None);
+        assert_eq!(sound_for(&Event::DataLimit { percent: 100 }, &s), Some(Tone::Limit));
+        s.quiet_alerts = ALERT_FAILED;
+        assert_eq!(sound_for(&failed(None), &s), None);
+        assert_eq!(sound_for(&Event::DiskFull { free: 0 }, &s), Some(Tone::Limit));
+        s.attention_sound = false;
+        assert_eq!(sound_for(&Event::DiskFull { free: 0 }, &s), None);
+    }
+
+    #[test]
+    fn sounds_come_on_once_for_an_older_settings_file() {
+        let mut old: Settings = serde_json::from_str(r#"{"finish_sound":false}"#).unwrap();
+        assert!(!old.sounds_introduced);
+        old.turn_sounds_on_once();
+        assert!(old.finish_sound && old.attention_sound);
+        old.finish_sound = false;
+        let mut again: Settings = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+        again.turn_sounds_on_once();
+        assert!(!again.finish_sound);
+    }
+}
+
 fn run_after_command(template: &str, path: &std::path::Path) {
     let q = |s: &str| format!("\"{}\"", s.replace('"', ""));
     let file = path.display().to_string();

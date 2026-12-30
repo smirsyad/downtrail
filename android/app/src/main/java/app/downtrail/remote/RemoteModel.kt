@@ -38,6 +38,10 @@ data class UiState(
     val outdated: Int? = null,
     /** A download a notification asked to see. */
     val opened: Long? = null,
+    /** A faint tap for each row the list scrolls past. */
+    val tick: Boolean = true,
+    /** Links kept for when the PC answers. */
+    val waiting: List<Waiting> = emptyList(),
 )
 
 /** Which side to update, for a PC that speaks another version. */
@@ -55,6 +59,19 @@ fun why(e: Refused): Int {
         else -> R.string.failed_command
     }
 }
+
+/** What to say when the PC won't pair. */
+fun pairRefusal(e: Refused): Int {
+    val why = why(e)
+    return when {
+        why == R.string.update_pc || why == R.string.update_phone -> why
+        e.status == 409 -> R.string.too_many_phones
+        else -> R.string.code_refused
+    }
+}
+
+/** A busy PC, or one with no room for another phone, may take the same code a little later. */
+fun codeStillGood(e: Refused) = e.status == 429 || e.status == 409
 
 class RemoteModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -75,13 +92,21 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
 
     val state = MutableStateFlow(
         store.lastList().let {
-            UiState(pc = paired?.pc, list = it?.first, asOf = it?.second ?: 0, theme = choices.getInt("theme", 0))
+            UiState(
+                pc = paired?.pc, list = it?.first, asOf = it?.second ?: 0,
+                theme = choices.getInt("theme", 0), tick = choices.getBoolean("tick", true), waiting = store.waiting(),
+            )
         },
     )
 
     fun theme(chosen: Int) {
         choices.edit().putInt("theme", chosen).apply()
         state.update { it.copy(theme = chosen) }
+    }
+
+    fun tick(on: Boolean) {
+        choices.edit().putBoolean("tick", on).apply()
+        state.update { it.copy(tick = on) }
     }
 
     private fun clientFor(p: Paired) = Client(p.hosts, p.port, p.fingerprint, p.token)
@@ -105,14 +130,12 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
                 store.save(p)
                 paired = p
                 client = clientFor(p)
-                state.update { UiState(pc = p.pc, shared = it.shared, theme = it.theme) }
+                state.update { UiState(pc = p.pc, shared = it.shared, theme = it.theme, tick = it.tick) }
                 start()
             } catch (e: Refused) {
-                // Before the camera comes back and reads it once more. A PC that is only
-                // busy (429) may take it later.
-                if (e.status == 429) spent.unanswered(text, SystemClock.elapsedRealtime()) else spent.refused(text)
-                val told = why(e).takeIf { it == R.string.update_pc || it == R.string.update_phone }
-                state.update { it.copy(pairing = false, message = told ?: R.string.code_refused) }
+                // Before the camera comes back and reads it once more.
+                if (codeStillGood(e)) spent.unanswered(text, SystemClock.elapsedRealtime()) else spent.refused(text)
+                state.update { it.copy(pairing = false, message = pairRefusal(e)) }
             } catch (e: IOException) {
                 spent.unanswered(text, SystemClock.elapsedRealtime())
                 state.update { it.copy(pairing = false, message = R.string.unreachable) }
@@ -144,7 +167,10 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
                         val now = System.currentTimeMillis()
                         heard = true
                         latest = text
+                        val first = !state.value.live
                         state.update { it.copy(list = list, live = true, asOf = now, address = pc.address, outdated = null) }
+                        // The PC is back: what was kept for it goes now.
+                        if (first) sendKept(pc)
                         // Kept for while the PC is away; not on every tick.
                         if (now - saved > 5000) {
                             store.saveList(text, now)
@@ -198,7 +224,7 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
         NotifyService.set(getApplication(), false)
         // What was said about that PC goes too: its Retry buttons would do nothing now.
         getApplication<Application>().getSystemService(NotificationManager::class.java).cancelAll()
-        state.update { UiState(message = message, shared = it.shared, theme = it.theme) }
+        state.update { UiState(message = message, shared = it.shared, theme = it.theme, tick = it.tick) }
     }
 
     /** Unpaired by the user: the PC is told too, if it is there to hear it. */
@@ -225,14 +251,50 @@ class RemoteModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The form stays, with what was typed, until the PC has taken the link. */
+    /** The form stays, with what was typed, until the PC has taken the link or it is kept. */
     fun add(url: String, queue: Long?, later: Boolean) {
         val from = state.value.shared
+        if (!state.value.live) return keepLink(Waiting(url, queue, later), from)
+        val pc = client ?: return
         state.update { it.copy(sending = true, message = null) }
-        command(
-            done = { state.update { it.copy(sending = false, shared = it.shared.takeIf { now -> now != from }) } },
-            failed = { state.update { it.copy(sending = false) } },
-        ) { if (it.add(url, queue, later).optBoolean("asked")) R.string.asked else R.string.added }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val asked = pc.add(url, queue, later).optBoolean("asked")
+                state.update {
+                    it.copy(sending = false, shared = it.shared.takeIf { now -> now != from }, message = if (asked) R.string.asked else R.string.added)
+                }
+            } catch (e: Refused) {
+                state.update { it.copy(sending = false) }
+                if (e.status == 401) unpair(R.string.unpaired) else say(why(e))
+            } catch (e: IOException) {
+                // It went away just now.
+                keepLink(Waiting(url, queue, later), from)
+            }
+        }
+    }
+
+    private fun keepLink(link: Waiting, from: String?) {
+        Outbox.add(getApplication(), link)
+        state.update {
+            it.copy(sending = false, shared = it.shared.takeIf { now -> now != from }, message = R.string.kept, waiting = store.waiting())
+        }
+    }
+
+    fun dropKept(url: String) {
+        Outbox.remove(getApplication(), url)
+        state.update { it.copy(waiting = store.waiting()) }
+    }
+
+    private fun sendKept(pc: Client) {
+        if (store.waiting().isEmpty()) {
+            // The watching service may have sent them while the app was closed.
+            state.update { it.copy(waiting = emptyList()) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val taken = Outbox.send(getApplication(), pc)
+            state.update { it.copy(waiting = store.waiting(), message = if (taken > 0) R.string.kept_sent else it.message) }
+        }
     }
 
     fun action(id: Long, what: String) = command {

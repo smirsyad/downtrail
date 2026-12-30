@@ -497,7 +497,7 @@ async function selectionLinks(tabId) {
       func: () => {
         const sel = window.getSelection();
         const out = new Set();
-        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return [];
+        if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return { links: [], typed: [] };
         for (let i = 0; i < sel.rangeCount; i++) {
           const part = sel.getRangeAt(i).cloneContents();
           part.querySelectorAll("a[href]").forEach((a) => {
@@ -511,11 +511,11 @@ async function selectionLinks(tabId) {
             } catch {}
           });
         }
-        (sel.toString().match(/(?:https?|ftp):\/\/[^\s<>"')\]]+/g) || []).forEach((u) => out.add(u));
-        return [...out];
+        // Addresses written out as text still carry the punctuation around them.
+        return { links: [...out], typed: sel.toString().match(/(?:https?|ftp):\/\/[^\s<>"]+/g) || [] };
       },
     });
-    found = results.flatMap((r) => (r && r.result) || []);
+    found = results.flatMap((r) => (r && r.result ? [...r.result.links, ...r.result.typed.map(BR.trimLink)] : []));
   } catch {
     return { urls: [], unchecked: [], more: 0 };
   }

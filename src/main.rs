@@ -28,6 +28,8 @@ fn main() -> eframe::Result<()> {
     let at_sign_in = autostart::launched_at_sign_in();
     // A relaunch after a renderer failed to start (see below) runs while the failed copy exits.
     let stage: u8 = std::env::var("BYTERUSH_RENDER_STAGE").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    // Read once: a program started from here (an update's restart) begins at the first renderer.
+    std::env::remove_var("BYTERUSH_RENDER_STAGE");
     // The command line (`cli.rs`): links, options for them, and the taskbar's tasks.
     let cwd = std::env::current_dir().unwrap_or_default();
     let cli = match cli::parse(std::env::args_os().skip(1), &cwd) {
@@ -48,8 +50,18 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
-    if !engine::isolated() && stage == 0 {
-        if !win32::claim_single_instance() {
+    if !engine::isolated() {
+        // A relaunch after a failed renderer holds the lock too. The copy that started it may
+        // still be on its way out, so it is given a moment.
+        let mut mine = win32::claim_single_instance();
+        for _ in 0..100 {
+            if mine || stage == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            mine = win32::claim_single_instance();
+        }
+        if !mine {
             match command {
                 Some(c) => {
                     win32::send_command(c);
@@ -65,7 +77,7 @@ fn main() -> eframe::Result<()> {
             return Ok(());
         }
         // Nothing is running, so there is nothing to pause.
-        if command == Some(win32::command::PAUSE_ALL) && links.is_empty() {
+        if stage == 0 && command == Some(win32::command::PAUSE_ALL) && links.is_empty() {
             return Ok(());
         }
     }

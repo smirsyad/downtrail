@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,6 +45,7 @@ fun SettingsScreen(
     allowed: Allowed,
     onBack: () -> Unit,
     onTheme: (Int) -> Unit,
+    onTick: (Boolean) -> Unit,
     onPermissions: () -> Unit,
     notify: Boolean,
     onNotify: (Boolean) -> Unit,
@@ -51,9 +55,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().background(p.bg)) {
         Column(Modifier.fillMaxWidth().background(p.header).statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.padding(horizontal = 8.dp)) { IconTap(stringResource(R.string.back), onBack) { BackIcon(Color.White) } }
-                Text(stringResource(R.string.settings), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings), Modifier.semantics { heading() }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.fillMaxWidth().height(3.dp).background(p.accent))
         }
@@ -77,6 +81,11 @@ fun SettingsScreen(
             StopChoice(
                 listOf(stringResource(R.string.theme_phone), stringResource(R.string.theme_graphite), stringResource(R.string.theme_daylight)),
                 state.theme, onTheme, Modifier.padding(top = 6.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            LineSwitch(
+                stringResource(R.string.tick_title), stringResource(R.string.tick_note), state.tick,
+                stringResource(R.string.notify_off), stringResource(R.string.notify_on), onTick,
             )
 
             Section(R.string.permissions)
@@ -108,7 +117,7 @@ fun SettingsScreen(
 private fun Section(title: Int) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(title), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(title), Modifier.semantics { heading() }, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Box(Modifier.padding(start = 10.dp).weight(1f).height(2.dp).background(p.border))
     }
 }

@@ -75,6 +75,13 @@ class Store(context: Context) {
         return list to prefs.getLong("listAt", 0)
     }
 
+    /** Links waiting for the PC. Unpairing drops them with the rest: they were for that PC. */
+    fun waiting(): List<Waiting> = readWaiting(prefs.getString("waiting", null))
+
+    fun saveWaiting(list: List<Waiting>) {
+        if (prefs.contains("token")) prefs.edit().putString("waiting", writeWaiting(list)).apply()
+    }
+
     fun forget() = prefs.edit().clear().apply()
 
     private companion object {

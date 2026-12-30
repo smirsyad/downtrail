@@ -2,13 +2,13 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>downtrail</id>
-    <version>0.6.1</version>
+    <version>0.6.2</version>
     <packageSourceUrl>https://github.com/smirsyad/downtrail/tree/main/chocolatey</packageSourceUrl>
     <owners>smirsyad</owners>
     <title>Downtrail</title>
     <authors>smirsyad</authors>
     <projectUrl>https://smirsyad.github.io/downtrail/</projectUrl>
-    <iconUrl>https://cdn.jsdelivr.net/gh/smirsyad/downtrail@v0.6.1/assets/icon-256.png</iconUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/smirsyad/downtrail@v0.6.2/assets/icon-256.png</iconUrl>
     <copyright>Copyright (c) 2026 smirsyad</copyright>
     <licenseUrl>https://github.com/smirsyad/downtrail/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
@@ -27,7 +27,7 @@
 - An Android app controls it from a phone on the same network, with no account.
 
 The package runs the official installer and installs for the current user, under `%LOCALAPPDATA%\Programs\Downtrail`. Uninstalling keeps your download list and settings.</description>
-    <releaseNotes>https://github.com/smirsyad/downtrail/releases/tag/v0.6.1</releaseNotes>
+    <releaseNotes>https://github.com/smirsyad/downtrail/releases/tag/v0.6.2</releaseNotes>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

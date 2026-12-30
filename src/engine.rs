@@ -21,6 +21,8 @@ use tokio::runtime::Handle;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod importers;
+pub use importers::{ImportList, SkipReason};
 mod mirrors;
 pub use mirrors::{can_mirror, MirrorFault, MirrorState};
 mod pace;
@@ -967,6 +969,7 @@ impl Engine {
         if persist.settings.details_h == 246.0 {
             persist.settings.details_h = 200.0;
         }
+        persist.settings.turn_sounds_on_once();
         // Progress saved after the last full save (see `save_progress`) is newer.
         state_file::apply_progress(&data_file.with_file_name(PROGRESS_FILE), &mut persist.downloads);
 
@@ -1775,8 +1778,7 @@ impl Engine {
                 })
             };
             // The installer built for this processor.
-            let setup = if cfg!(target_arch = "aarch64") { "-setup-arm64.exe" } else { "-setup-x64.exe" };
-            let installer = asset(&|n| n.ends_with(setup));
+            let installer = installer_endings(cfg!(target_arch = "aarch64")).iter().find_map(|end| asset(&|n| n.ends_with(end)));
             let sums = asset(&|n| n.starts_with("SHA256SUMS") && n.ends_with(".txt"));
             Some((tag, url, installer, sums))
         });
@@ -5462,6 +5464,17 @@ mod tests;
 
 /// Downloads the installer at `url` to a temporary folder after checking it against the
 /// release's checksum file (`sums_url`, "sha256  file name" lines).
+/// How the installer's file name ends, best first. `-update-` is a copy of `-setup-` that only
+/// this updater downloads, so GitHub's download count for it is the number of in-app updates. A
+/// release without the copy is updated from the setup file.
+fn installer_endings(arm64: bool) -> [&'static str; 2] {
+    if arm64 {
+        ["-update-arm64.exe", "-setup-arm64.exe"]
+    } else {
+        ["-update-x64.exe", "-setup-x64.exe"]
+    }
+}
+
 async fn fetch_installer(client: &reqwest::Client, url: &str, sums_url: &str) -> Result<std::path::PathBuf> {
     let ua = concat!("Downtrail/", env!("CARGO_PKG_VERSION"));
     let name = url.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("Downtrail-setup.exe").to_string();
@@ -5486,6 +5499,14 @@ async fn fetch_installer(client: &reqwest::Client, url: &str, sums_url: &str) ->
 
 #[cfg(test)]
 mod update_tests {
+    #[test]
+    fn the_update_copy_comes_before_the_setup_file() {
+        assert_eq!(super::installer_endings(false), ["-update-x64.exe", "-setup-x64.exe"]);
+        assert_eq!(super::installer_endings(true), ["-update-arm64.exe", "-setup-arm64.exe"]);
+        // Older versions look for "-setup-x64.exe" only, which the copy must not end with.
+        assert!(!"Downtrail-1.0.0-update-x64.exe".ends_with("-setup-x64.exe"));
+    }
+
     /// Needs the network: downloads the real 0.1.7 installer from GitHub.
     #[test]
     #[ignore]
