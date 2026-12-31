@@ -79,6 +79,23 @@ function loadShared() {
     assert(!BR.shouldCapture({ url: "https://other.com/a.zip", incognito: true }, BR.DEFAULTS));
   });
 
+  await check("a response is a download only when the browser would not show it", () => {
+    const { BR } = loadShared();
+    const ask = (type, disposition, url = "https://a.com/f/tool.zip") =>
+      BR.responseDownload(
+        [{ name: "Content-Type", value: type }, { name: "Content-Disposition", value: disposition }, { name: "content-length", value: "42" }],
+        url,
+      );
+    for (const type of ["text/html; charset=utf-8", "image/png", "video/mp4", "application/pdf", "application/json", "application/xhtml+xml", ""]) {
+      assert.strictEqual(ask(type, ""), null, type);
+    }
+    assert.deepStrictEqual(ask("application/zip", ""), { filename: "tool.zip", size: 42 });
+    assert.strictEqual(ask("text/plain", 'attachment; filename="notes v2.txt"').filename, "notes v2.txt");
+    assert.strictEqual(ask("application/octet-stream", "attachment; filename=a.bin; size=3").filename, "a.bin");
+    assert.strictEqual(ask("application/zip", "attachment; filename=\"x.zip\"; filename*=UTF-8''r%C3%A9sum%C3%A9.zip").filename, "résumé.zip");
+    assert.strictEqual(ask("application/zip", 'attachment; filename="../../evil.exe"').filename, "evil.exe");
+  });
+
   await check("cookies come from the tab's own cookie store", async () => {
     const { BR, asked } = loadShared();
     await BR.cookieHeader("https://a.com/", "firefox-container-2");

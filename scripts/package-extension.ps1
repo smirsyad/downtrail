@@ -62,6 +62,9 @@ New-Package "chrome" ($chrome | ConvertTo-Json -Depth 10)
 # Firefox: background scripts (event page) plus the add-on id and data-collection declaration.
 $firefox = $manifestText | ConvertFrom-Json
 $firefox.background = [ordered]@{ scripts = @("shared.js", "background.js") }
+# Ladybird installs this package and only offers capture through a blocking response listener
+# (background.js). Chrome and Edge don't allow the permission in Manifest V3.
+$firefox.permissions += "webRequestBlocking"
 $firefox.browser_specific_settings.gecko | Add-Member -NotePropertyName data_collection_permissions `
   -NotePropertyValue ([ordered]@{ required = @("none") }) -Force
 New-Package "firefox" ($firefox | ConvertTo-Json -Depth 10)

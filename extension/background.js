@@ -110,7 +110,11 @@ async function shouldTake(item) {
   if (handled.has(item.id)) return false;
   handled.add(item.id);
   setTimeout(() => handled.delete(item.id), 60000);
+  return wanted(item);
+}
 
+/** The capture rules for a download, however the browser told of it. */
+async function wanted(item) {
   const s = await BR.settings();
   const url = item.finalUrl || item.url;
   if (!s.capture || isPassThrough(url) || isFromForm(url) || !BR.shouldCapture(item, s)) return false;
@@ -169,6 +173,59 @@ if (chrome.downloads.onDeterminingFilename) {
   chrome.downloads.onCreated.addListener(async (item) => {
     if (await shouldTake(item).catch(() => false)) takeOver(item);
   });
+}
+
+// Ladybird doesn't report a download started by a page (downloads.onCreated stays silent), so
+// there the download is taken from the server's response, before the browser saves it.
+
+/** Where each redirected request began, by request id. */
+const redirected = new Map();
+
+async function takeResponse(d) {
+  if (d.method !== "GET") return {};
+  const started = redirected.get(d.requestId);
+  if (d.statusCode >= 300 && d.statusCode < 400) {
+    if (!started) {
+      redirected.set(d.requestId, d.url);
+      setTimeout(() => redirected.delete(d.requestId), 60000);
+    }
+    return {};
+  }
+  redirected.delete(d.requestId);
+  if (d.statusCode !== 200) return {};
+  const file = BR.responseDownload(d.responseHeaders, d.url);
+  if (!file) return {};
+
+  let referrer = d.originUrl || d.documentUrl || "";
+  if (!referrer && d.tabId >= 0) referrer = await chrome.tabs.get(d.tabId).then((t) => t.url || "", () => "");
+  if (referrer === d.url) referrer = "";
+  const item = { url: d.url, finalUrl: d.url, filename: file.filename, fileSize: file.size, referrer, incognito: d.incognito };
+  if (!(await wanted(item))) return {};
+
+  // As in takeOver: a GitHub release goes over by its own link, not the short-lived one.
+  const release = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//.test(started || "");
+  const tabId = d.tabId >= 0 ? d.tabId : undefined;
+  // Not awaited: the response is stopped now, whatever the app takes to answer.
+  handoff([release ? started : d.url], { name: file.filename, referrer, tabId, storeId: d.cookieStoreId }).then((res) => {
+    if (res.ok) return;
+    // Give the download back to the browser so nothing is lost.
+    markPassThrough(d.url);
+    chrome.downloads.download({ url: d.url }).catch(() => {});
+  });
+  return { cancel: true };
+}
+
+if (/Ladybird\//.test(navigator.userAgent)) {
+  try {
+    chrome.webRequest.onHeadersReceived.addListener(
+      (d) => takeResponse(d).catch(() => ({})),
+      { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame"] },
+      ["blocking", "responseHeaders"]
+    );
+  } catch (e) {
+    // A package without "webRequestBlocking": downloads stay in the browser.
+    console.warn("Downtrail can't capture downloads here:", e.message);
+  }
 }
 
 // Context menus

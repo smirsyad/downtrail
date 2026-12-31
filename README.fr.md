@@ -26,7 +26,7 @@ Downtrail 0.6.3 pour Windows 10 et 11. Les boutons ci-dessous sont pour les PC x
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Module Firefox</a></b><br>
-      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.18.zip">zip de l'extension</a> (<a href="#installer-non-empaquetée">installation</a>).</sub>
+      <sub>Sur Firefox Add-ons. Pour Chrome, Edge et les autres navigateurs Chromium, prenez le <a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.19.zip">zip de l'extension</a> (<a href="#installer-non-empaquetée">installation</a>).</sub>
     </td>
   </tr>
 </table>
@@ -156,7 +156,7 @@ Le dossier [extension/](extension) contient une extension Manifest V3 pour Chrom
 **Chrome / Edge / Brave**
 1. Ouvrez `chrome://extensions` (ou `edge://extensions`).
 2. Activez le **Mode développeur**.
-3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.18.zip) de la version, ou prenez le dossier `extension` du dépôt.
+3. Cliquez sur **Charger l'extension non empaquetée** et choisissez le dossier : décompressez d'abord le [zip de l'extension](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.19.zip) de la version, ou prenez le dossier `extension` du dépôt.
 4. Épinglez l'icône Downtrail dans la barre d'outils.
 
 **Firefox**

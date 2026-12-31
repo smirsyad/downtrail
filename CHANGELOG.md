@@ -1,5 +1,12 @@
 # Changelog
 
+## Extension 0.1.19 (2026-12-31)
+
+The desktop app and the Android app are unchanged.
+
+### New
+- Browser extension: downloads are captured in the Ladybird browser, which doesn't tell extensions about the downloads you click. There the extension takes the download from the server's response. The Firefox package asks for one more permission for this (`webRequestBlocking`).
+
 ## 0.6.3 (2026-12-30)
 
 The Android app and the browser extension are unchanged: this release carries the 0.6.2 APK and extension 0.1.18.

@@ -26,7 +26,7 @@
     <td width="33%" align="center" valign="top">
       <a href="https://addons.mozilla.org/firefox/addon/downtrail/"><img src="assets/readme/browser-extension.svg" width="64" alt=""></a><br>
       <b><a href="https://addons.mozilla.org/firefox/addon/downtrail/">Firefox 附加组件</a></b><br>
-      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.18.zip">扩展 zip</a>（<a href="#安装未打包">安装方法</a>）。</sub>
+      <sub>来自 Firefox 附加组件商店。Chrome、Edge 等 Chromium 浏览器请下载<a href="https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.19.zip">扩展 zip</a>（<a href="#安装未打包">安装方法</a>）。</sub>
     </td>
   </tr>
 </table>
@@ -156,7 +156,7 @@ Downtrail 安卓版用于查看和控制电脑上的下载，不会往手机上�
 **Chrome / Edge / Brave**
 1. 打开 `chrome://extensions`（或 `edge://extensions`）。
 2. 开启 **开发者模式**。
-3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.18.zip)，或者使用仓库中的 `extension` 文件夹。
+3. 点击 **加载已解压的扩展程序** 并选择文件夹：先解压发布页上的[扩展 zip](https://github.com/smirsyad/downtrail/releases/download/v0.6.3/downtrail-extension-chrome-0.1.19.zip)，或者使用仓库中的 `extension` 文件夹。
 4. 将 Downtrail 图标固定到工具栏。
 
 **Firefox**

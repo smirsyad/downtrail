@@ -287,6 +287,43 @@ const BR = {
     return link;
   },
 
+  /**
+   * For browsers that don't report a clicked download (Ladybird): whether a page or frame
+   * response is one, from its headers. It is when the server says "attachment", or sends a type
+   * the browser can't show. Returns {filename, size} (size 0: not said), or null.
+   */
+  responseDownload(headers, url) {
+    const get = (name) => ((headers || []).find((h) => h.name.toLowerCase() === name) || {}).value || "";
+    const disposition = get("content-disposition");
+    const type = get("content-type").split(";")[0].trim().toLowerCase();
+    const shown =
+      !type ||
+      /^(text|image|audio|video|multipart)\//.test(type) ||
+      /[+/](xml|json)$/.test(type) ||
+      /^application\/(pdf|javascript|ecmascript)$/.test(type);
+    if (!/^\s*attachment/i.test(disposition) && shown) return null;
+
+    let filename = "";
+    // filename*=UTF-8''... is the exact name; filename="..." the older, plain one.
+    const exact = /filename\*\s*=\s*[\w-]*'[\w-]*'([^;]+)/i.exec(disposition);
+    if (exact) {
+      try {
+        filename = decodeURIComponent(exact[1].trim());
+      } catch {}
+    }
+    if (!filename) {
+      const plain = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(disposition);
+      if (plain) filename = (plain[1] ?? plain[2]).trim();
+    }
+    if (!filename) {
+      try {
+        filename = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
+      } catch {}
+    }
+    // Only a file's name, never a path the server made up.
+    return { filename: filename.split(/[\\/]/).pop(), size: Number(get("content-length")) || 0 };
+  },
+
   /** An address the app can download: web or FTP. */
   isLink(url) {
     return /^(https?|ftp):\/\//i.test(url || "");
